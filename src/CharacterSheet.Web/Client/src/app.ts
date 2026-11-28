@@ -20,6 +20,7 @@ import { createButton, createElement, createInlineState, createStateCard } from 
 import { renderCharacterHeader, renderCharacterWorkspace } from "./ui/sheet.js";
 import { GUIDED_BUILDER_SECTIONS, type SheetSection, type GuidedBuilderSection } from "./ui/sheet-model.js";
 import { createGuidedAbilityDrafts } from "./features/abilities/ability-stats.js";
+import { createEstablishmentReviewReader } from "./features/guided/establishment-review.js";
 import { createPresentationWorkflow } from "./core/application/presentation-workflow.js";
 import { createRoutineStateWorkflow } from "./core/application/routine-state-workflow.js";
 import { createRulesInputWorkflow } from "./core/application/rules-input-workflow.js";
@@ -223,6 +224,8 @@ function renderWorkspace(
                 clear: () => void advancementWorkflow.clear(character.characterId, kind)
             }),
             upbringingLabel: experiencePickers.upbringing.label,
+            establishmentReview: establishmentReader.current(character.characterId),
+            refreshEstablishmentReview: () => void establishmentReader.load(character.characterId),
             structural: {
                 guidedAbilityDrafts: state.guidedBuilder.open ? guidedDrafts(character.characterId) : undefined,
                 openChooser: target => advancementWorkflow.openChooser(target),
@@ -372,6 +375,8 @@ function renderWorkspace(
                     '[data-sheet-mode-control="guided-close"]');
                 const section = readGuidedSection(character.characterId);
                 if (section) application.dispatch({ type: "guided-builder-section-selected", section });
+                if (application.getState().guidedBuilder.activeSection === "review")
+                    void establishmentReader.load(character.characterId);
                 void presentationWorkflow.load(character.characterId);
             },
             closeGuidedBuilder: () => dispatchAndFocus(
@@ -381,6 +386,7 @@ function renderWorkspace(
                 rememberGuidedSection(character.characterId, section);
                 dispatchAndFocus({ type: "guided-builder-section-selected", section },
                     `[data-guided-builder-section="${section}"]`);
+                if (section === "review") void establishmentReader.load(character.characterId);
             }
         },
         state.harvestingCrafting,
@@ -508,6 +514,7 @@ async function initializeExistingCharacter(character: CharacterSheetBootstrapRes
 }
 
 const application = createApplication(initialState, render);
+const establishmentReader = createEstablishmentReviewReader(environment, () => application.render());
 const originWorkflow = createOriginWorkflow(environment, () => application.render());
 const experiencePickers = {
     upbringing: createExperienceSourcePicker(environment, () => application.render(), "upbringing"),
