@@ -1162,6 +1162,190 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
         }
     }
 
+#if FUNCTIONAL_B_ESTABLISHMENT
+    private static readonly byte[] EstablishmentKey =
+        System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+
+    // Test-only signer represents the authenticated Sheet-owned verification
+    // boundary; mechanics and PostgreSQL commits remain real.
+    private sealed class CreationProof : IBiologicalCreationEvidenceIssuer
+    {
+        public string? Issue(Guid characterId, long characterRevision, long draftRevision,
+            string rulesetId, string fingerprint, JsonElement proposal)
+        {
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var payload = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                purpose = "native-biological-creation-v1", actorId = Actor, characterId,
+                characterRevision, draftRevision, rulesetId, fingerprint,
+                issuedAt = now, expiresAt = now + 45, proposal
+            });
+            return Convert.ToBase64String(payload) + "." + Convert.ToBase64String(
+                System.Security.Cryptography.HMACSHA256.HashData(EstablishmentKey, payload));
+        }
+    }
+
+    [Fact]
+    public async Task FunctionalB_RealOrcActivationPreservesConventionalPath()
+    {
+        await using var core = await RealCore.StartAsync();
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var catalog = core.App.Services.GetRequiredService<NativeCatalogStore>().Snapshot!;
+        var id = Guid.NewGuid();
+        await using var db = new CharacterSheetDbContext(database.CreateOptions());
+        await db.Database.MigrateAsync();
+        await new PostgresCharacterSheetStore(db).GetOrCreateAsync(id);
+        var drafts = new PostgresCharacterOriginDraftStore(db);
+        var native = new HttpNativeGateway(core.Client);
+        var proposal = new NativeOriginProposal("functional-orc", NativeOriginIntent.Direct,
+            new("rule.creature-origination", "biological"), [], [], [], SelectedSpeciesId: "species.orc");
+        await drafts.SaveAsync(id, catalog.RulesetId, catalog.Fingerprint,
+            JsonSerializer.Serialize(proposal, Wire), 0, DateTimeOffset.UtcNow);
+        var origins = new PostgresCharacterAuthorizedOriginStore(db);
+        var activation = new CharacterOriginInitialActivationService(new OwnerScopedParentAccess(id, id, true),
+            new PostgresCharacterBuildStore(db), drafts, origins, native, TimeProvider.System);
+        Assert.Equal(CharacterOriginActivationStatus.Applied, (await activation.ApplyAsync(id, 1)).Status);
+        Assert.Equal(CharacterOriginActivationStatus.OriginAlreadyCommitted, (await activation.ApplyAsync(id, 1)).Status);
+        Assert.Single(await origins.GetEventsAsync(id));
+        using var profile = JsonDocument.Parse((await origins.GetAsync(id))!.ProfileJson);
+        Assert.Equal("species.orc", profile.RootElement.GetProperty("underlying").GetProperty("speciesId").GetString());
+    }
+
+    [Fact]
+    public async Task FunctionalB_RealRedBronzeRecombinationCommitsExactProfileAndAllocation()
+    {
+        await using var core = await RealCore.StartAsync();
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var catalog = core.App.Services.GetRequiredService<NativeCatalogStore>().Snapshot!;
+        var id = Guid.NewGuid();
+        var native = new HttpNativeGateway(core.Client);
+        var proposal = new NativeOriginProposal("functional-red-bronze", NativeOriginIntent.Mixed,
+            new("rule.creature-origination", "biological"),
+            [new("red", new(NativeOriginInputKind.BiologicalParent), new(NativeOriginSourceKind.Native, "ancestry.dragonborn.red")),
+             new("bronze", new(NativeOriginInputKind.BiologicalParent), new(NativeOriginSourceKind.Native, "ancestry.dragonborn.bronze"))],
+            [], [], BiologicalTransmission: new([]));
+        // Follow the authored real Red/Bronze recombination example, not
+        // hardcoded grant IDs or a fabricated authorized mechanics response.
+        var discovered = new NativeOriginConstructionEngine(catalog).Evaluate(new(proposal,
+            AutoManifestDirectDefaults: false));
+        var breath = Assert.Single(discovered.BiologicalCombination!.Characteristics,
+            g => g.CharacteristicId == "trait.breath-weapon");
+        var red = Assert.Single(breath.Offers, o => o.Candidate.ContributorId == "red").Candidate;
+        var bronze = Assert.Single(breath.Offers, o => o.Candidate.ContributorId == "bronze").Candidate;
+        var foundation = discovered.EvaluatedProposal.Candidates.Where(c => c.ContributorId == "red" &&
+            c.Identity.IntrinsicSlotId is "creatureType" or "size" or "walkingSpeedFeet").ToArray();
+        var selected = foundation.Append(red).Append(bronze).ToArray();
+        proposal = proposal with
+        {
+            BiologicalTransmission = new(selected.Select(c => c.Id).ToArray()),
+            Manifestations = selected.Select((c, i) => new NativeOriginManifestation("selected-" + i, c.Id,
+                SelectedValue: c.Identity.Kind == NativeOriginCharacteristicKind.Intrinsic ? c.OfferedValue : null)).ToArray(),
+            Relationships = [new("compose-breath", NativeOriginRelationshipKind.Substitution,
+                [red.Id, bronze.Id], AuthoredRuleReference: "trait.breath-weapon")],
+            Resolutions = [new("compose-breath", NativeOriginResolutionAction.Replace,
+                new(NativeOriginAdjudication.Supported, NativeRuleReference: "trait.breath-weapon"),
+                red.Id, new Dictionary<string, JsonElement> {
+                    ["damageType"] = red.OfferedParameters!["damageType"],
+                    ["area"] = bronze.OfferedParameters!["area"] },
+                new Dictionary<string, string> { ["damageType"] = red.Id, ["area"] = bronze.Id })]
+        };
+        var input = JsonSerializer.SerializeToElement(proposal, Wire);
+        await using var db = new CharacterSheetDbContext(database.CreateOptions());
+        await db.Database.MigrateAsync();
+        await new PostgresCharacterSheetStore(db).GetOrCreateAsync(id);
+        var drafts = new PostgresCharacterOriginDraftStore(db);
+        await drafts.SaveAsync(id, catalog.RulesetId, catalog.Fingerprint, input.GetRawText(), 0, DateTimeOffset.UtcNow);
+        var builds = new PostgresCharacterBuildStore(db);
+        var origins = new PostgresCharacterAuthorizedOriginStore(db);
+        var service = new CustomOriginEstablishmentService(new OwnerScopedParentAccess(id, id, true),
+            builds, drafts, origins, native, new CreationProof(), TimeProvider.System);
+        var root = (await builds.GetAsync(id))!;
+        var request = new CharacterEstablishmentRequest(Guid.NewGuid(), root.MutationRevision, 0, 1,
+            catalog.RulesetId, catalog.Fingerprint);
+        var stale = await service.EstablishAsync(id, request with { ExpectedCharacterRevision = root.MutationRevision + 1 });
+        Assert.Equal(CharacterEstablishmentStatus.Conflict, stale.Status);
+        var proof = new CreationProof().Issue(id, root.MutationRevision, 1, catalog.RulesetId, catalog.Fingerprint, input);
+        // A genuine signed proposal is not usable on another target.
+        await Assert.ThrowsAsync<RulesCoreGatewayException>(() => native.PreviewVerifiedBiologicalOriginAsync(
+            JsonSerializer.SerializeToElement(new { characterId = Guid.NewGuid(), rulesetId = catalog.RulesetId,
+                fingerprint = catalog.Fingerprint, proposal = input, creationEvidence = proof }, Wire), default));
+        var result = await service.EstablishAsync(id, request);
+        Assert.True(result.Status == CharacterEstablishmentStatus.Applied, string.Join("; ", result.Issues ?? []));
+        Assert.Equal(CharacterEstablishmentStatus.AlreadyApplied, (await service.EstablishAsync(id, request)).Status);
+        await using var reloaded = new CharacterSheetDbContext(database.CreateOptions());
+        var stored = (await new PostgresCharacterAuthorizedOriginStore(reloaded).GetAsync(id))!;
+        using var evidence = JsonDocument.Parse(stored.ConstructionEvidenceJson!);
+        Assert.True(JsonElement.DeepEquals(input, evidence.RootElement.GetProperty("proposal")));
+        var nativeResult = evidence.RootElement.GetProperty("nativeResult");
+        Assert.Equal("within-allowance", nativeResult.GetProperty("creationAllocation").GetProperty("status").GetString());
+        var traits = nativeResult.GetProperty("biologicalCombination").GetProperty("characteristics");
+        var expressed = Assert.Single(traits.EnumerateArray(), g => g.GetProperty("characteristicId").GetString() == "trait.breath-weapon")
+            .GetProperty("expressions");
+        var grant = Assert.Single(expressed.EnumerateArray());
+        Assert.Equal("fire", grant.GetProperty("parameters").GetProperty("damageType").GetString());
+        Assert.Equal("cone", grant.GetProperty("parameters").GetProperty("area").GetProperty("shape").GetString());
+        Assert.Equal(2, grant.GetProperty("sourceCandidateIds").GetArrayLength());
+        Assert.Single(await reloaded.OriginEventReceipts.ToArrayAsync());
+        Assert.Empty(await reloaded.EstablishmentReceipts.ToArrayAsync());
+    }
+
+    [Fact]
+    public async Task FunctionalB_RealMediumConstructInstallsExactAssemblyWithoutClaimingLivePower()
+    {
+        await using var core = await RealCore.StartAsync();
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var catalog = core.App.Services.GetRequiredService<NativeCatalogStore>().Snapshot!;
+        var id = Guid.NewGuid();
+        var native = new HttpNativeGateway(core.Client);
+        var dataRoot = Environment.GetEnvironmentVariable("RULES_CORE_CONTENT_ROOT")!;
+        var fixture = JsonNode.Parse(await File.ReadAllTextAsync(
+            Path.Combine(dataRoot, "..", "reference", "construct-basic-starting-build-20261120.json")))!;
+        var assembly = fixture["assembly"]!.DeepClone();
+        var proposal = new NativeOriginProposal("functional-construct", NativeOriginIntent.Custom,
+            new("rule.creature-origination", "construct-assembly"), [], [], []);
+        var typedAssembly = assembly.Deserialize<NativeConstructAssemblyRequest>(Wire)!;
+        var service = new NativeConstructOriginConstructionService(catalog);
+        var discovered = service.Evaluate(new(new(proposal), typedAssembly));
+        Assert.True(discovered.Assembly.IsAuthorized);
+        var selected = proposal with { Manifestations = discovered.Origin.EvaluatedProposal.Candidates
+            .Select((candidate, i) => new NativeOriginManifestation("selected-" + i, candidate.Id,
+                SelectedValue: candidate.Identity.Kind == NativeOriginCharacteristicKind.Intrinsic
+                    ? candidate.OfferedValue : null)).ToArray() };
+        var draftJson = JsonSerializer.SerializeToNode(selected, Wire)!.AsObject();
+        draftJson["intent"] = "Custom";
+        draftJson["constructAssembly"] = assembly;
+        await using var db = new CharacterSheetDbContext(database.CreateOptions());
+        await db.Database.MigrateAsync();
+        await new PostgresCharacterSheetStore(db).GetOrCreateAsync(id);
+        var drafts = new PostgresCharacterOriginDraftStore(db);
+        var builds = new PostgresCharacterBuildStore(db);
+        var origins = new PostgresCharacterAuthorizedOriginStore(db);
+        var site = new OwnerScopedParentAccess(id, id, true);
+        var saved = await new CharacterOriginDraftService(site, builds, drafts, origins, native, TimeProvider.System)
+            .SaveAsync(id, catalog.RulesetId, catalog.Fingerprint,
+                JsonSerializer.SerializeToElement(draftJson, Wire), 0);
+        Assert.Equal(CharacterOriginDraftStatus.Ready, saved.Status);
+        var request = new CharacterEstablishmentRequest(Guid.NewGuid(), (await builds.GetAsync(id))!.MutationRevision,
+            0, saved.Draft!.Revision, catalog.RulesetId, catalog.Fingerprint);
+        var establishment = new CustomOriginEstablishmentService(site, builds, drafts, origins, native,
+            new CreationProof(), TimeProvider.System);
+        var result = await establishment.EstablishAsync(id, request);
+        Assert.True(result.Status == CharacterEstablishmentStatus.Applied, string.Join("; ", result.Issues ?? []));
+        await using var reload = new CharacterSheetDbContext(database.CreateOptions());
+        var stored = (await new PostgresCharacterAuthorizedOriginStore(reload).GetAsync(id))!;
+        using var evidence = JsonDocument.Parse(stored.ConstructionEvidenceJson!);
+        Assert.True(evidence.RootElement.GetProperty("installationAuthorized").GetBoolean());
+        Assert.Equal("unverified", evidence.RootElement.GetProperty("operatingState").GetString());
+        var evaluated = evidence.RootElement.GetProperty("nativeResult").GetProperty("assembly");
+        Assert.Equal(163, evaluated.GetProperty("knownConstructionCost").GetInt32());
+        Assert.Equal("medium", evaluated.GetProperty("derivedCreatureSize").GetString());
+        Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(assembly, Wire),
+            evidence.RootElement.GetProperty("proposal").GetProperty("constructAssembly")));
+        Assert.Single(await reload.OriginEventReceipts.ToArrayAsync());
+        Assert.Empty(await reload.EstablishmentReceipts.ToArrayAsync());
+    }
+#endif
+
     private sealed class InnateActor : ICharacterInnateSpellActorSource
     {
         public Guid? GetActorUserId() => Actor;
@@ -1389,6 +1573,11 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
             return JsonNode.Parse(body) ?? throw new RulesCoreGatewayException("Real Core omitted method discovery.");
         }
 
+#if FUNCTIONAL_B_ESTABLISHMENT
+        public Task<JsonNode> PreviewVerifiedBiologicalOriginAsync(JsonElement request, CancellationToken ct) =>
+            SendAsync("/api/mechanics/v1/origins/biological/verified-preview", request, ct);
+#endif
+
         public Task<JsonNode> PreviewDirectInnateSpellLedgerBootstrapAsync(
             JsonElement request, CancellationToken ct) =>
             SendAsync("/api/mechanics/v1/origins/innate-spells/ledger/initialize-preview",
@@ -1542,7 +1731,10 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
                         ["RulesCore:ApiSurface"] = "PublicOnly",
                         ["Rulesets:ContentRoot"] = root,
                         ["Rulesets:DefaultRuleset"] = "first-party-001",
-                        ["ToolHost:BaseUrl"] = "https://site.test"
+                        ["ToolHost:BaseUrl"] = "https://site.test",
+#if FUNCTIONAL_B_ESTABLISHMENT
+                        ["OriginCreationAuthority:SharedKey"] = Convert.ToBase64String(EstablishmentKey),
+#endif
                     });
             }, services =>
             {
