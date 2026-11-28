@@ -421,3 +421,18 @@ test("native class readiness requires authoritative configuration evidence", () 
     builder.build.progressionEntries = [];
     assert.equal(section({}).status, "incomplete");
 });
+
+test("guided ability drafts survive refresh and unrelated saves without becoming saved scores", async () => {
+    const { createGuidedAbilityDrafts } = await import("../.test-dist/features/abilities/ability-stats.js");
+    const drafts = createGuidedAbilityDrafts();
+    drafts.write("strength", "10", "14");
+    drafts.write("dexterity", "", "16");
+    assert.deepEqual(drafts.read("strength", "10"), { value: "14", dirty: true, changed: false });
+    assert.deepEqual(drafts.read("dexterity", ""), { value: "16", dirty: true, changed: false });
+    assert.deepEqual(drafts.read("strength", "12"), { value: "14", dirty: true, changed: true });
+    assert.deepEqual(drafts.read("strength", "14"), { value: "14", dirty: false, changed: false });
+    assert.deepEqual(drafts.read("dexterity", ""), { value: "16", dirty: true, changed: false });
+    drafts.discard("dexterity");
+    assert.equal(drafts.read("dexterity", "").dirty, false);
+    assert.equal(createGuidedAbilityDrafts().read("strength", "10").value, "10");
+});
