@@ -20,6 +20,7 @@ import type { HarvestingCraftingWorkflow } from "../features/harvesting/harvesti
 import type { AdvancementCandidateTarget } from "../features/advancement/advancement-workflow.js";
 
 export interface StructuralCharacterHandlers extends CharacterBuilderHandlers {
+    guidedAbilityDrafts?: import("../features/abilities/ability-stats.js").GuidedAbilityDrafts;
     setAdvancementLevel(occurrenceId: string, level: number): void;
     setBaseAbilityScore(abilityKey: CharacterAbilityKey, score: number): void;
     clearBaseAbilityScore(abilityKey: CharacterAbilityKey): void;
