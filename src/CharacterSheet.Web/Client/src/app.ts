@@ -18,7 +18,8 @@ import { createApplication } from "./render-lifecycle.js";
 import { parseCharacterSheetRoute } from "./routes.js";
 import { createButton, createElement, createInlineState, createStateCard } from "./ui/components.js";
 import { renderCharacterHeader, renderCharacterWorkspace } from "./ui/sheet.js";
-import type { SheetSection } from "./ui/sheet-model.js";
+import { GUIDED_BUILDER_SECTIONS, type SheetSection, type GuidedBuilderSection } from "./ui/sheet-model.js";
+import { createGuidedAbilityDrafts } from "./features/abilities/ability-stats.js";
 import { createPresentationWorkflow } from "./core/application/presentation-workflow.js";
 import { createRoutineStateWorkflow } from "./core/application/routine-state-workflow.js";
 import { createRulesInputWorkflow } from "./core/application/rules-input-workflow.js";
@@ -178,6 +179,28 @@ function renderBasicCharacter(character: CharacterSheetBootstrapResponse): HTMLE
     return shell;
 }
 
+// Only navigation is retained across reload. Typed ability drafts are in-memory
+// and never serialized as character state or shared with another character.
+let abilityDraftScope: { characterId: string; drafts: ReturnType<typeof createGuidedAbilityDrafts> } | undefined;
+function guidedDrafts(characterId: string) {
+    if (abilityDraftScope?.characterId !== characterId)
+        abilityDraftScope = { characterId, drafts: createGuidedAbilityDrafts() };
+    return abilityDraftScope.drafts;
+}
+function guidedSectionKey(characterId: string): string {
+    return "dd-character-sheet:guided-section:" + characterId;
+}
+function readGuidedSection(characterId: string): GuidedBuilderSection | undefined {
+    try {
+        const saved = window.sessionStorage.getItem(guidedSectionKey(characterId));
+        return GUIDED_BUILDER_SECTIONS.find(section => section.id === saved)?.id;
+    } catch { return undefined; }
+}
+function rememberGuidedSection(characterId: string, section: GuidedBuilderSection): void {
+    try { window.sessionStorage.setItem(guidedSectionKey(characterId), section); }
+    catch { /* Storage may be disabled; navigation still works. */ }
+}
+
 function renderWorkspace(
     character: CharacterSheetBootstrapResponse,
     forceReadOnly: boolean,
@@ -201,6 +224,7 @@ function renderWorkspace(
             }),
             upbringingLabel: experiencePickers.upbringing.label,
             structural: {
+                guidedAbilityDrafts: state.guidedBuilder.open ? guidedDrafts(character.characterId) : undefined,
                 openChooser: target => advancementWorkflow.openChooser(target),
                 clearChoice: target => void advancementWorkflow.clear(character.characterId, target),
                 submitChooserSearch: (target, query) => void advancementWorkflow.search(target, query),
@@ -346,14 +370,18 @@ function renderWorkspace(
                 dispatchAndFocus(
                     { type: "guided-builder-opened" },
                     '[data-sheet-mode-control="guided-close"]');
+                const section = readGuidedSection(character.characterId);
+                if (section) application.dispatch({ type: "guided-builder-section-selected", section });
                 void presentationWorkflow.load(character.characterId);
             },
             closeGuidedBuilder: () => dispatchAndFocus(
                 { type: "guided-builder-closed" },
                 "[data-sheet-mode-control]"),
-            selectGuidedBuilderSection: section => dispatchAndFocus(
-                { type: "guided-builder-section-selected", section },
-                `[data-guided-builder-section="${section}"]`)
+            selectGuidedBuilderSection: section => {
+                rememberGuidedSection(character.characterId, section);
+                dispatchAndFocus({ type: "guided-builder-section-selected", section },
+                    `[data-guided-builder-section="${section}"]`);
+            }
         },
         state.harvestingCrafting,
         state.presentation.status === "ready"
