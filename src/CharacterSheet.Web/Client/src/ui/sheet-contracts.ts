@@ -114,6 +114,7 @@ export interface FeatCharacterHandlers {
 }
 
 export interface CharacterSheetHandlers {
+    renderLifeExperiences?(mode?: "equipment"): HTMLElement;
     renderExperiencePicker?(kind: ExperienceKind): HTMLElement;
     upbringingLabel?(id: string): string | undefined;
     structural: StructuralCharacterHandlers;

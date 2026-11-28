@@ -409,7 +409,8 @@ function renderCharacterEditorOverlay(
     body.append(renderCharacterBuilder(
         characterId, builder, false, handlers.structural,
         { title: "Class & Deity", choices: ["startingClass", "subclass", "deity"] }));
-    if (handlers.renderExperiencePicker) body.append(handlers.renderExperiencePicker("background"));
+    if (handlers.renderLifeExperiences) body.append(handlers.renderLifeExperiences());
+    else if (handlers.renderExperiencePicker) body.append(handlers.renderExperiencePicker("background"));
     if (origin !== undefined && originHandlers !== undefined) {
         body.append(renderOriginBuilder(characterId, origin, builder.build,
             builder.build?.readOnly === true, originHandlers));
@@ -521,6 +522,7 @@ function renderGuidedBuilder(
             break;
         }
         case "background": {
+            if (handlers.renderLifeExperiences) { panel.append(handlers.renderLifeExperiences()); break; }
             if (handlers.renderExperiencePicker) {
                 panel.append(handlers.renderExperiencePicker("upbringing"), handlers.renderExperiencePicker("background"));
                 if (builder.saveError) panel.append(createInlineState(builder.saveError, "error"));
@@ -620,6 +622,7 @@ function renderGuidedBuilder(
             break;
         }
         case "equipment": {
+            if (handlers.renderLifeExperiences) panel.append(handlers.renderLifeExperiences("equipment"));
             if (equipmentReceived) {
                 const equipment = createSectionCard("Starting Equipment", "dd-guided-builder__equipment");
                 equipment.append(createInlineState(

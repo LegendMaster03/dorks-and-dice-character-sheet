@@ -47,8 +47,7 @@ function grantGroup(kind: string): string {
 }
 function grantLabel(grant: NativeGrant, catalog: ExperienceCatalog): string {
     const title = labelFor(catalog, grant.targetId);
-    if (grant.kind === "skill-training") return title + " — proficiency";
-    if (grant.kind === "competency-training") return title + " — " +
+    if (grant.kind === "skill-training" || grant.kind === "competency-training") return title + " — " +
         [grant.ranks > 0 ? grant.ranks + (grant.ranks === 1 ? " rank" : " ranks") : "",
             grant.proficient ? "proficiency" : ""].filter(Boolean).join(", ");
     if (grant.kind === "scoped-skill-effect") return title + " — qualifying checks only";
@@ -153,7 +152,7 @@ export function renderExperienceEquipment(context: ExperienceEquipmentContext): 
             for (const option of options) group.append(createButton(
                 (draft.startingItemIds[item.key] === option.id ? "Selected: " : "Select: ") + option.label, secondary,
                 () => onSelect({ ...draft, startingItemIds: { ...draft.startingItemIds, [item.key]: option.id } }), readOnly));
-        } else group.append(createElement("p", undefined, "Ordinary inventory identity verification is required."));
+        } else group.append(createElement("p", undefined, "No verified ordinary item definition is available for this requirement. No item has been awarded."));
         card.append(group);
     }
     for (const money of preview.currency) card.append(createElement("p", undefined,
@@ -250,6 +249,12 @@ export function renderExperienceWorkspace(context: ExperienceWorkspaceContext): 
         const inspected = nodes.find(n => n.id === context.inspectedId);
         if (!context.catalog.hierarchyComplete) work.append(createElement("p", undefined,
             "Full native hierarchy and selection metadata are unavailable. Title results are browse only."));
+        if ((kind === "upbringing" ? draft.upbringingId : draft.backgroundId) !== null)
+            work.append(createButton("Clear " + kind, secondary, () => {
+                const change = changeExperienceSource(draft, kind, null, context.catalog);
+                if (change.reconsider.length) context.reviewSourceChange({ ...change, draftRevision: context.draft!.revision });
+                else save(change.draft);
+            }, disabled || !context.catalog.hierarchyComplete));
         if (inspected) {
             work.append(renderRuleDetail(inspected.detail), createButton("Select " + inspected.label, secondary, () => {
                 const change = changeExperienceSource(draft, kind, inspected.id, context.catalog);
@@ -288,16 +293,15 @@ export function renderExperienceWorkspace(context: ExperienceWorkspaceContext): 
             const render = (requirement: ChoiceRequirement): HTMLElement => {
                 const choice = native.get(requirement.id);
                 const training = choice && ["skill", "competency", "duplicate-skill"].includes(choice.kind);
-                if (training && !context.trainingNodes) {
-                    const group = createSectionCard(requirement.label);
-                    group.append(createElement("p", undefined, "Verified hierarchical Skill and Competency discovery is unavailable."));
-                    return group;
-                }
+                // Exact offered native IDs remain selectable even if the optional
+                // hierarchy projection is unavailable. Never infer a parent or grant.
                 const plain: ChoiceRequirement = { ...requirement, options: requirement.options.map(o => ({ ...o, children: undefined,
                     unavailableReason: o.unavailableReason ?? (requirement.maximum !== 1 &&
                         requirement.selectedIds.length >= (requirement.maximum ?? Infinity) &&
                         !requirement.selectedIds.includes(o.id) ? "Required count reached" : undefined) })) };
-                const section = training ? renderTrainingChoice(plain, context.trainingNodes!, disabled, actions) :
+                const completeHierarchy = training && context.trainingNodes && plain.options.every(o =>
+                    context.trainingNodes!.some(n => n.id === o.id && n.selectable));
+                const section = completeHierarchy ? renderTrainingChoice(plain, context.trainingNodes!, disabled, actions) :
                     renderChoice(plain, disabled, actions);
                 for (const option of requirement.options) if (requirement.selectedIds.includes(option.id))
                     for (const child of option.children ?? []) section.append(render(child));

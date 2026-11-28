@@ -24,7 +24,7 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default)
     {
-        if (IsSpeciesOrSubspecies(category) || category == CharacterFoundationalSelectionCategory.Upbringing)
+        if (IsSpeciesOrSubspecies(category) || category is CharacterFoundationalSelectionCategory.Upbringing or CharacterFoundationalSelectionCategory.Background)
             return await MutateLockedSelectionAsync(characterId, category,
                 root => root.SetFoundationalSelection(category, ruleConceptKey, changedAt),
                 cancellationToken);
@@ -41,7 +41,7 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default)
     {
-        if (IsSpeciesOrSubspecies(category) || category == CharacterFoundationalSelectionCategory.Upbringing)
+        if (IsSpeciesOrSubspecies(category) || category is CharacterFoundationalSelectionCategory.Upbringing or CharacterFoundationalSelectionCategory.Background)
             return await MutateLockedSelectionAsync(characterId, category,
                 root => root.ClearFoundationalSelection(category, changedAt),
                 cancellationToken);

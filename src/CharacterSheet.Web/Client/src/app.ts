@@ -37,6 +37,7 @@ import { createNotesWorkflow } from "./features/notes/notes-workflow.js";
 import { createConditionsWorkflow } from "./features/conditions/conditions-workflow.js";
 import { createKnownSpellWorkflow } from "./features/spells/known-spell-workflow.js";
 import { createHarvestingCraftingWorkflow } from "./features/harvesting/harvesting-workflow.js";
+import { createExperienceWorkflow } from "./features/life-experiences/workflow.js";
 import { createExperienceSourcePicker } from "./features/life-experiences/source-picker.js";
 import { createConventionalWorkspace } from "./features/origin/conventional/workspace.js";
 import { createOriginWorkflow } from "./features/origin/origin-workflow.js";
@@ -195,6 +196,9 @@ function renderWorkspace(
         state.presentation.status === "ready" ? state.presentation.advancement : null,
         state.presentation.status === "ready" ? state.presentation.mechanics : null,
         {
+            renderLifeExperiences: mode => guidedExperiences(character.characterId).render(
+                forceReadOnly || character.lifecycle === "Archived" || state.builder.build?.readOnly !== false,
+                () => application.dispatch({ type: "guided-builder-section-selected", section: "equipment" }), mode),
             renderExperiencePicker: kind => experiencePickers[kind].render(character.characterId, state.builder, {
                 save: id => void advancementWorkflow.save(character.characterId, kind, id),
                 clear: () => void advancementWorkflow.clear(character.characterId, kind)
@@ -485,6 +489,14 @@ const experiencePickers = {
     upbringing: createExperienceSourcePicker(environment, () => application.render(), "upbringing"),
     background: createExperienceSourcePicker(environment, () => application.render(), "background")
 };
+let experienceWorkspace: { characterId: string; workspace: ReturnType<typeof createExperienceWorkflow> } | undefined;
+function guidedExperiences(characterId: string) {
+    if (experienceWorkspace?.characterId === characterId) return experienceWorkspace.workspace;
+    const workspace = createExperienceWorkflow(environment, characterId, () => application.render(),
+        async () => { await Promise.all([buildStateWorkflow.load(characterId), presentationWorkflow.load(characterId)]); });
+    experienceWorkspace = { characterId, workspace };
+    return workspace;
+}
 let originWorkspace: { characterId: string; workspace: ReturnType<typeof createConventionalWorkspace<CustomOriginContext>> } | undefined;
 function guidedOrigins(characterId: string) {
     if (originWorkspace?.characterId === characterId) return originWorkspace.workspace;
