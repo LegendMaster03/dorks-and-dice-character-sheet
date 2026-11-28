@@ -24,6 +24,7 @@ public sealed class CharacterSheetDbContext(DbContextOptions<CharacterSheetDbCon
     public DbSet<CharacterAuthorizedOriginState> AuthorizedOrigins => Set<CharacterAuthorizedOriginState>();
     public DbSet<CharacterOriginEventReceipt> OriginEventReceipts => Set<CharacterOriginEventReceipt>();
     public DbSet<CharacterEstablishmentReceipt> EstablishmentReceipts => Set<CharacterEstablishmentReceipt>();
+    public DbSet<CharacterConstructOperatingEvent> ConstructOperatingEvents => Set<CharacterConstructOperatingEvent>();
     public DbSet<CharacterInnateSpellLedgerState> InnateSpellLedgers => Set<CharacterInnateSpellLedgerState>();
     public DbSet<CharacterInnateSpellLedgerReceipt> InnateSpellLedgerReceipts => Set<CharacterInnateSpellLedgerReceipt>();
     public DbSet<CharacterCurrencyBalance> CharacterCurrencyBalances => Set<CharacterCurrencyBalance>();
@@ -75,6 +76,18 @@ public sealed class CharacterSheetDbContext(DbContextOptions<CharacterSheetDbCon
         establishment.HasOne<CharacterSheetRoot>().WithOne()
             .HasForeignKey<CharacterEstablishmentReceipt>(value => value.CharacterId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        var operating = modelBuilder.Entity<CharacterConstructOperatingEvent>();
+        operating.ToTable("character_construct_operating_events");
+        operating.HasKey(x => new { x.CharacterId, x.EventId });
+        operating.HasIndex(x => new { x.CharacterId, x.OperatingRevision }).IsUnique();
+        operating.Property(x => x.RulesetId).HasMaxLength(160).IsRequired();
+        operating.Property(x => x.Fingerprint).HasMaxLength(200).IsRequired();
+        operating.Property(x => x.SourceEvidenceId).HasMaxLength(320).IsRequired();
+        operating.Property(x => x.PresetJson).HasColumnType("jsonb").IsRequired();
+        operating.Property(x => x.PlanJson).HasColumnType("jsonb").IsRequired();
+        operating.HasOne<CharacterSheetRoot>().WithMany()
+            .HasForeignKey(x => x.CharacterId).OnDelete(DeleteBehavior.Cascade);
 
         var foundationalSelection = modelBuilder.Entity<CharacterFoundationalRuleSelection>();
         foundationalSelection.ToTable("character_foundational_rule_selections");

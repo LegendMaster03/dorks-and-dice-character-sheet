@@ -437,6 +437,24 @@ partial class CharacterSheetDbContextModelSnapshot : ModelSnapshot
             b.ToTable("character_innate_spell_ledger_receipts");
         });
 
+        modelBuilder.Entity("CharacterSheet.Domain.Characters.CharacterConstructOperatingEvent", b =>
+        {
+            b.Property<Guid>("CharacterId").HasColumnType("uuid");
+            b.Property<Guid>("EventId").HasColumnType("uuid");
+            b.Property<long>("OriginRevision").HasColumnType("bigint");
+            b.Property<long>("OperatingRevision").HasColumnType("bigint");
+            b.Property<long>("ReviewedCharacterRevision").HasColumnType("bigint");
+            b.Property<string>("RulesetId").IsRequired().HasMaxLength(160).HasColumnType("character varying(160)");
+            b.Property<string>("Fingerprint").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)");
+            b.Property<string>("SourceEvidenceId").IsRequired().HasMaxLength(320).HasColumnType("character varying(320)");
+            b.Property<string>("PresetJson").IsRequired().HasColumnType("jsonb");
+            b.Property<string>("PlanJson").IsRequired().HasColumnType("jsonb");
+            b.Property<DateTimeOffset>("RecordedAt").HasColumnType("timestamp with time zone");
+            b.HasKey("CharacterId", "EventId");
+            b.HasIndex("CharacterId", "OperatingRevision").IsUnique();
+            b.ToTable("character_construct_operating_events");
+        });
+
         modelBuilder.Entity("CharacterSheet.Domain.Characters.CharacterEstablishmentReceipt", b =>
         {
             b.Property<Guid>("CharacterId").HasColumnType("uuid");
@@ -791,6 +809,13 @@ partial class CharacterSheetDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("CharacterSheet.Domain.Characters.CharacterInnateSpellLedgerReceipt", b =>
         {
             b.HasOne("CharacterSheet.Domain.Characters.CharacterInnateSpellLedgerState", null)
+                .WithMany()
+                .HasForeignKey("CharacterId").OnDelete(DeleteBehavior.Cascade).IsRequired();
+        });
+
+        modelBuilder.Entity("CharacterSheet.Domain.Characters.CharacterConstructOperatingEvent", b =>
+        {
+            b.HasOne("CharacterSheet.Domain.Characters.CharacterSheetRoot", null)
                 .WithMany()
                 .HasForeignKey("CharacterId").OnDelete(DeleteBehavior.Cascade).IsRequired();
         });
