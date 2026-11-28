@@ -219,7 +219,7 @@ export function evaluateBiological(proposal: BiologicalProposal, envelope: unkno
         [g.gene.sourceCandidateId] : []));
     const interactionOptions = decodeInteractions(combination.interactionOptions, configured);
     const issues: ValidationIssue[] = records(result.issues).map((issue, i) => ({
-        id: text(issue.code) + ":" + i, severity: issue.severity === "Invalid" || issue.severity === 3 ? "invalid" : issue.severity === "Conflict" || issue.severity === 2 ? "conflict" : issue.severity === "Incomplete" || issue.severity === 0 ? "incomplete" : "warning", message: text(issue.detail) || "Native evaluation requires review.",
+        id: text(issue.code) + ":" + i, severity: issue.severity === "Invalid" || issue.severity === 3 ? "invalid" : issue.severity === "Conflict" || issue.severity === 2 ? "conflict" : issue.severity === "Incomplete" || issue.severity === 0 ? "incomplete" : "warning", message: [text(issue.detail) || "Native evaluation requires review.", text(issue.path) ? `Affected requirement: ${text(issue.path)}.` : ""].filter(Boolean).join(" "),
         decision: { id: "inheritance", label: "Review inheritance" }
     }));
     for (const id of proposal.biologicalTransmission.candidateIds) if (!represented.has(id))

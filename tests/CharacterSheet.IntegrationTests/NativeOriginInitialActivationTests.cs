@@ -31,6 +31,7 @@ public sealed class NativeOriginInitialActivationTests
         {
           "contractVersion":1, "rulesetId":"first-party-001",
           "fingerprint":"latest-native-content", "previewOnly":true,
+          "contentChangedSinceRequest":false,
           "result": {
             "status":4, "issues":[],
             "profile":{
@@ -64,7 +65,7 @@ public sealed class NativeOriginInitialActivationTests
         await db.Database.MigrateAsync();
         await new PostgresCharacterSheetStore(db).GetOrCreateAsync(characterId);
         var saved = await new PostgresCharacterOriginDraftStore(db).SaveAsync(
-            characterId, "first-party-001", "old-native-content", Draft,
+            characterId, "first-party-001", "latest-native-content", Draft,
             0, DateTimeOffset.UtcNow);
         Assert.Equal(1, saved!.Revision);
     }
@@ -206,6 +207,47 @@ public sealed class NativeOriginInitialActivationTests
         Assert.Equal(CharacterOriginActivationStatus.DraftRevisionConflict, result.Status);
         Assert.Null(await new PostgresCharacterAuthorizedOriginStore(setup).GetAsync(id));
         Assert.Empty(await setup.OriginEventReceipts.ToArrayAsync());
+    }
+
+    [Theory]
+    [InlineData(null, 0)]
+    [InlineData("old-native-content", 1)]
+    public async Task UnpinnedOrChangedNativeSnapshotCannotCommit(string? fingerprint, int expectedCalls)
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var id = Guid.NewGuid();
+        await using var db = new CharacterSheetDbContext(database.CreateOptions());
+        await PrepareAsync(db, id);
+        var saved = await new PostgresCharacterOriginDraftStore(db).SaveAsync(
+            id, "first-party-001", fingerprint, Draft, 1, DateTimeOffset.UtcNow);
+        Assert.Equal(2, saved!.Revision);
+        var native = new FakeNativeGateway(mutator: response => response["contentChangedSinceRequest"] = true);
+        var result = await Service(db, id, native).ApplyAsync(id, 2);
+        Assert.Equal(CharacterOriginActivationStatus.NativeSnapshotChanged, result.Status);
+        Assert.Equal(expectedCalls, native.Calls);
+        Assert.Null(await new PostgresCharacterAuthorizedOriginStore(db).GetAsync(id));
+        Assert.Empty(await db.OriginEventReceipts.ToArrayAsync());
+    }
+
+    [Fact]
+    public async Task NativeReviewCannotCommitAfterCharacterInputsChange()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var id = Guid.NewGuid();
+        await using var db = new CharacterSheetDbContext(database.CreateOptions());
+        await PrepareAsync(db, id);
+        var native = new FakeNativeGateway(async () =>
+        {
+            await using var changed = new CharacterSheetDbContext(database.CreateOptions());
+            await new PostgresCharacterBuildStore(changed).SetBaseAbilityScoreInputAsync(
+                id, "strength", 14, DateTimeOffset.UtcNow);
+        });
+        var result = await Service(db, id, native).ApplyAsync(id, 1);
+        Assert.Equal(CharacterOriginActivationStatus.CharacterRevisionConflict, result.Status);
+        Assert.Null(await new PostgresCharacterAuthorizedOriginStore(db).GetAsync(id));
+        Assert.Empty(await db.OriginEventReceipts.ToArrayAsync());
+        var build = await new PostgresCharacterBuildStore(db).GetAsync(id);
+        Assert.Equal(14, Assert.Single(build!.BaseAbilityScoreInputs).Score);
     }
 
     [Fact]

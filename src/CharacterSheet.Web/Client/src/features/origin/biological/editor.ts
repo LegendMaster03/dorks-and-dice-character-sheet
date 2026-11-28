@@ -411,9 +411,10 @@ export function renderBiologicalEditor(context: BiologicalEditorContext): HTMLEl
         }).finally(() => { inFlight = false; });
     };
     section.append(renderDecisionNavigation(decisions, context.decisionId, context.navigate),
-        renderDraftStatus(draft?.saveStatus ?? "unavailable"), error);
+        draft ? renderDraftStatus(draft.saveStatus) : createElement("p", "dd-guided-draft-status", "No saved Biological draft."), error);
     if (!proposal) {
-        section.append(createButton("Start biological draft", buttonClass,
+        section.append(createElement("p", undefined, "Start a new Biological Origin draft. No choices have been saved or evaluated yet."),
+            createButton("Start biological draft", buttonClass,
             () => save(newBiologicalProposal("initial-" + context.characterId)), locked));
         return section;
     }

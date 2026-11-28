@@ -24,7 +24,10 @@ public sealed record VerifiedOriginPersistenceCommand(
     Guid? ApprovalActorUserId = null,
     Guid? ApprovalCampaignId = null,
     string? ApprovedDecisionsJson = null,
-    string? EvaluatedProjectionJson = null);
+    string? EvaluatedProjectionJson = null,
+    long? ExpectedCharacterRevision = null,
+    string? ConstructionEvidenceJson = null,
+    bool RequireCreationCandidate = false);
 
 public enum AuthorizedOriginStoreStatus
 {
@@ -33,7 +36,9 @@ public enum AuthorizedOriginStoreStatus
     DraftRevisionConflict,
     LegacyOriginSelectionConflict,
     DuplicateEvent,
-    SheetNotInitialized
+    SheetNotInitialized,
+    CharacterRevisionConflict,
+    CreationEligibilityConflict
 }
 
 public sealed record AuthorizedOriginStoreResult(

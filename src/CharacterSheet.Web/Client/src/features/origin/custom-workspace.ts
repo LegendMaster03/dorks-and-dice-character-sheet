@@ -43,6 +43,8 @@ export function createCustomOriginHost(environment: HostEnvironment, characterId
     let biologicalDecision = "contributors", constructDecision = "assembly";
     const characteristicBrowser = { query: "", expanded: new Map<string, boolean>() };
     let query = "", selectedInstanceId: string | null = null;
+    // Disclosure state belongs to this character workspace, not the persisted assembly.
+    const constructExpanded = new Map<string, boolean>();
     let catalog: ConstructCatalog | null = null, catalogKey: string | null = null;
     let attemptedCatalogKey: string | null = null, catalogError: string | null = null;
     let requestGeneration = 0, loadingCatalog = false;
@@ -233,6 +235,7 @@ export function createCustomOriginHost(environment: HostEnvironment, characterId
             readOnly, navigate: id => { constructDecision = id; notify(); },
             save: (proposal: ConstructDraft) => save(packConstructDraft(proposal), revision, fingerprint), retry,
             catalog: catalogKey === metadataKey() ? catalog : null, configurations, query, selectedInstanceId,
+            expandedCategories: constructExpanded,
             setQuery: value => {
                 const input = document.activeElement instanceof HTMLInputElement ? document.activeElement : null;
                 const start = input?.selectionStart, end = input?.selectionEnd;

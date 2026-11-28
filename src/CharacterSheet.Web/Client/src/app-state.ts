@@ -541,6 +541,21 @@ export function reduceAppState(
 
     }
 
+    // Acknowledged structural changes invalidate the preceding guided
+    // readiness snapshot immediately, even while reference resolution awaits
+    // the next presentation request. Reject late responses to that snapshot.
+    if (guidedBuilder.open && (action.type === "selection-saved" ||
+        action.type === "ability-saved" || action.type === "advancement-level-saved" ||
+        action.type === "feat-saved" ||
+        (action.type === "builder-loaded" && state.builder.status === "ready"))) {
+        presentation = {
+            ...presentation, status: "loading", requestId: -1,
+            mechanics: null, mechanicsStatus: undefined,
+            mechanicsMessage: undefined, equipmentPreview: null,
+            equipmentPreviewStatus: undefined, equipmentPreviewMessage: undefined
+        };
+    }
+
     return {
         ...state,
         screen,

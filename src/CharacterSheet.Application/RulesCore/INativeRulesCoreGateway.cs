@@ -18,6 +18,13 @@ public interface INativeRulesCoreGateway
     Task<JsonNode> ProjectNativeCharacterAsync(
         JsonElement request, CancellationToken cancellationToken);
 
+    // These operations require trusted server-owned input; the full state and
+    // training routes also require independently configured authority providers.
+    Task<JsonNode> ProjectNativeEffectiveStateBaselineAsync(JsonElement request, CancellationToken cancellationToken) =>
+        Task.FromException<JsonNode>(new RulesCoreGatewayException("Native verified-state operation is unsupported by this gateway."));
+    Task<JsonNode> ProjectNativeEffectiveStateAsync(JsonElement request, CancellationToken cancellationToken) =>
+        Task.FromException<JsonNode>(new RulesCoreGatewayException("Native verified-state operation is unsupported by this gateway."));
+
     /// <summary>
     /// Stateless origin construction preview. This does not authorize a DM ruling
     /// or commit character-owned selections to persistent storage.
@@ -46,7 +53,25 @@ public interface INativeRulesCoreGateway
         Task.FromException<JsonNode>(new RulesCoreGatewayException(
             "Native direct-Origin innate spell ledger bootstrap is unsupported."));
 
-    // Bounded discovery and stateless previews only. No authority or commit routes.
+    /// <summary>
+    /// Uses the native host's independent creation/parent/choice authority.
+    /// The response remains a plan; absence of the host provider is an error.
+    /// </summary>
+    Task<JsonNode> PreviewVerifiedBiologicalOriginAsync(
+        JsonElement request, CancellationToken cancellationToken) =>
+        Task.FromException<JsonNode>(new RulesCoreGatewayException(
+            "Verified biological Origin evaluation is unsupported."));
+
+    /// <summary>
+    /// Plans a preference transition against verified installed and operating
+    /// state. This does not imply sufficient fuel or authorize installation.
+    /// </summary>
+    Task<JsonNode> PlanVerifiedConstructOperatingAsync(
+        JsonElement request, CancellationToken cancellationToken) =>
+        Task.FromException<JsonNode>(new RulesCoreGatewayException(
+            "Verified Construct operating evaluation is unsupported."));
+
+    // Bounded discovery and stateless previews; no commit routes.
     Task<JsonNode> DiscoverNativeOriginMethodsAsync(string fingerprint, string? creatureTypeId, CancellationToken cancellationToken) =>
         Task.FromException<JsonNode>(new RulesCoreGatewayException("Native guided discovery or preview is unsupported by this gateway."));
 
@@ -64,6 +89,17 @@ public interface INativeRulesCoreGateway
 
     Task<JsonNode> PreviewNativeLifeExperiencesAsync(JsonElement request, CancellationToken cancellationToken) =>
         Task.FromException<JsonNode>(new RulesCoreGatewayException("Native guided discovery or preview is unsupported by this gateway."));
+
+    // Internal server-side consumers only. The native host still independently
+    // verifies the source, event and character authority; no browser proxy.
+    Task<JsonNode> VerifyNativeLifeExperiencePlanAsync(JsonElement request, CancellationToken cancellationToken) =>
+        Task.FromException<JsonNode>(new RulesCoreGatewayException("Native verified authority is unavailable."));
+
+    Task<JsonNode> ResolveNativeScopedLifeExperienceCheckAsync(JsonElement request, CancellationToken cancellationToken) =>
+        Task.FromException<JsonNode>(new RulesCoreGatewayException("Native verified authority is unavailable."));
+
+    Task<JsonNode> ResolveNativeCharacterTrainingAsync(JsonElement request, CancellationToken cancellationToken) =>
+        Task.FromException<JsonNode>(new RulesCoreGatewayException("Native verified authority is unavailable."));
 
     Task<JsonNode> GetNativeHarvestingCatalogAsync(
         string fingerprint, CancellationToken cancellationToken) =>

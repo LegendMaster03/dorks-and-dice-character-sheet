@@ -250,6 +250,10 @@ public static class CharacterOriginDraftEndpoints
                 Error(409, "origin_draft_missing"),
             CharacterOriginActivationStatus.DraftRevisionConflict =>
                 Error(409, "origin_draft_revision_conflict"),
+            CharacterOriginActivationStatus.NativeSnapshotChanged =>
+                Error(409, "native_origin_requires_reviewed_catalog"),
+            CharacterOriginActivationStatus.CharacterRevisionConflict =>
+                Error(409, "character_revision_conflict"),
             CharacterOriginActivationStatus.OriginAlreadyCommitted =>
                 Error(409, "origin_already_committed"),
             CharacterOriginActivationStatus.LegacySelectionConflict =>

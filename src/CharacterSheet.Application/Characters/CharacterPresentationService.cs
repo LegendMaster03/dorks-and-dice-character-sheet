@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CharacterSheet.Application.RulesCore;
+using CharacterSheet.Application.Persistence;
 
 namespace CharacterSheet.Application.Characters;
 
@@ -12,7 +13,8 @@ public sealed class CharacterPresentationService(
     CharacterStateService stateService,
     CharacterOriginStateService origins,
     CharacterOriginParentNativeReviewService nativeOriginReviews,
-    INativeRulesCoreGateway nativeRulesCoreGateway)
+    INativeRulesCoreGateway nativeRulesCoreGateway,
+    ICharacterMutationRevisionReader? mutationRevisions = null)
 {
     public async Task<CharacterPresentationResult> GetAsync(
         Guid characterId,
@@ -102,7 +104,8 @@ public sealed class CharacterPresentationService(
                             reviewed.EvaluatedVision, saved.ProfileJson);
                         verifiedOrigin = new(reviewed.Review.RulesetId,
                             reviewed.Review.LatestNativeFingerprint, scalars, lowLight,
-                            saved.Revision);
+                            saved.Revision, VerifiedOriginNumericCoverage.Read(
+                                reviewed.EvaluatedPrimaryProjectionCoverage));
                     }
                 }
                 if (verifiedOrigin is null)
@@ -117,15 +120,74 @@ public sealed class CharacterPresentationService(
                 nativeRulesCoreGateway, build, state, cancellationToken,
                 hasCommittedOrigin: origin.SavedState is not null,
                 originProjection: verifiedOrigin,
-                committedOriginRevision: origin.SavedState?.Revision);
+                committedOriginRevision: origin.SavedState?.Revision,
+                routineStateUnavailable: state is null);
+            diagnostics.AddRange(projection.Diagnostics ?? []);
         }
         catch (Exception exception) when (exception is RulesCoreGatewayException
             or JsonException or InvalidOperationException or FormatException)
         {
-            diagnostics.Add($"native-rules-projection:{exception.Message}");
+            var failure = exception switch
+            {
+                RulesCoreGatewayException { StatusCode: 409 or 412 } => "ruleset-fingerprint-mismatch",
+                RulesCoreGatewayException { StatusCode: 401 or 403 } => "unverified-authority",
+                RulesCoreGatewayException { StatusCode: 404 } => "missing-native-content",
+                RulesCoreGatewayException { StatusCode: 422 } => "unsupported-mechanics",
+                RulesCoreGatewayException { InnerException: HttpRequestException or TaskCanceledException } => "transport-failure",
+                RulesCoreGatewayException { StatusCode: >= 500 } => "transport-failure",
+                _ => "invalid-native-response"
+            };
+            diagnostics.Add("native-rules-projection:" + failure);
             projection = new NativeCharacterPresentationBridge.Outcome(
                 "unavailable", null,
                 "Native Rules Core is unavailable or returned an invalid response.");
+        }
+
+        // The native total level, not the browser or a sum of saved class labels,
+        // determines Origin spell availability. Recheck the exact committed source
+        // and catalog at that level; do not grant slots or fabricate balances.
+        if (projection.Mechanics is { } mechanics &&
+            projection.VerifiedTotalLevel is > 0 and <= 1000 &&
+            projection.NativeFingerprint is { } fingerprint &&
+            origin.SavedState is { EvaluatedProjectionJson: null } committed &&
+            verifiedOrigin is not null)
+        {
+            var reviewedSpells = await nativeOriginReviews.ReviewAsync(
+                characterId, characterId, cancellationToken, projection.VerifiedTotalLevel);
+            if (reviewedSpells.Status == CharacterOriginParentNativeReviewStatus.Ready &&
+                reviewedSpells.Review is { } witness &&
+                witness.StoredRevision == committed.Revision &&
+                witness.RulesetId == committed.RulesetId &&
+                witness.LatestNativeFingerprint == fingerprint)
+            {
+                var innate = NativeInnateSpellPresentation.Read(
+                    reviewedSpells.EvaluatedInnateSpells, projection.VerifiedTotalLevel.Value);
+                if (innate.Count > 0)
+                    projection = projection with { Mechanics = mechanics with
+                    {
+                        SpellcastingProfiles = (mechanics.SpellcastingProfiles ?? [])
+                            .Concat(innate).ToArray()
+                    }};
+            }
+            else diagnostics.Add("origin-innate-spells:source-unverified");
+        }
+
+        // Build/state reads and native calls are not a database transaction.
+        // Refuse to publish mixed snapshots when the aggregate or its separately
+        // committed Origin changed during evaluation. Do not cache a stale total.
+        if (mutationRevisions is not null && build.MutationRevision is long revision)
+        {
+            var latestRevision = await mutationRevisions.GetRevisionAsync(characterId, cancellationToken);
+            var latestOrigin = await origins.GetAsync(characterId, cancellationToken);
+            if (latestRevision != revision || state is not null && state.MutationRevision != revision ||
+                latestOrigin.Status != CharacterOriginReadStatus.Ready ||
+                latestOrigin.SavedState?.Revision != origin.SavedState?.Revision ||
+                latestOrigin.SavedState?.ProfileJson != origin.SavedState?.ProfileJson ||
+                latestOrigin.SavedState?.Fingerprint != origin.SavedState?.Fingerprint)
+            {
+                diagnostics.Add("unverified-authority:character-snapshot-changed");
+                projection = new("unavailable", null, "Character state changed during calculation. Reload the character to recalculate.");
+            }
         }
 
         // Advancement occurrences remain present even when native mechanics

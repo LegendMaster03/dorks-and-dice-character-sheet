@@ -27,6 +27,8 @@ export interface CharacterAdvancementChoiceOption {
     value: string;
     displayName: string;
     conceptKey?: string | null;
+    eligibilityStatus?: string | null;
+    eligibilityRequirements?: readonly string[] | null;
 }
 
 export interface CharacterAdvancementChoice {

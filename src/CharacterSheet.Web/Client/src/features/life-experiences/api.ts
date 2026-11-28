@@ -131,3 +131,46 @@ export interface ExperienceDraftHost {
     load(characterId: string): Promise<DraftView<ExperienceDraft> | null>;
     save(characterId: string, expectedRevision: number, proposal: ExperienceDraft): Promise<DraftView<ExperienceDraft>>;
 }
+
+export class ExperienceDraftConflict extends Error {}
+
+/** The response is evidence of draft persistence only, never of acquisition. */
+export function decodeStoredExperienceDraft(raw: unknown, characterId: string, metadata: NativeRulesetMetadata): DraftView<ExperienceDraft> {
+    if (!raw || typeof raw !== "object") throw new Error("Invalid Life Experiences draft.");
+    const value = raw as Record<string, unknown>;
+    const proposal = value.proposal as ExperienceDraft | undefined;
+    const object = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
+    const identity = (x: unknown) => x === null || (typeof x === "string" && x.length > 0);
+    if (value.characterId !== characterId || value.previewOnly !== true || value.committed !== false ||
+        typeof value.revision !== "number" || !Number.isSafeInteger(value.revision) || value.revision < 0 ||
+        typeof value.readOnly !== "boolean" || !identity(value.rulesetId) || !identity(value.fingerprint) ||
+        (value.rulesetId === null) !== (value.fingerprint === null) ||
+        !object(proposal) || !identity(proposal.upbringingId) || !identity(proposal.backgroundId) ||
+        !object(proposal.selections) || !Object.values(proposal.selections).every(x => Array.isArray(x) && x.every(y => typeof y === "string")) ||
+        !object(proposal.startingItemIds) || !Object.values(proposal.startingItemIds).every(x => typeof x === "string"))
+        throw new Error("Invalid Life Experiences draft.");
+    const rulesetId = (value.rulesetId ?? metadata.rulesetId) as string;
+    const fingerprint = (value.fingerprint ?? metadata.fingerprint) as string;
+    const stale = rulesetId !== metadata.rulesetId || fingerprint !== metadata.fingerprint;
+    return { rulesetId, fingerprint, revision: value.revision, proposal, readOnly: value.readOnly,
+        saveStatus: stale ? "stale" : value.readOnly ? "read-only" : "saved" };
+}
+
+export function createStoredExperienceHost(environment: HostEnvironment, metadata: NativeRulesetMetadata,
+    fetcher: Fetcher = globalThis.fetch.bind(globalThis)): ExperienceDraftHost {
+    const request = async (characterId: string, method: string, body?: unknown) => {
+        const response = await fetcher(buildCharacterSheetApiUrl(environment,
+            "/api/characters/" + encodeURIComponent(characterId) + "/life-experiences/draft"), {
+            method, credentials: "same-origin", headers: { "Accept": "application/json", "Content-Type": "application/json" },
+            ...(body === undefined ? {} : { body: JSON.stringify(body) })
+        });
+        if (response.status === 409) throw new ExperienceDraftConflict("The character or rules changed. Reload saved choices before editing.");
+        if (!response.ok) throw new Error("Life Experiences draft request failed (" + response.status + ").");
+        return decodeStoredExperienceDraft(await response.json(), characterId, metadata);
+    };
+    return {
+        load: characterId => request(characterId, "GET"),
+        save: (characterId, expectedRevision, proposal) => request(characterId, "PUT",
+            { expectedRevision, rulesetId: metadata.rulesetId, fingerprint: metadata.fingerprint, proposal })
+    };
+}

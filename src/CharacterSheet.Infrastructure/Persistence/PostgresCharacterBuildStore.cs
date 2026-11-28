@@ -24,7 +24,7 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default)
     {
-        if (IsSpeciesOrSubspecies(category) || category == CharacterFoundationalSelectionCategory.Upbringing)
+        if (IsSpeciesOrSubspecies(category) || category is CharacterFoundationalSelectionCategory.Upbringing or CharacterFoundationalSelectionCategory.Background)
             return await MutateLockedSelectionAsync(characterId, category,
                 root => root.SetFoundationalSelection(category, ruleConceptKey, changedAt),
                 cancellationToken);
@@ -41,7 +41,7 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default)
     {
-        if (IsSpeciesOrSubspecies(category) || category == CharacterFoundationalSelectionCategory.Upbringing)
+        if (IsSpeciesOrSubspecies(category) || category is CharacterFoundationalSelectionCategory.Upbringing or CharacterFoundationalSelectionCategory.Background)
             return await MutateLockedSelectionAsync(characterId, category,
                 root => root.ClearFoundationalSelection(category, changedAt),
                 cancellationToken);
@@ -74,8 +74,12 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
                 value => value.CharacterId == characterId, cancellationToken))
             throw new CharacterOriginManagedException();
 
+        if (locked.LifeExperienceGrantReceiptJson is not null &&
+            category is CharacterFoundationalSelectionCategory.Upbringing or CharacterFoundationalSelectionCategory.Background)
+            throw new CharacterLifeExperienceManagedException();
+
         var root = await GetTrackedAsync(characterId, cancellationToken);
-        if (root is null)
+        if (root is null || root.MutationRevision != locked.MutationRevision)
             return null;
         mutation(root);
         await dbContext.SaveChangesAsync(cancellationToken);

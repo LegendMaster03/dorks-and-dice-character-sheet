@@ -2078,11 +2078,18 @@ test("Harvesting totals reach the workflow on input before another control reren
     const { renderHarvestingCraftingWorkspace } = await import("../.test-dist/features/harvesting/harvesting-workspace.js");
     let state = { ...createInitialHarvestingCraftingState(), catalogStatus: "ready",
         catalog: { procedure: { helpers: { maximumByCreatureSize: { Medium: 2 } } }, source: { workDisplayName: "Fixture" }, creatureTypes: [{ key: "beast", displayName: "Beast" }] },
-        tableStatus: "ready", table: { source: {}, creatureSize: null, components: [], competencyDisplayName: "Survival" },
-        creatureType: "beast", tableRequest: { creatureType: "beast" } };
+        tableStatus: "ready", table: { source: {}, creatureSize: null, components: [
+            { key: "antenna", displayName: "Antenna", componentDc: 5, quantity: null }
+        ], competencyDisplayName: "Survival" },
+        creatureType: "beast", tableRequest: { creatureType: "beast" },
+        harvestOrder: ["antenna"] };
     const workflow = { close() {}, setMode() {}, setSourceKind() {}, setCreatureSize(value) { state.creatureSize = value; },
         setAssessmentResult(value) { state.assessmentResult = value; },
-        setCarvingResult(value) { state.carvingResult = value; } };
+        setCarvingResult(value) { state.carvingResult = value; },
+        async editHarvestComponent(key, componentDc, quantity) {
+            state.table = { ...state.table, components: state.table.components.map(component =>
+                component.key === key ? { ...component, componentDc, quantity } : component) };
+        } };
     const rendered = renderHarvestingCraftingWorkspace(character, state, workflow, false);
     const labels = byTag(rendered, "label");
     for (const name of ["Assessment result", "Carving result"]) {
@@ -2091,11 +2098,49 @@ test("Harvesting totals reach the workflow on input before another control reren
         input.value = "10";
         input.dispatchEvent({ type: "input" });
     }
+    const quantity = labels.find(node => node.children.some(child => child.textContent === "Quantity"));
+    byTag(quantity, "input")[0].value = "1";
+    byTag(quantity, "input")[0].dispatchEvent({ type: "input" });
     workflow.setCreatureSize("Medium");
+    assert.equal(state.table.components[0].quantity, 1);
     assert.equal(state.assessmentResult, 10);
     assert.equal(state.carvingResult, 10);
     const refreshed = renderHarvestingCraftingWorkspace(character, state, workflow, false);
     const totals = byTag(refreshed, "label").filter(node => node.children.some(child =>
         child.textContent === "Assessment result" || child.textContent === "Carving result"));
     assert.deepEqual(totals.map(label => byTag(label, "input")[0].value), ["10", "10"]);
+    const refreshedQuantity = byTag(refreshed, "label")
+        .find(node => node.children.some(child => child.textContent === "Quantity"));
+    assert.equal(byTag(refreshedQuantity, "input")[0].value, "1");
+});
+
+test("Manufacturing text, time and entered roll survive input-only edits", async () => {
+    const { createInitialHarvestingCraftingState } = await import("../.test-dist/app-state.js");
+    const { renderHarvestingCraftingWorkspace } = await import("../.test-dist/features/harvesting/harvesting-workspace.js");
+    const state = { ...createInitialHarvestingCraftingState(), mode: "crafting",
+        craftingRequiresManufacturing: true, craftingRequiresEnchanting: false,
+        craftingProcedure: "manufacturing", craftingCompetencyMode: "manual",
+        craftingManufacturingAbilityMode: "manual" };
+    const workflow = {
+        close() {}, setMode() {}, setCraftingManualName(value) { state.craftingManualName = value; },
+        setCraftingManufacturingRequiredHours(value) { state.craftingManufacturingRequiredHours = value; },
+        setCraftingManufacturingCompletedHours(value) { state.craftingManufacturingCompletedHours = value; },
+        setCraftingSelectedRoll(value) { state.craftingSelectedRoll = value; }
+    };
+    const rendered = renderHarvestingCraftingWorkspace(character, state, workflow, false);
+    for (const [name, value] of [["Tool or skill", "Blacksmithing"],
+        ["Manufacturing time required (hours)", "2.5"],
+        ["Manufacturing time completed (hours)", "2.5"], ["d20 result", "13"]]) {
+        const label = byTag(rendered, "label").find(node =>
+            node.children.some(child => child.textContent === name));
+        const input = byTag(label, "input")[0];
+        input.value = value;
+        input.dispatchEvent({ type: "input" });
+    }
+    assert.equal(state.craftingManualName, "Blacksmithing");
+    assert.equal(state.craftingManufacturingRequiredHours, 2.5);
+    assert.equal(state.craftingManufacturingCompletedHours, 2.5);
+    assert.equal(state.craftingSelectedRoll, 13);
+    assert.equal(byTag(rendered, "button").find(button =>
+        button.textContent === "Use Entered Roll").disabled, false);
 });

@@ -75,6 +75,7 @@ import { renderPrimaryContent } from "./primary-content.js";
 import { renderCombatSummaryBand } from "../features/combat/combat-summary.js";
 import { renderConditionsCard } from "../features/conditions/conditions.js";
 import type { CharacterSheetHandlers } from "./sheet-contracts.js";
+import { renderEstablishmentReview } from "../features/guided/establishment-review.js";
 import { renderHarvestingCraftingOverlay } from "../features/harvesting/harvesting-workspace.js";
 
 export function renderCharacterWorkspace(
@@ -409,7 +410,8 @@ function renderCharacterEditorOverlay(
     body.append(renderCharacterBuilder(
         characterId, builder, false, handlers.structural,
         { title: "Class & Deity", choices: ["startingClass", "subclass", "deity"] }));
-    if (handlers.renderExperiencePicker) body.append(handlers.renderExperiencePicker("background"));
+    if (handlers.renderLifeExperiences) body.append(handlers.renderLifeExperiences());
+    else if (handlers.renderExperiencePicker) body.append(handlers.renderExperiencePicker("background"));
     if (origin !== undefined && originHandlers !== undefined) {
         body.append(renderOriginBuilder(characterId, origin, builder.build,
             builder.build?.readOnly === true, originHandlers));
@@ -490,6 +492,8 @@ function renderGuidedBuilder(
 
     switch (guidedBuilder.activeSection) {
         case "class": {
+            const classSection = sectionStates.find(section => section.id === "class");
+            if (classSection) panel.append(createInlineState(classSection.detail, "neutral"));
             panel.append(renderCharacterBuilder(
                 characterId,
                 builder,
@@ -521,6 +525,7 @@ function renderGuidedBuilder(
             break;
         }
         case "background": {
+            if (handlers.renderLifeExperiences) { panel.append(handlers.renderLifeExperiences()); break; }
             if (handlers.renderExperiencePicker) {
                 panel.append(handlers.renderExperiencePicker("upbringing"), handlers.renderExperiencePicker("background"));
                 if (builder.saveError) panel.append(createInlineState(builder.saveError, "error"));
@@ -553,8 +558,8 @@ function renderGuidedBuilder(
                 if (draft && originHandlers && origin.preview && origin.previewDraftRevision === draft.revision &&
                     !hasLegacySpeciesSelections(builder.build?.foundationalSelections ?? []) &&
                     canActivateDirectNativeOrigin(draft.proposal, origin.preview)) {
-                    const activation = createElement("details", "dd-guided-activation");
-                    activation.append(createElement("summary", undefined, "Activate saved Origin"),
+                    const activation = createSectionCard("Activate saved Origin", "dd-guided-activation");
+                    activation.append(
                         createElement("p", undefined, "Activation commits this Origin to the character."),
                         createButton("Activate Native Origin", "dd-button dd-button--primary",
                             originHandlers.activate, origin.readOnly || origin.busy));
@@ -620,6 +625,7 @@ function renderGuidedBuilder(
             break;
         }
         case "equipment": {
+            if (handlers.renderLifeExperiences) panel.append(handlers.renderLifeExperiences("equipment"));
             if (equipmentReceived) {
                 const equipment = createSectionCard("Starting Equipment", "dd-guided-builder__equipment");
                 equipment.append(createInlineState(
@@ -670,7 +676,7 @@ function renderGuidedBuilder(
             review.append(createElement(
                 "p",
                 "dd-guided-builder__section-copy",
-                "Review what the Character Sheet can currently verify. Setup does not need to be complete before you return to the sheet."));
+                "Review the saved setup and outstanding requirements. Returning to the sheet does not establish the character or confirm gameplay readiness."));
             const list = createElement("ul", "dd-guided-builder__review-list");
             for (const section of sectionStates.filter(value => value.id !== "review")) {
                 const item = createElement("li", "dd-guided-builder__review-item");
@@ -683,7 +689,8 @@ function renderGuidedBuilder(
                     () => handlers.selectGuidedBuilderSection(section.id), section.status === "unavailable"));
                 list.append(item);
             }
-            review.append(list, createInlineState("This review does not finalize character creation or authorize new grants.", "neutral"));
+            review.append(list, renderEstablishmentReview(handlers.establishmentReview ?? { kind: "idle" },
+                handlers.refreshEstablishmentReview));
             const rulesChoices = renderRulesChoices(
                 mechanics,
                 routine,

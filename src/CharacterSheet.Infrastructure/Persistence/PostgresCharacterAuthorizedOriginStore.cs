@@ -29,11 +29,26 @@ public sealed class PostgresCharacterAuthorizedOriginStore(CharacterSheetDbConte
         VerifiedOriginPersistenceCommand command,
         CancellationToken cancellationToken = default)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var result = await ApplyWithinTransactionAsync(command, cancellationToken);
+        if (result.Status == AuthorizedOriginStoreStatus.Applied)
+            await transaction.CommitAsync(cancellationToken);
+        return result;
+    }
+
+    // Reuse the same verified Origin writer inside the establishment transaction.
+    // The caller owns commit/rollback. Never begin or commit a nested transaction.
+    internal async Task<AuthorizedOriginStoreResult> ApplyWithinTransactionAsync(
+        VerifiedOriginPersistenceCommand command, CancellationToken cancellationToken)
+    {
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("An active character transaction is required.");
         ArgumentNullException.ThrowIfNull(command);
         if (command.CharacterId == Guid.Empty ||
             command.ExpectedOriginRevision < 0 ||
             command.ExpectedOriginRevision == long.MaxValue ||
-            command.ExpectedDraftRevision is < 1)
+            command.ExpectedDraftRevision is < 1 ||
+            command.ExpectedCharacterRevision is < 0)
             throw new ArgumentException("Invalid expected Origin or draft revision.", nameof(command));
 
         // Validate all input before beginning the database transaction. This
@@ -41,14 +56,13 @@ public sealed class PostgresCharacterAuthorizedOriginStore(CharacterSheetDbConte
         var verifiedShape = new CharacterAuthorizedOriginState(command.CharacterId, command.RulesetId,
             command.Fingerprint, command.ProfileJson,
             command.ExpectedDraftRevision, command.RecordedAt,
-            command.EvaluatedProjectionJson);
+            command.EvaluatedProjectionJson, command.ConstructionEvidenceJson);
         _ = new CharacterOriginEventReceipt(command.CharacterId, command.EventId,
             command.ExpectedOriginRevision + 1, command.MethodRuleId, command.MethodId,
             command.AuthorizationKind, command.AuthorizationEvidenceId, command.RecordedAt,
             command.ApprovalActorUserId, command.ApprovalCampaignId,
             command.ApprovedDecisionsJson);
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         // Acquire the canonical character lock before any draft, snapshot, or
         // event locks. Species/Subspecies legacy writes take this same lock.
         // This also prevents a new initial Origin from being installed during
@@ -59,6 +73,15 @@ public sealed class PostgresCharacterAuthorizedOriginStore(CharacterSheetDbConte
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         if (lockedCharacter is null)
             return new(AuthorizedOriginStoreStatus.SheetNotInitialized);
+
+        // An establishment plan may depend on more than the Origin draft.
+        // Compare its character aggregate revision under the root lock, not
+        // against the snapshot loaded before the delegated native evaluation.
+        if (command.RequireCreationCandidate && !lockedCharacter.CreationCandidate)
+            return new(AuthorizedOriginStoreStatus.CreationEligibilityConflict);
+        if (command.ExpectedCharacterRevision is long expectedCharacterRevision &&
+            lockedCharacter.MutationRevision != expectedCharacterRevision)
+            return new(AuthorizedOriginStoreStatus.CharacterRevisionConflict);
 
         if (await db.Set<CharacterFoundationalRuleSelection>().AsNoTracking()
             .AnyAsync(selection =>
@@ -124,6 +147,7 @@ public sealed class PostgresCharacterAuthorizedOriginStore(CharacterSheetDbConte
                     .SetProperty(x => x.Fingerprint, verifiedShape.Fingerprint)
                     .SetProperty(x => x.ProfileJson, verifiedShape.ProfileJson)
                     .SetProperty(x => x.EvaluatedProjectionJson, verifiedShape.EvaluatedProjectionJson)
+                    .SetProperty(x => x.ConstructionEvidenceJson, verifiedShape.ConstructionEvidenceJson)
                     .SetProperty(x => x.SourceDraftRevision, verifiedShape.SourceDraftRevision)
                     .SetProperty(x => x.Revision, nextRevision)
                     .SetProperty(x => x.UpdatedAt, command.RecordedAt),
@@ -141,7 +165,6 @@ public sealed class PostgresCharacterAuthorizedOriginStore(CharacterSheetDbConte
         try
         {
             await db.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
             return new(AuthorizedOriginStoreStatus.Applied, nextRevision);
         }
         catch (DbUpdateException error) when (

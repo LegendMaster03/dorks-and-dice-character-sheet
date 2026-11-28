@@ -653,6 +653,103 @@ public sealed class NativeCharacterPresentationBridgeTests
         Assert.Equal("partial", result.Status);
     }
 
+    [Theory]
+    [InlineData("class.warlock", 1, 8, true)]
+    [InlineData("class.warlock", 5, 8, true)]
+    [InlineData("class.rogue", 1, 9, false)]
+    public async Task VerifiedOriginCoverageAndExactHitDieHistoryAreIndependent(
+        string classId, int level, int die, bool valid)
+    {
+        var gateway = new FixtureGateway();
+        var entry = new CharacterAdvancementEntryView(Guid.NewGuid(), 0, "class", classId, null, Now, Now, level);
+        var build = Build(entry) with { BaseAbilityScoreInputs = [
+            new BaseAbilityScoreInputView(Guid.NewGuid(), "strength", 14, Now, Now)] };
+        var state = new CharacterStateView(build.CharacterId, false, 5,
+            new CharacterDeathSavesView(0, 0), [], [], [],
+            HitPointGains: Enumerable.Range(1, level).Select(n =>
+                new CharacterHitPointGainStateView(Guid.NewGuid(), entry.Id, n, die, Now, Now)).ToArray());
+        var origin = new VerifiedOriginProjectionContext("first-party-001", Fingerprint,
+            new VerifiedOriginIntrinsics("humanoid", "medium", 30), CommittedRevision: 1,
+            NumericCoverage: new(true, true, true, true, true, true));
+        var result = await NativeCharacterPresentationBridge.ProjectAsync(gateway, build, state,
+            CancellationToken.None, true, origin, 1);
+        Assert.Equal(14, Assert.Single(result.Mechanics!.AbilityValues!).EffectiveValue);
+        Assert.Equal(valid, gateway.SentHitPointGains);
+        Assert.Equal(5, Assert.Single(result.Mechanics.HealthTracks!).Current);
+        if (valid) Assert.Equal(10, Assert.Single(result.Mechanics.HealthTracks!).Maximum);
+        else Assert.Null(Assert.Single(result.Mechanics.HealthTracks!).Maximum);
+        Assert.Null(result.Mechanics.Defenses);
+        Assert.Equal("Unresolved", result.Mechanics.Competencies!.Entries.First(e => e.Key == "skill.arcana").FormattedValue);
+    }
+
+    [Fact]
+    public async Task VerifiedTrainingAndDefensesAreBoundToExactSnapshots()
+    {
+        var gateway = new FixtureGateway();
+        var build = Build(new CharacterAdvancementEntryView(Guid.NewGuid(), 0, "class", "class.warlock", null, Now, Now, 1));
+        var state = new CharacterStateView(build.CharacterId, false, null, new CharacterDeathSavesView(0, 0), [], [], []);
+        var origin = new VerifiedOriginProjectionContext("first-party-001", Fingerprint,
+            new VerifiedOriginIntrinsics("humanoid", "medium", 30), CommittedRevision: 1,
+            NumericCoverage: new(true, true, true, true, true, true));
+        var inputs = new VerifiedPrimaryProjectionInputs(build, state, "first-party-001", Fingerprint, 1,
+            new Dictionary<string, VerifiedPrimaryTrainingInput> { ["skill.arcana"] = new(1, true) },
+            new Dictionary<string, VerifiedPrimaryTrainingInput>(),
+            new Dictionary<string, int> { ["dexterity"] = 2, ["size"] = 0 });
+        var result = await NativeCharacterPresentationBridge.ProjectAsync(gateway, build, state,
+            CancellationToken.None, true, origin, 1, verifiedInputs: inputs);
+        Assert.True(gateway.SentDefenses);
+        Assert.Equal(4, result.Mechanics!.Defenses!.Values.Count);
+        Assert.Equal(3, result.Mechanics.Competencies!.Entries.First(e => e.Key == "skill.arcana").EffectiveValue);
+        var stale = await NativeCharacterPresentationBridge.ProjectAsync(gateway, build, state,
+            CancellationToken.None, true, origin, 1, verifiedInputs: inputs with { Fingerprint = new string('b', 64) });
+        Assert.False(gateway.SentDefenses);
+        Assert.Null(stale.Mechanics!.Defenses);
+        Assert.Equal("Unresolved", stale.Mechanics.Competencies!.Entries.First(e => e.Key == "skill.arcana").FormattedValue);
+    }
+
+    [Theory]
+    [InlineData("resolved")]
+    [InlineData("stale")]
+    [InlineData("rejected")]
+    [InlineData("mismatched-scores")]
+    public async Task ProductionTrainingConsumesOnlyExactVerifiedPrimaryComposition(string outcome)
+    {
+        var gateway = new FixtureGateway { TrainingOutcome = outcome };
+        var entry = new CharacterAdvancementEntryView(Guid.NewGuid(), 0, "class", "class.warlock", null, Now, Now, 1);
+        var build = Build(entry) with
+        {
+            BaseAbilityScoreInputs = [new(Guid.NewGuid(), "strength", 14, Now, Now)],
+            UpbringingId = "upbringing.street-raised",
+            FoundationalSelections = [new(Guid.NewGuid(), "background", "background.sage", Now, Now)],
+            MutationRevision = 12
+        };
+        var state = new CharacterStateView(build.CharacterId, false, 5,
+            new CharacterDeathSavesView(0, 0), [], [], [], MutationRevision: 12);
+        gateway.TrainingOccurrence = entry.Id;
+        var origin = new VerifiedOriginProjectionContext("first-party-001", Fingerprint,
+            new VerifiedOriginIntrinsics("humanoid", "medium", 30), CommittedRevision: 1,
+            NumericCoverage: new(true, true, true, true, true, true));
+        var result = await NativeCharacterPresentationBridge.ProjectAsync(gateway, build, state,
+            CancellationToken.None, true, origin, 1);
+        Assert.Equal(1, gateway.TrainingCalls);
+        Assert.Equal(14, Assert.Single(result.Mechanics!.AbilityValues!).EffectiveValue);
+        Assert.Equal(5, Assert.Single(result.Mechanics.HealthTracks!).Current);
+        var skill = result.Mechanics.Competencies!.Entries.Single(x => x.Key == "skill.arcana");
+        if (outcome == "resolved")
+        {
+            Assert.Equal(3, skill.EffectiveValue);
+            Assert.Equal(1, skill.Ranks);
+            Assert.False(gateway.LastSkillProficient);
+            Assert.Equal(1, gateway.LastSkillRanks);
+        }
+        else
+        {
+            Assert.Equal("Unresolved", skill.FormattedValue);
+            Assert.Contains(result.Diagnostics!, d => d.EndsWith("training", StringComparison.Ordinal) ||
+                d.Contains("training-primary", StringComparison.Ordinal));
+        }
+    }
+
     private sealed class FixtureGateway : INativeRulesCoreGateway
     {
         public bool IncludeConditionValueIsolation { get; init; } = true;
@@ -667,6 +764,13 @@ public sealed class NativeCharacterPresentationBridgeTests
         public string[] LastConditionIds { get; private set; } = [];
         public int? LastBaseWalkSpeed { get; private set; }
         public bool ConditionMovementUnresolved { get; init; }
+        public bool SentHitPointGains { get; private set; }
+        public bool SentDefenses { get; private set; }
+        public string? TrainingOutcome { get; init; }
+        public Guid TrainingOccurrence { get; set; }
+        public int TrainingCalls { get; private set; }
+        public int LastSkillRanks { get; private set; }
+        public bool LastSkillProficient { get; private set; }
 
         public Task<JsonNode> GetNativeRulesetAsync(CancellationToken token)
         {
@@ -684,10 +788,10 @@ public sealed class NativeCharacterPresentationBridgeTests
             Assert.Equal(Fingerprint, fingerprint);
             var options = category switch {
                 "class" => ReturnClass
-                    ? new[] { new { id = query, name = "Warlock", kind = "class" } }
+                    ? new[] { new { id = query, name = "Warlock", kind = "class", hitDieFaces = 8 } }
                     : [],
-                "skill" => new[] { new { id = "skill.arcana", name = "Arcana", kind = "skill" } },
-                "competency" => new[] { new { id = "competency.alchemy", name = "Alchemy", kind = "competency" } },
+                "skill" => new[] { new { id = "skill.arcana", name = "Arcana", kind = "skill", hitDieFaces = 0 } },
+                "competency" => new[] { new { id = "competency.alchemy", name = "Alchemy", kind = "competency", hitDieFaces = 0 } },
                 _ => throw new InvalidOperationException("Unexpected native catalog category.")
             };
             var page = JsonNode.Parse(JsonSerializer.Serialize(new {
@@ -746,6 +850,16 @@ public sealed class NativeCharacterPresentationBridgeTests
                     }
                     : []
             }))!;
+            var arcana = request.GetProperty("skills").GetProperty("skill.arcana");
+            LastSkillRanks = arcana.GetProperty("ranks").GetInt32();
+            LastSkillProficient = arcana.GetProperty("proficient").GetBoolean();
+            SentHitPointGains = request.GetProperty("hitPointGains").ValueKind == JsonValueKind.Object;
+            SentDefenses = request.GetProperty("defenseContributions").ValueKind == JsonValueKind.Object;
+            if (SentHitPointGains)
+                projection["values"]!["hit-points.maximum"] = JsonNode.Parse("{\"status\":\"resolved\",\"value\":10}");
+            if (SentDefenses)
+                foreach (var key in new[] { "normal", "touch", "flat-footed", "touch-flat-footed" })
+                    projection["values"]!["ac." + key] = JsonNode.Parse("{\"status\":\"resolved\",\"value\":12}");
             if (LastBaseWalkSpeed is int walk)
                 projection["values"]!["movement.walk"] = JsonNode.Parse(
                     ConditionMovementUnresolved
@@ -768,8 +882,50 @@ public sealed class NativeCharacterPresentationBridgeTests
             return Task.FromResult(projection);
         }
 
+        public Task<JsonNode> ResolveNativeCharacterTrainingAsync(JsonElement request, CancellationToken token)
+        {
+            TrainingCalls++;
+            if (TrainingOutcome == "rejected")
+                throw new RulesCoreGatewayException("No authority provider.", statusCode: 422);
+            Assert.Equal(12, request.GetProperty("characterRevision").GetInt64());
+            return Task.FromResult(JsonNode.Parse(JsonSerializer.Serialize(new
+            {
+                contractVersion = 1,
+                rulesetId = "first-party-001",
+                fingerprint = Fingerprint,
+                characterId = request.GetProperty("characterId").GetGuid(),
+                characterRevision = TrainingOutcome == "stale" ? 11L : 12L,
+                originRevision = 1L,
+                committed = false,
+                effectiveMechanicsReady = false,
+                supportedScope = "verified-primary-training",
+                lifeExperiences = new { grants = Array.Empty<object>() },
+                result = new
+                {
+                    status = "resolved",
+                    projection = new { contractVersion = 1, rulesetId = "first-party-001",
+                        fingerprint = Fingerprint, status = "partial" },
+                    composedPrimary = new
+                    {
+                        rulesetId = "first-party-001", fingerprint = Fingerprint,
+                        abilityScores = new { strength = TrainingOutcome == "mismatched-scores" ? 16 : 14 },
+                        advancements = new[] { new { classId = "class.warlock", level = 1,
+                            occurrenceId = TrainingOccurrence.ToString("D") } },
+                        selectedOptions = Array.Empty<string>(),
+                        skills = new Dictionary<string, object> { ["skill.arcana"] = new
+                            { ranks = 1, proficient = false, miscModifier = 0 } },
+                        competencies = new Dictionary<string, object>()
+                    }
+                }
+            }))!);
+        }
+
         public Task<JsonNode> EvaluateNativeAdvancementAsync(
             JsonElement request, CancellationToken token) =>
-            throw new InvalidOperationException("Not needed for projection.");
+            Task.FromResult<JsonNode>(JsonSerializer.SerializeToNode(new {
+                contractVersion = 1, rulesetId = "first-party-001", fingerprint = Fingerprint,
+                candidateId = request.GetProperty("candidateId").GetString(),
+                status = "eligible", eligible = true, requirements = Array.Empty<object>()
+            })!);
     }
 }

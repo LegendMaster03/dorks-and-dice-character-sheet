@@ -86,7 +86,8 @@ public interface ICharacterStateStore
         IReadOnlyList<CharacterInventoryConsumption> consumptions,
         IReadOnlyList<CharacterInventoryAddition> additions,
         DateTimeOffset changedAt,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        Guid? operationId = null);
 
     Task<CharacterSheetRoot?> UpdateInventoryItemOccurrenceAsync(
         Guid characterId,

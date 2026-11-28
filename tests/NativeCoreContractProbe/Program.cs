@@ -399,6 +399,118 @@ Console.WriteLine("Phase 5 Origin native-contract checks passed: Orc authorized;
 
 #endif
 
+#if FUNCTIONAL_A_PROJECTION
+// Workstream A uses the actual current native Core implementation, not
+// a fixture that returns preselected numeric totals. The authorization
+// context is explicitly a test fixture; production providers are not faked.
+var wire = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+var method = new NativeOriginMethodReference("rule.creature-origination", "biological");
+var orc = new NativeOriginFirstPartyChoiceEvaluator(catalog).Evaluate(
+    new NativeOriginProposal("workstream-a-orc", NativeOriginIntent.Direct, method, [], [], [],
+        SelectedSpeciesId: "species.orc"));
+var infernalProposal = new NativeOriginProposal("workstream-a-infernal", NativeOriginIntent.Direct,
+    method, [], [], [], SelectedAncestryId: "ancestry.tiefling.infernal");
+var engine = new NativeOriginConstructionEngine(catalog);
+var offers = engine.Evaluate(new(infernalProposal, AutoManifestDirectDefaults: true)).EvaluatedProposal.Candidates;
+var tieflingChoices = offers.Where(x => x.Identity.IntrinsicSlotId is "size" or "spellcastingAbility" &&
+        x.RequiredChoices is { Count: > 0 })
+    .Select(x => new NativeOriginManifestation("selected-" + x.Identity.IntrinsicSlotId, x.Id,
+        Choices: [new(x.RequiredChoices!.Single().Id,
+            [x.Identity.IntrinsicSlotId == "size" ? "medium" : "charisma"])]))
+    .ToArray();
+var infernal = engine.Evaluate(new(infernalProposal with { Manifestations = tieflingChoices },
+    AutoManifestDirectDefaults: true));
+foreach (var (origin, classId, level, expectedHp, expectedProf) in new[]
+{
+    (orc, "class.warlock", 1, 10, (int?)2),
+    (orc, "class.warlock", 5, 34, (int?)3),
+    (infernal, "class.rogue", 1, 10, (int?)null)
+})
+{
+    Ensure(origin.Status == NativeOriginConstructionStatus.Authorized, "Origin fixture not authorized");
+    var profile = JsonSerializer.Serialize(origin.Profile, wire);
+    var intrinsics = VerifiedOriginIntrinsicReader.Read(
+        JsonSerializer.SerializeToElement(NativeOriginIntrinsicProjector.Project(origin), wire), profile);
+    var coverage = VerifiedOriginNumericCoverage.Read(JsonSerializer.SerializeToElement(
+        NativeOriginPrimaryProjectionCoverage.Project(catalog, origin), wire));
+    Ensure(intrinsics is not null && coverage?.AbilityScores == true && coverage.MaximumHitPoints,
+        "Exact real Origin profile did not yield independent primary coverage");
+    var context = new VerifiedOriginProjectionContext(catalog.RulesetId, catalog.Fingerprint,
+        intrinsics!, CommittedRevision: 1, NumericCoverage: coverage);
+    var primary = build with
+    {
+        ProgressionEntries = [entry with { RuleConceptKey = classId, Level = level }],
+        UpbringingId = "upbringing.street-raised",
+        FoundationalSelections = [new(Guid.NewGuid(), "background", "background.sage", now, now)]
+    };
+    var routine = new CharacterStateView(primary.CharacterId, false, 5,
+        new CharacterDeathSavesView(0, 0), [], [], [],
+        HitPointGains: Enumerable.Range(1, level).Select(i =>
+            new CharacterHitPointGainStateView(Guid.NewGuid(), entry.Id, i, i == 1 ? 8 : 4, now, now)).ToArray());
+    var sheetResult = await NativeCharacterPresentationBridge.ProjectAsync(
+        gateway, primary, routine, CancellationToken.None, true, context, 1);
+    var rawImprovementUnresolved = classId == "class.warlock" && level == 5;
+    Ensure(rawImprovementUnresolved
+        ? sheetResult.Mechanics?.AbilityValues is null &&
+            sheetResult.Diagnostics?.Contains("unverified-authority:class-ability-allocation") == true
+        : sheetResult.Mechanics?.AbilityValues?.Any(v => v.Key == "strength" && Equals(v.EffectiveValue, 14)) == true,
+        "Raw creation scores were not distinguished from composed effective values");
+    Ensure(rawImprovementUnresolved
+        ? sheetResult.Mechanics?.HealthTracks?.Single().Maximum is null
+        : Equals(sheetResult.Mechanics?.HealthTracks?.Single().Maximum, expectedHp),
+        "Native primary maximum HP did not respect ability allocation coverage");
+    Ensure(Equals(sheetResult.Mechanics?.HealthTracks?.Single().Current, 5), "Persisted current HP was lost");
+    Ensure(Equals(sheetResult.Mechanics?.Training?.SingleOrDefault()?.EffectiveValue, expectedProf),
+        "Sheet fabricated or lost native proficiency");
+    Ensure(sheetResult.Mechanics?.Competencies?.Entries.All(x => x.FormattedValue == "Unresolved") == true,
+        "Incomplete Life Experiences must not be converted into authoritative training totals");
+    var badRoutine = routine with
+    {
+        HitPointGains = routine.HitPointGains!.Select((g, i) =>
+            i == 0 ? g with { AdvancementOccurrenceId = Guid.NewGuid() } : g).ToArray()
+    };
+    var bad = await NativeCharacterPresentationBridge.ProjectAsync(
+        gateway, primary, badRoutine, CancellationToken.None, true, context, 1);
+    Ensure(bad.Mechanics?.HealthTracks?.Single().Maximum is null &&
+        Equals(bad.Mechanics?.HealthTracks?.Single().Current, 5) &&
+        (rawImprovementUnresolved || bad.Mechanics?.AbilityValues is not null),
+        "Invalid die occurrence erased unrelated values or exposed HP");
+    var wetState = routine with { Conditions = [new(Guid.NewGuid(), "condition.wet", null, null, null, null, null, null, now, now)] };
+    var wet = await NativeCharacterPresentationBridge.ProjectAsync(gateway, primary, wetState, CancellationToken.None, true, context, 1);
+    Ensure(rawImprovementUnresolved
+        ? wet.Mechanics?.CombatFundamentals is null
+        : Equals(wet.Mechanics?.CombatFundamentals?.Single().EffectiveValue, 1),
+        "Wet erased independent initiative or hid an unresolved ability allocation");
+    var stale = await NativeCharacterPresentationBridge.ProjectAsync(gateway, primary, routine,
+        CancellationToken.None, true, context with { Fingerprint = new string('0', 64) }, 1);
+    Ensure(stale.Mechanics?.AbilityValues is null && stale.Mechanics?.Movement is null,
+        "Stale Origin fingerprint remained effective");
+    // A verified primary training/defense fixture supplies actual typed
+    // inputs to Core; no source grants or armor definitions are invented.
+    var verified = new VerifiedPrimaryProjectionInputs(primary, routine,
+        catalog.RulesetId, catalog.Fingerprint, 1,
+        new Dictionary<string, VerifiedPrimaryTrainingInput> { ["skill.arcana"] = new(1, false) },
+        new Dictionary<string, VerifiedPrimaryTrainingInput> { ["competency.alchemy"] = new(2, false, Ability: "intelligence") },
+        new Dictionary<string, int> { ["dexterity"] = 1, ["size"] = 0 },
+        EffectiveAbilityScores: new Dictionary<string, int>(abilities, StringComparer.Ordinal)
+        {
+            ["charisma"] = rawImprovementUnresolved ? 18 : 16
+        });
+    var composed = await NativeCharacterPresentationBridge.ProjectAsync(gateway, primary, routine,
+        CancellationToken.None, true, context, 1, verifiedInputs: verified);
+    Ensure(composed.Mechanics?.Defenses?.Values.Count == 4, "Four native AC profiles did not reach the Sheet");
+    Ensure(Equals(composed.Mechanics?.HealthTracks?.Single().Maximum, expectedHp),
+        "Verified effective score fixture did not restore the supported HP calculation");
+    Ensure(Equals(composed.Mechanics?.AbilityValues?.Single(x => x.Key == "charisma").EffectiveValue,
+        rawImprovementUnresolved ? 18 : 16), "Composed effective scores did not reach the Sheet");
+    Ensure(Equals(composed.Mechanics?.Competencies?.Entries.Single(x => x.Key == "skill.arcana").EffectiveValue, 1),
+        "Actual native ranked skill total did not reach the Sheet");
+    Ensure(Equals(composed.Mechanics?.Competencies?.Entries.Single(x => x.Key == "competency.alchemy").EffectiveValue, 2),
+        "Actual native competency total did not reach the Sheet");
+    Console.WriteLine($"Functional A native primary fixture passed: {classId} level {level}, HP {expectedHp}.");
+}
+#endif
+
 Console.WriteLine(
     $"Cross-repository mechanics contract passed: {catalog.RulesetId}, fingerprint {catalog.Fingerprint}, " +
     "Warlock projection, class eligibility, options, skill families/composites, and Sheet presentation.");
@@ -419,7 +531,7 @@ sealed class RealEngineGateway(NativeCatalogSnapshot catalog) : INativeRulesCore
             contractVersion = 1, rulesetId = catalog.RulesetId,
             fingerprint = catalog.Fingerprint,
             capabilities = new { characterProjection = true,
-                advancementEligibility = "supported-subset" }
+                advancementEligibility = "supported-subset", conditionValueIsolation = true }
         }, Options)!);
 
     public Task<JsonNode> SearchNativeOptionsAsync(
@@ -433,7 +545,10 @@ sealed class RealEngineGateway(NativeCatalogSnapshot catalog) : INativeRulesCore
             contractVersion = 1, rulesetId = catalog.RulesetId,
             fingerprint = catalog.Fingerprint, category,
             options = page.Items.Select(item => new {
-                id = item.Id, name = item.Name, kind = item.Category
+                id = item.Id, name = item.Name, kind = item.Category,
+                hitDieFaces = item.Category == "class" && item.Definition.TryGetProperty("definition", out var definition) &&
+                    definition.TryGetProperty("hitDie", out var die) && die.TryGetProperty("faces", out var faces) &&
+                    faces.TryGetInt32(out var maximum) ? (int?)maximum : null
             }).ToArray()
         }, Options)!);
     }

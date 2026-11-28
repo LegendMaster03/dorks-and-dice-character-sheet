@@ -1,0 +1,185 @@
+"""Workstream E acceptance against isolated pinned Sheet/Core/Site services.
+Only disposable owner records are mutated. No fixture declares readiness or grants.
+"""
+import os
+from urllib.parse import urlencode
+from playwright.sync_api import expect, sync_playwright
+import pillar2_acceptance as fixture
+
+BASE, API, OUT = fixture.BASE, fixture.API, fixture.OUT
+event, request = fixture.expect_event, fixture.request_on_page
+
+
+def run_browser():
+    fixture.start_services()
+    with sync_playwright() as p:
+        executable = os.environ.get("PILLAR2_CHROMIUM_PATH")
+        browser = p.chromium.launch(executable_path=executable,
+                                    channel=None if executable else "chrome")
+        _, page = fixture.login(browser, "owner")
+        page.set_default_timeout(45000)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        ids = fixture.UUIDS
+
+        def snapshot(name):
+            page.screenshot(path=str(OUT / (name + ".png")), full_page=True)
+
+        def step(section):
+            page.locator('[data-guided-builder-section="' + section + '"]').click()
+
+        def open_guided(name):
+            page.goto(BASE + "/tools/character-sheet/characters/" + ids[name])
+            page.locator('[data-character-sheet-state="rich-character"]').wait_for()
+            page.locator('[data-sheet-mode-control="guided"]').click()
+            expect(page.locator('[data-guided-builder]')).to_be_visible()
+
+        def draft_url(name):
+            return API + "/characters/" + ids[name] + "/origin/draft"
+
+        def save_draft(name, action):
+            with page.expect_response(lambda r: r.request.method == "PUT" and
+                                      r.url.lower().endswith(draft_url(name).lower())) as pending:
+                action()
+            response = pending.value
+            assert response.ok, response.text()
+            result = response.json()
+            assert result["activeGrants"] is False
+            return result
+
+        for name in ("direct", "red", "mixed"):
+            request(page, "bootstrap-" + name, API + "/characters/" + ids[name] + "/sheet",
+                    "POST", {}, 200)
+        catalog = request(page, "native-catalog", API + "/native-rules/ruleset")
+        fingerprint = catalog["fingerprint"]
+        methods = request(page, "native-methods", API + "/native-rules/origins/methods?" +
+                          urlencode({"fingerprint": fingerprint}))["methods"]
+
+        open_guided("direct")
+        class_nav = page.locator('[data-guided-builder-section="class"]')
+        expect(class_nav).to_have_attribute("data-guided-builder-status", "incomplete")
+        event("new-character-incomplete", True)
+        step("class")
+        page.locator('[data-builder-choice="startingClass"]').get_by_role("button", name="Choose", exact=True).click()
+        page.locator('[data-rule-chooser="startingClass"]').get_by_role("button", name="Warlock", exact=True).click()
+        configure = page.get_by_role("button", name="Configure Patron, Pact, and Invocations", exact=True)
+        expect(configure).to_be_enabled()
+        expect(page.get_by_text("Complete the mandatory class configuration.", exact=False)).to_be_visible()
+        expect(class_nav).to_have_attribute("data-guided-builder-status", "incomplete")
+        snapshot("functional-e-incomplete-warlock")
+
+        step("abilities")
+        strength = page.locator('[data-guided-builder-active-section="abilities"] [data-ability-key="strength"]')
+        dexterity = page.locator('[data-guided-builder-active-section="abilities"] [data-ability-key="dexterity"]')
+        strength.get_by_label("Strength Base Score").fill("10")
+        dexterity.get_by_label("Dexterity Base Score").fill("14")
+        strength.get_by_role("button", name="Set", exact=True).click()
+        expect(strength.get_by_role("button", name="Replace", exact=True)).to_be_enabled()
+        expect(dexterity.get_by_label("Dexterity Base Score")).to_have_value("14")
+        expect(dexterity.get_by_text("Unsaved input", exact=True)).to_be_visible()
+        step("background")
+        step("abilities")
+        expect(dexterity.get_by_label("Dexterity Base Score")).to_have_value("14")
+        dexterity.get_by_role("button", name="Set", exact=True).click()
+        expect(dexterity.get_by_role("button", name="Replace", exact=True)).to_be_enabled()
+        event("unsaved-ability-retained-through-save-and-navigation", True)
+        snapshot("functional-e-ability-drafts")
+        # Fill remaining base inputs so unrelated missing ability scores do not
+        # obscure the authoritative class configuration result.
+        for key, name in (("constitution", "Constitution"), ("intelligence", "Intelligence"),
+                          ("wisdom", "Wisdom"), ("charisma", "Charisma")):
+            card = page.locator('[data-guided-builder-active-section="abilities"] [data-ability-key="' + key + '"]')
+            card.get_by_label(name + " Base Score").fill("14")
+            card.get_by_role("button", name="Set", exact=True).click()
+            expect(card.get_by_role("button", name="Replace", exact=True)).to_be_enabled()
+
+        step("class")
+        configure.click()
+        dialog = page.locator('[data-player-advancement="true"]')
+        prefix = "native-option.class.warlock."
+        def choice(key):
+            return dialog.locator('[data-advancement-choice="' + prefix + key + '"]')
+        def select(key, value):
+            card = choice(key)
+            card.locator("select").select_option(value)
+            card.get_by_role("button", name="Choose", exact=True).click()
+            expect(card.locator("select")).to_have_value(value)
+        select("patron", "patron.warlock.fiend")
+        select("pact", "pact.warlock.chain")
+        inv = choice("invocation.1")
+        expect(inv.locator('option[value="invocation.devils-sight"]')).to_be_disabled()
+        expect(inv.locator('option[value="invocation.eldritch-mind"]')).to_be_enabled()
+        inv.get_by_text("Native option requirements", exact=True).click()
+        expect(inv.get_by_text("Requires Warlock level 2; current level is 1.", exact=False).first).to_be_visible()
+        snapshot("functional-e-level-one-eligibility")
+        select("invocation.1", "invocation.eldritch-mind")
+        expect(choice("patron").locator("select")).to_have_value("patron.warlock.fiend")
+        expect(choice("pact").locator("select")).to_have_value("pact.warlock.chain")
+        event("level-one-native-ineligible-and-eligible-options", True)
+        save = dialog.get_by_role("button", name="Save Class Choices", exact=True)
+        expect(save).to_be_enabled()
+        save.click()
+        dialog.get_by_role("button", name="Done", exact=True).click()
+        expect(class_nav).to_have_attribute("data-guided-builder-status", "resolved")
+        snapshot("functional-e-completed-class")
+        step("review")
+        expect(page.locator("[data-establishment-review]")).to_have_attribute("data-establishment-review", "unavailable")
+        page.reload()
+        page.locator('[data-character-sheet-state="rich-character"]').wait_for()
+        page.locator('[data-sheet-mode-control="guided"]').click()
+        expect(page.locator('[data-guided-builder-active-section="review"]')).to_be_visible()
+        expect(class_nav).to_have_attribute("data-guided-builder-status", "resolved")
+        event("reload-resume-and-saved-class-readiness", True)
+        snapshot("functional-e-review-no-authority")
+
+        step("species")
+        page.get_by_role("button", name="Orc", exact=True).click()
+        save_draft("direct", lambda: page.get_by_role("button", name="Select preset", exact=True).click())
+        activate = page.get_by_role("button", name="Activate Native Origin", exact=True)
+        expect(activate).to_be_visible()
+        snapshot("functional-e-visible-conventional-activation")
+        activate.click()
+        expect(page.locator('[data-guided-builder-section="species"]')).to_have_attribute("data-guided-builder-status", "resolved")
+        event("conventional-origin-activation", True)
+
+        def select_method(method_id):
+            step("species")
+            page.get_by_role("button", name="Construct a Custom Origin", exact=True).click()
+            method = next(m for m in methods if m["reference"]["methodId"] == method_id)
+            page.get_by_role("heading", name=method["name"], exact=True).locator("..").get_by_role(
+                "button", name="Configure", exact=True).click()
+
+        open_guided("red")
+        select_method("biological")
+        expect(page.get_by_text("No saved Biological draft.", exact=True)).to_be_visible()
+        start = page.get_by_role("button", name="Start biological draft", exact=True)
+        expect(start).to_be_enabled()
+        snapshot("functional-e-fresh-biological")
+        save_draft("red", start.click)
+        expect(page.get_by_text("Draft saved", exact=True).first).to_be_visible()
+        event("fresh-biological-draft-created", True)
+
+        open_guided("mixed")
+        select_method("construct-assembly")
+        start = page.get_by_role("button", name="Start Construct draft", exact=True)
+        save_draft("mixed", start.click)
+        options = request(page, "native-components", API + "/native-rules/options?" + urlencode({
+            "fingerprint": fingerprint, "category": "construct-component", "q": "", "limit": 100, "offset": 0}))["options"]
+        part = next(x for x in options if x["id"] == "construct-component.structural-frame")
+        card = page.get_by_role("heading", name=part["name"], exact=True, level=3).locator("..")
+        category = card.locator("..")
+        category.locator("summary").first.click()
+        expect(category).to_have_attribute("open", "")
+        assembled = save_draft("mixed", lambda: card.get_by_role("button", name="Add component", exact=True).click())
+        expect(category).to_have_attribute("open", "")
+        expect(card).to_be_visible()
+        event("construct-category-retained-after-save", True)
+        event("construct-component-saved", len(assembled["draft"]["proposal"]["constructAssembly"]["components"]) == 1)
+        snapshot("functional-e-construct-category")
+        event("no-page-errors", not errors, errors)
+        browser.close()
+
+
+if __name__ == "__main__":
+    fixture.run_browser = run_browser
+    fixture.main()

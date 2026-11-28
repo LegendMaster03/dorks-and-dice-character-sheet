@@ -1,0 +1,44 @@
+name: Workstream A / Exact Native Projection Contract
+
+# Isolated nonproduction validation. This exact feature-branch workflow
+# must not deploy or alter the historical main compatibility workflows.
+on:
+  push:
+    branches:
+      - feature/functional-a-projection-20261128
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-projection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: LegendMaster03/dorks-and-dice-rules-core
+          ref: e31bd9823df3e1e968574c05cbd7ca4d8032aa5e
+          path: rules-core
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Verify pinned revisions
+        run: |
+          echo "SHEET=$(git rev-parse HEAD)"
+          echo "CORE=$(git -C rules-core rev-parse HEAD)"
+          test "$(git -C rules-core rev-parse HEAD)" = "e31bd9823df3e1e968574c05cbd7ca4d8032aa5e"
+      - name: Actual native kernel through Sheet projection bridge
+        run: >-
+          dotnet run
+          --project tests/NativeCoreContractProbe/NativeCoreContractProbe.csproj
+          -p:RulesCoreCheckout="$GITHUB_WORKSPACE/rules-core"
+          -p:DefineConstants=FUNCTIONAL_A_PROJECTION
+          --
+          "$GITHUB_WORKSPACE/rules-core/data/rulesets"

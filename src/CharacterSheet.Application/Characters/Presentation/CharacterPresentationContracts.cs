@@ -426,6 +426,9 @@ public sealed record CharacterProjectionConflictPresentationView(
 /// Frontend-facing collections of effective mechanics. Nullable collections
 /// represent unconfigured or unavailable features, not implicit zero values.
 /// </summary>
+public sealed record NativeClassConfigurationPresentationView(
+    string Status, IReadOnlyList<string> Requirements, IReadOnlyList<string> Issues);
+
 public sealed record CharacterMechanicsPresentationView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyList<CalculatedMechanicalValuePresentationView>? AbilityValues = null,
@@ -474,4 +477,6 @@ public sealed record CharacterMechanicsPresentationView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyList<CharacterProjectionConflictPresentationView>? ProjectionConflicts = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<CharacterRecoveryProcedurePresentationView>? RecoveryProcedures = null);
+    IReadOnlyList<CharacterRecoveryProcedurePresentationView>? RecoveryProcedures = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    NativeClassConfigurationPresentationView? NativeClassConfiguration = null);

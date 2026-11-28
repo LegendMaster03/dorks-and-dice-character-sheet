@@ -23,6 +23,8 @@ public sealed class CharacterSheetDbContext(DbContextOptions<CharacterSheetDbCon
     public DbSet<CharacterOriginDraftState> CharacterOriginDrafts => Set<CharacterOriginDraftState>();
     public DbSet<CharacterAuthorizedOriginState> AuthorizedOrigins => Set<CharacterAuthorizedOriginState>();
     public DbSet<CharacterOriginEventReceipt> OriginEventReceipts => Set<CharacterOriginEventReceipt>();
+    public DbSet<CharacterEstablishmentReceipt> EstablishmentReceipts => Set<CharacterEstablishmentReceipt>();
+    public DbSet<CharacterConstructOperatingEvent> ConstructOperatingEvents => Set<CharacterConstructOperatingEvent>();
     public DbSet<CharacterInnateSpellLedgerState> InnateSpellLedgers => Set<CharacterInnateSpellLedgerState>();
     public DbSet<CharacterInnateSpellLedgerReceipt> InnateSpellLedgerReceipts => Set<CharacterInnateSpellLedgerReceipt>();
     public DbSet<CharacterCurrencyBalance> CharacterCurrencyBalances => Set<CharacterCurrencyBalance>();
@@ -44,6 +46,7 @@ public sealed class CharacterSheetDbContext(DbContextOptions<CharacterSheetDbCon
             .HasConversion<string>()
             .HasMaxLength(64)
             .IsRequired();
+        root.Property(character => character.CreationCandidate).IsRequired();
         root.Property(character => character.CreatedAt)
             .IsRequired();
         root.Property(character => character.UpdatedAt)
@@ -54,6 +57,8 @@ public sealed class CharacterSheetDbContext(DbContextOptions<CharacterSheetDbCon
         // explicitly allowed to be added concurrently.
         root.Property(character => character.MutationRevision)
             .HasDefaultValue(0L).IsRequired();
+        root.Property(character => character.LifeExperienceDraftJson).HasColumnType("jsonb");
+        root.Property(character => character.LifeExperienceGrantReceiptJson).HasColumnType("jsonb");
         root.Property(character => character.CurrentHitPoints);
         root.Property(character => character.AdvancementProgress);
         root.Property(character => character.DeathSaveSuccesses)
@@ -62,6 +67,29 @@ public sealed class CharacterSheetDbContext(DbContextOptions<CharacterSheetDbCon
         root.Property(character => character.DeathSaveFailures)
             .HasDefaultValue(0)
             .IsRequired();
+
+        var establishment = modelBuilder.Entity<CharacterEstablishmentReceipt>();
+        establishment.ToTable("character_establishment_receipts");
+        establishment.HasKey(value => value.CharacterId);
+        establishment.Property(value => value.CharacterId).ValueGeneratedNever();
+        establishment.Property(value => value.RequestJson).HasColumnType("jsonb").IsRequired();
+        establishment.Property(value => value.DeferredContentJson).HasColumnType("jsonb").IsRequired();
+        establishment.Property(value => value.ParticipantEvidenceJson).HasColumnType("jsonb").IsRequired();
+        establishment.HasOne<CharacterSheetRoot>().WithOne()
+            .HasForeignKey<CharacterEstablishmentReceipt>(value => value.CharacterId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        var operating = modelBuilder.Entity<CharacterConstructOperatingEvent>();
+        operating.ToTable("character_construct_operating_events");
+        operating.HasKey(x => new { x.CharacterId, x.EventId });
+        operating.HasIndex(x => new { x.CharacterId, x.OperatingRevision }).IsUnique();
+        operating.Property(x => x.RulesetId).HasMaxLength(160).IsRequired();
+        operating.Property(x => x.Fingerprint).HasMaxLength(200).IsRequired();
+        operating.Property(x => x.SourceEvidenceId).HasMaxLength(320).IsRequired();
+        operating.Property(x => x.PresetJson).HasColumnType("jsonb").IsRequired();
+        operating.Property(x => x.PlanJson).HasColumnType("jsonb").IsRequired();
+        operating.HasOne<CharacterSheetRoot>().WithMany()
+            .HasForeignKey(x => x.CharacterId).OnDelete(DeleteBehavior.Cascade);
 
         var foundationalSelection = modelBuilder.Entity<CharacterFoundationalRuleSelection>();
         foundationalSelection.ToTable("character_foundational_rule_selections");
@@ -388,6 +416,7 @@ public sealed class CharacterSheetDbContext(DbContextOptions<CharacterSheetDbCon
             .HasColumnType("jsonb").IsRequired();
         authorizedOrigin.Property(value => value.EvaluatedProjectionJson)
             .HasColumnType("jsonb");
+        authorizedOrigin.Property(value => value.ConstructionEvidenceJson).HasColumnType("jsonb");
         authorizedOrigin.Property(value => value.Revision).IsRequired();
         authorizedOrigin.Property(value => value.SourceDraftRevision);
         authorizedOrigin.Property(value => value.CreatedAt).IsRequired();

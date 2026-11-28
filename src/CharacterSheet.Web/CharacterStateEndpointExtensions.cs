@@ -320,7 +320,8 @@ public static class CharacterStateEndpointExtensions
                                 value.CustomName,
                                 value.Quantity))
                             .ToArray(),
-                        cancellationToken),
+                        cancellationToken,
+                        request.OperationId),
                     mutating: true);
             }
             catch (Exception exception) when (
@@ -628,7 +629,8 @@ public sealed record CharacterInventoryAdditionRequest(
 
 public sealed record CharacterInventoryTransactionRequest(
     IReadOnlyList<CharacterInventoryConsumptionRequest>? Consumptions = null,
-    IReadOnlyList<CharacterInventoryAdditionRequest>? Additions = null);
+    IReadOnlyList<CharacterInventoryAdditionRequest>? Additions = null,
+    Guid? OperationId = null);
 
 public sealed record CharacterInventoryItemOccurrenceStateRequest(
     int Quantity,

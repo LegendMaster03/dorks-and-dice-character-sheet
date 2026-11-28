@@ -192,7 +192,7 @@ public sealed class CharacterOriginDraftService(
 
     // Only player-editable initial assembly input is accepted here. Operating
     // context, verified resources, and existing state require separate authority.
-    private static bool IsInitialConstruct(JsonElement proposal, JsonElement assembly) =>
+    internal static bool IsInitialConstruct(JsonElement proposal, JsonElement assembly) =>
         IsConstructMethod(proposal) &&
         proposal.TryGetProperty("intent", out var intent) && intent.ValueKind == JsonValueKind.String &&
         intent.GetString() == "Custom" &&
