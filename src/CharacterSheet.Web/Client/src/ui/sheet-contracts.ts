@@ -115,6 +115,8 @@ export interface FeatCharacterHandlers {
 }
 
 export interface CharacterSheetHandlers {
+    establishmentReview?: import("../features/guided/establishment-review.js").EstablishmentReview;
+    refreshEstablishmentReview?(): void;
     renderExperiencePicker?(kind: ExperienceKind): HTMLElement;
     upbringingLabel?(id: string): string | undefined;
     structural: StructuralCharacterHandlers;
