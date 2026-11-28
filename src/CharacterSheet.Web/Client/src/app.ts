@@ -198,7 +198,8 @@ function renderWorkspace(
         {
             renderLifeExperiences: mode => guidedExperiences(character.characterId).render(
                 forceReadOnly || character.lifecycle === "Archived" || state.builder.build?.readOnly !== false,
-                () => application.dispatch({ type: "guided-builder-section-selected", section: "equipment" }), mode),
+                () => application.dispatch({ type: "guided-builder-section-selected", section: "equipment" }), mode,
+                state.presentation.status === "ready" ? state.presentation.mechanics?.competencies : undefined),
             renderExperiencePicker: kind => experiencePickers[kind].render(character.characterId, state.builder, {
                 save: id => void advancementWorkflow.save(character.characterId, kind, id),
                 clear: () => void advancementWorkflow.clear(character.characterId, kind)

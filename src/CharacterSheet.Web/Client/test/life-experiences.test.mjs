@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { emptyExperienceDraft, changeExperienceSource, changeExperienceChoice, choiceTree,
     toNativeProposal, replayExperienceProposal, reconsiderChoices, removeReviewedChoice,
     decodeExperiencePreview } from "../.test-dist/features/life-experiences/model.js";
-import { evaluateExperienceDraft, loadExperienceTitleCatalog } from "../.test-dist/features/life-experiences/api.js";
+import { createStoredExperienceHost, decodeStoredExperienceDraft, ExperienceDraftConflict, evaluateExperienceDraft, loadExperienceTitleCatalog } from "../.test-dist/features/life-experiences/api.js";
 
 const fingerprint = "a".repeat(64);
 const metadata = { contractVersion: 1, schemaVersion: 1, rulesetId: "first-party-001", fingerprint,
@@ -173,4 +173,49 @@ test("native source discovery keeps Upbringing and Background distinct and requi
     const orphan = await discover(true);
     assert.equal(orphan.hierarchyComplete, false);
     assert.ok(orphan.nodes.every(node => !node.selectable));
+});
+
+test("draft wire response stays uncommitted and preserves partial choices on reload", () => {
+    const raw = { characterId: "character-1", revision: 8, rulesetId: metadata.rulesetId,
+        fingerprint, proposal: { ...pair, selections: { [cultural]: ["skill.perception"] } },
+        readOnly: false, previewOnly: true, committed: false };
+    const decoded = decodeStoredExperienceDraft(raw, "character-1", metadata);
+    assert.deepEqual(decoded.proposal.selections, raw.proposal.selections);
+    assert.equal(decoded.revision, 8);
+    assert.equal(decodeStoredExperienceDraft({ ...raw, fingerprint: "old" }, "character-1", metadata).saveStatus, "stale");
+    assert.throws(() => decodeStoredExperienceDraft({ ...raw, committed: true }, "character-1", metadata));
+    assert.throws(() => decodeStoredExperienceDraft({ ...raw, characterId: "other" }, "character-1", metadata));
+});
+
+test("draft save sends exact revision and rules pin; rejects conflict without overwriting", async () => {
+    let request;
+    const host = createStoredExperienceHost(env, metadata, async (url, options) => {
+        request = { url, options };
+        return new Response("{}", { status: 409 });
+    });
+    await assert.rejects(host.save("character-1", 12, pair), ExperienceDraftConflict);
+    assert.equal(request.options.method, "PUT");
+    assert.equal(request.options.credentials, "same-origin");
+    assert.match(request.url, /characters\/character-1\/life-experiences\/draft$/);
+    assert.deepEqual(JSON.parse(request.options.body), {
+        expectedRevision: 12, rulesetId: metadata.rulesetId, fingerprint, proposal: pair
+    });
+});
+
+test("clearing a source retains the independent source choices and removes its own choices", () => {
+    const draft = { ...pair, selections: { [cultural]: ["skill.perception"], [baseLanguage]: ["language.common"] } };
+    const result = changeExperienceSource(draft, "upbringing", null, catalog);
+    assert.equal(result.draft.upbringingId, null);
+    assert.equal(result.draft.backgroundId, pair.backgroundId);
+    assert.deepEqual(result.draft.selections, { [baseLanguage]: ["language.common"] });
+    assert.deepEqual(result.reconsider, [cultural]);
+});
+
+test("nested equipment intention is invalidated only when its parent option is removed", () => {
+    const dependentItem = extra + "/item/0", independentItem = "background.guild-merchant/item/0";
+    const draft = { ...pair, selections: { [outer]: ["additional-trade-language"], [extra]: ["language.common"] },
+        startingItemIds: { [dependentItem]: "item.a", [independentItem]: "item.b" } };
+    const changed = changeExperienceChoice(draft, primary, "navigation", true);
+    assert.deepEqual(changed.startingItemIds, { [independentItem]: "item.b" });
+    assert.deepEqual(removeReviewedChoice(draft, extra).startingItemIds, { [independentItem]: "item.b" });
 });

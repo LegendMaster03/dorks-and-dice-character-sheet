@@ -1,7 +1,8 @@
 import type { HostEnvironment } from "../../host-environment.js";
 import { loadNativeRuleset, type NativeRulesetMetadata } from "../../rules-core-native-api.js";
 import { createButton, createElement, createSectionCard } from "../../ui/components.js";
-import type { DraftView, EvaluationView } from "../guided/contracts.js";
+import type { CompetencyCollectionView } from "../../ui/character-mechanics.js";
+import type { DraftView, EvaluationView, RuleNode } from "../guided/contracts.js";
 import { createStoredExperienceHost, evaluateExperienceDraft, ExperienceDraftConflict, loadExperienceTitleCatalog } from "./api.js";
 import type { ExperienceCatalog, ExperienceDraft, ExperiencePreview, SourceChange } from "./model.js";
 import { renderExperienceEquipment, renderExperienceWorkspace } from "./workspace.js";
@@ -63,7 +64,7 @@ export function createExperienceWorkflow(environment: HostEnvironment, character
         }
         if (token === generation) { busy = false; notify(); }
     }
-    function render(readOnly: boolean, openEquipment: () => void, mode?: "equipment"): HTMLElement {
+    function render(readOnly: boolean, openEquipment: () => void, mode?: "equipment", training?: CompetencyCollectionView): HTMLElement {
         if (!started) { started = true; queueMicrotask(() => void load()); }
         const disabled = readOnly || busy || !!draft?.readOnly;
         const shell = createElement("div", "dd-life-experiences");
@@ -81,7 +82,7 @@ export function createExperienceWorkflow(environment: HostEnvironment, character
                 query, inspectedId, onSearch: value => { query = value; notify(); },
                 inspect: id => { inspectedId = id; notify(); },
                 pendingSourceChange: sourceChange, reviewSourceChange: value => { sourceChange = value; notify(); },
-                openEquipment }));
+                openEquipment, trainingNodes: training ? trainingHierarchy(training) : undefined }));
             if (draft.saveStatus === "stale") shell.append(createButton("Review saved choices against current rules", "dd-button dd-button--secondary",
                 () => { if (draft && !disabled) void save(draft.proposal); }, disabled));
         }
@@ -90,4 +91,20 @@ export function createExperienceWorkflow(environment: HostEnvironment, character
         return shell;
     }
     return { render, load };
+}
+
+/** Use projected explicit child relationships only. Never infer a training
+ * grant from a label, composite component, or family membership. */
+function trainingHierarchy(collection: CompetencyCollectionView): readonly RuleNode[] {
+    const ids = new Map(collection.entries.map(entry => [entry.key, entry.identityKey ?? entry.key]));
+    const parents = new Map<string, string>();
+    for (const entry of collection.entries) for (const child of entry.childCompetencyKeys ?? []) {
+        const parentId = ids.get(entry.key), childId = ids.get(child);
+        if (parentId && childId && parentId !== childId && !parents.has(childId)) parents.set(childId, parentId);
+    }
+    return collection.entries.map(entry => {
+        const id = ids.get(entry.key)!;
+        return { id, label: entry.label, parentId: parents.get(id) ?? null,
+            selectable: entry.isFamily !== true && entry.supportsTrainingState !== false };
+    });
 }
