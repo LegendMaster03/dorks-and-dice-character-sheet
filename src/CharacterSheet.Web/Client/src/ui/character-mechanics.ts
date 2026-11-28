@@ -325,7 +325,14 @@ export interface CharacterProjectionConflictView {
     relatedConceptKeys: readonly string[];
 }
 
+export interface NativeClassConfigurationView {
+    status: "resolved" | "incomplete" | "invalid" | "unavailable";
+    requirements: readonly string[];
+    issues: readonly string[];
+}
+
 export interface CharacterMechanicsView {
+    nativeClassConfiguration?: NativeClassConfigurationView;
     abilityValues?: readonly CalculatedMechanicalValueView[];
     inspiration?: CalculatedMechanicalValueView;
     passiveValues?: readonly CalculatedMechanicalValueView[];
