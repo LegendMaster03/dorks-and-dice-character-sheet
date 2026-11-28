@@ -436,3 +436,21 @@ test("guided ability drafts survive refresh and unrelated saves without becoming
     assert.equal(drafts.read("dexterity", "").dirty, false);
     assert.equal(createGuidedAbilityDrafts().read("strength", "10").value, "10");
 });
+
+test("establishment review distinguishes historical receipt, missing receipt and unavailable authority", async () => {
+    const { decodeEstablishmentReview } = await import("../.test-dist/features/guided/establishment-review.js");
+    assert.deepEqual(decodeEstablishmentReview({ status: "NotRecorded", receipt: null,
+        issues: ["establishment-not-recorded"], effectiveMechanicsReady: false }),
+        { kind: "not-recorded", issues: ["establishment-not-recorded"] });
+    assert.deepEqual(decodeEstablishmentReview({ status: "AlreadyEstablished",
+        receipt: { requestId: "test-receipt", committedCharacterRevision: 5,
+            committedOriginRevision: 1, deferredContent: ["spell-catalog"], establishedAt: "now" },
+        effectiveMechanicsReady: false }),
+        { kind: "established", deferredContent: ["spell-catalog"], gameplayReady: false });
+    assert.equal(decodeEstablishmentReview({ status: "AlreadyEstablished", receipt: null,
+        effectiveMechanicsReady: false }).kind, "unavailable");
+    assert.equal(decodeEstablishmentReview({ status: "VerificationUnavailable", receipt: null,
+        issues: ["establishment-verifier-unavailable"], effectiveMechanicsReady: false }).kind, "blocked");
+    assert.equal(decodeEstablishmentReview({ status: "NotRecorded", receipt: null,
+        effectiveMechanicsReady: true }).kind, "unavailable");
+});
