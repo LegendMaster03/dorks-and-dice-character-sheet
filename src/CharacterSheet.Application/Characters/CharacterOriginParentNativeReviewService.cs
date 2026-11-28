@@ -61,7 +61,8 @@ public sealed record CharacterOriginParentNativeReviewResult(
     [property: JsonIgnore] JsonElement? VerifiedInitialProfile = null,
     // Internal evidence for multi-source freshness checks. Not lineage or
     // heritability proof, never included in the endpoint response.
-    [property: JsonIgnore] CharacterOriginParentInitialEvidence? PersistenceEvidence = null);
+    [property: JsonIgnore] CharacterOriginParentInitialEvidence? PersistenceEvidence = null,
+    [property: JsonIgnore] JsonElement? EvaluatedPrimaryProjectionCoverage = null);
 
 public sealed class CharacterOriginParentNativeReviewService(
     CharacterOriginParentSnapshotService snapshots,
@@ -189,6 +190,9 @@ public sealed class CharacterOriginParentNativeReviewService(
             // state or an HTTP response. Underlying == Current here only
             // because the checked parent is initial direct first-party.
             var verifiedProfile = fresh.RootElement.Clone();
+            var coverage = response.RootElement.TryGetProperty("primaryProjectionCoverage", out var evaluatedCoverage) &&
+                evaluatedCoverage.ValueKind == JsonValueKind.Object
+                ? evaluatedCoverage.Clone() : (JsonElement?)null;
             var evidence = new CharacterOriginParentInitialEvidence(
                 saved.Fingerprint, saved.UpdatedAt, revision, draft.ProposalJson,
                 draft.Fingerprint, draft.UpdatedAt,
@@ -196,7 +200,7 @@ public sealed class CharacterOriginParentNativeReviewService(
             return new(CharacterOriginParentNativeReviewStatus.Ready,
                 new(parentCharacterId, saved.RulesetId, saved.Revision,
                     latestFingerprint!, proposalId!), intrinsics, vision,
-                verifiedProfile, evidence);
+                verifiedProfile, evidence, coverage);
         }
         catch (JsonException)
         {

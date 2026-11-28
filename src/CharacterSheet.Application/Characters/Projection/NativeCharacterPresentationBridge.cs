@@ -26,7 +26,8 @@ public static class NativeCharacterPresentationBridge
         string Status,
         CharacterMechanicsPresentationView? Mechanics,
         string? Message = null,
-        IReadOnlyDictionary<string, string>? NativeClassNames = null);
+        IReadOnlyDictionary<string, string>? NativeClassNames = null,
+        IReadOnlyList<string>? Diagnostics = null);
 
     public static async Task<Outcome> ProjectAsync(
         INativeRulesCoreGateway gateway,
@@ -35,7 +36,8 @@ public static class NativeCharacterPresentationBridge
         CancellationToken cancellationToken,
         bool hasCommittedOrigin = false,
         VerifiedOriginProjectionContext? originProjection = null,
-        long? committedOriginRevision = null)
+        long? committedOriginRevision = null,
+        bool routineStateUnavailable = false)
     {
         ArgumentNullException.ThrowIfNull(gateway);
         ArgumentNullException.ThrowIfNull(build);
@@ -110,6 +112,7 @@ public static class NativeCharacterPresentationBridge
             .ThenBy(entry => entry.Id)
             .ToArray();
         var classNames = new Dictionary<string, string>(StringComparer.Ordinal);
+        var hitDieFaces = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var classId in classEntries.Select(entry => entry.RuleConceptKey)
                      .Distinct(StringComparer.Ordinal))
         {
@@ -126,6 +129,8 @@ public static class NativeCharacterPresentationBridge
                 return new("unavailable", null,
                     "A saved class does not have a verified native class identity; no automatic conversion was applied.");
             classNames.Add(classId, name);
+            if (ReadInt(matchingClass, "hitDieFaces") is int faces && faces > 0)
+                hitDieFaces.Add(classId, faces);
         }
 
         var abilities = build.BaseAbilityScoreInputs
@@ -164,10 +169,10 @@ public static class NativeCharacterPresentationBridge
             id => (object)new { ranks = storedRanks.GetValueOrDefault(id),
                 proficient = trained.Contains(id), miscModifier = 0 },
             StringComparer.Ordinal);
-        // No Origin traits, movement, size, or training may be inferred from
-        // stored identity. An authorized Origin remains unprojected until
-        // the native character kernel accepts server-verified Origin input.
-        var unmodeledSelections = hasCommittedOrigin ||
+        // Coverage is established by Core for this exact revalidated profile;
+        // never infer it from a Species label, draft, or a stale fingerprint.
+        var coverage = originIntrinsics is not null ? originProjection?.NumericCoverage : null;
+        var unmodeledSelections = routineStateUnavailable ||
             build.FoundationalSelections.Count != 0 ||
             state?.Conditions.Any(condition => !isolatesConditionValues || condition.RuleConceptKey is null ||
                 !condition.RuleConceptKey.StartsWith("condition.", StringComparison.Ordinal)) == true ||
@@ -182,19 +187,31 @@ public static class NativeCharacterPresentationBridge
                     input.Key == CharacterStartingEquipmentReceipt.Key)) == true ||
             nativeChoices.HasUnmappedChoices ||
             build.BaseAbilityScoreInputs.Count != abilities.Count;
+        var abilityUnresolved = unmodeledSelections || hasCommittedOrigin && coverage?.AbilityScores != true;
+        var savesUnresolved = abilityUnresolved || hasCommittedOrigin && coverage?.SavingThrows != true;
+        var initiativeUnresolved = abilityUnresolved || hasCommittedOrigin && coverage?.Initiative != true;
+        var hpUnresolved = abilityUnresolved || hasCommittedOrigin && coverage?.MaximumHitPoints != true;
+        var trainingUnresolved = abilityUnresolved || hasCommittedOrigin && coverage?.TrainingTotals != true ||
+            unknownTraining || build.UpbringingId is not null;
 
-        // A feat, subclass, or prestige class requires its own effective rule.
-        // This stage does not silently omit such a progression entry.
-        var hitPointGains = (state?.HitPointGains ?? [])
-            .Where(gain => gain.ClassLevel > 0 && gain.HitDieValue >= 0)
-            .GroupBy(gain => gain.AdvancementOccurrenceId.ToString("D") + ":" + gain.ClassLevel,
-                StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.Last().HitDieValue,
-                StringComparer.Ordinal);
-        // Inconsistent HP history invalidates derived maximum HP, not otherwise
-        // independent abilities, saves, or class proficiency.
-        var invalidHitPointHistory =
-            hitPointGains.Count != (state?.HitPointGains?.Count ?? 0);
+        // Every supplied gain must correspond to a distinct, existing class
+        // occurrence and level, within the native die's published range.
+        // An incomplete or invalid history never becomes a partial HP sum.
+        var gains = state?.HitPointGains ?? [];
+        var hitPointGains = new Dictionary<string, int>(StringComparer.Ordinal);
+        var invalidHitPointHistory = false;
+        foreach (var gain in gains)
+        {
+            var entry = classEntries.SingleOrDefault(e => e.Id == gain.AdvancementOccurrenceId);
+            if (entry is null || gain.ClassLevel < 1 || gain.ClassLevel > entry.Level!.Value ||
+                !hitDieFaces.TryGetValue(entry.RuleConceptKey, out var faces) ||
+                gain.HitDieValue < 1 || gain.HitDieValue > faces ||
+                !hitPointGains.TryAdd(gain.AdvancementOccurrenceId.ToString("D") + ":" + gain.ClassLevel,
+                    gain.HitDieValue))
+                invalidHitPointHistory = true;
+        }
+        if (gains.Count > 0 && hitPointGains.Count != classEntries.Sum(e => (long)e.Level!.Value))
+            invalidHitPointHistory = true;
 
         var currentResources = (state?.RulesInputs ?? [])
             .Where(input => input.Kind == CharacterRulesInputKinds.Resource &&
@@ -214,7 +231,7 @@ public static class NativeCharacterPresentationBridge
                 level = entry.Level!.Value,
                 occurrenceId = entry.Id.ToString("D")
             }).ToArray(),
-            hitPointGains = hitPointGains.Count == 0 ? null : hitPointGains,
+            hitPointGains = invalidHitPointHistory || hitPointGains.Count == 0 ? null : hitPointGains,
             conditionIds = (state?.Conditions ?? []).Select(condition => condition.RuleConceptKey)
                 .Where(id => id is not null && id.StartsWith("condition.", StringComparison.Ordinal)).Distinct().ToArray(),
             selectedOptions = nativeChoices.Ids,
@@ -237,7 +254,7 @@ public static class NativeCharacterPresentationBridge
 
         var abilityValues = new List<CalculatedMechanicalValuePresentationView>();
         var savingThrows = new List<SavingThrowPresentationView>();
-        if (!unmodeledSelections)
+        if (!abilityUnresolved)
         {
             foreach (var ability in Abilities)
             {
@@ -251,6 +268,9 @@ public static class NativeCharacterPresentationBridge
                         : null));
             }
 
+        }
+        if (!savesUnresolved)
+        {
             foreach (var save in Saves)
             {
                 if (Numeric(values, "save." + save) is not int number) continue;
@@ -268,12 +288,12 @@ public static class NativeCharacterPresentationBridge
             ? new[] { new CalculatedMechanicalValuePresentationView(
                 "proficiency.bonus", "Proficiency Bonus", prof) }
             : null;
-        var initiative = unmodeledSelections
+        var initiative = initiativeUnresolved
             ? null : Numeric(values, "initiative");
         var combat = initiative is int init
             ? new[] { new CalculatedMechanicalValuePresentationView("initiative", "Initiative", init) }
             : null;
-        var maximumHp = unmodeledSelections || invalidHitPointHistory
+        var maximumHp = hpUnresolved || invalidHitPointHistory
             ? null : Numeric(values, "hit-points.maximum");
         // Current HP is persisted Character Sheet state and does not require a
         // resolved Rules Core maximum in order to remain visible.
@@ -289,7 +309,7 @@ public static class NativeCharacterPresentationBridge
             presentedTraining.Select(item => {
                 // Unknown training identities can influence training totals, not
                 // the independently resolved class proficiency or base abilities.
-                var total = unmodeledSelections || unknownTraining
+                var total = trainingUnresolved
                     ? null : Numeric(values, item.Id + ".total");
                 return new CompetencyPresentationView(
                     item.Id, item.Name, (object?)total ?? "—",
@@ -337,7 +357,17 @@ public static class NativeCharacterPresentationBridge
                 : null,
             CharacterMetadata: originIntrinsics is null
                 ? null : IntrinsicMetadata(originIntrinsics));
-        var partial = unmodeledSelections || unknownTraining ||
+        var diagnosticCodes = new List<string>();
+        if (originCatalogChanged) diagnosticCodes.Add("ruleset-fingerprint-mismatch:origin");
+        if (hasCommittedOrigin && coverage is null) diagnosticCodes.Add("unverified-authority:origin-coverage");
+        if (routineStateUnavailable) diagnosticCodes.Add("missing-input:routine-state");
+        if (invalidHitPointHistory) diagnosticCodes.Add("missing-input:invalid-hit-point-history");
+        if (trainingUnresolved) diagnosticCodes.Add("unverified-authority:training");
+        if (projection["issues"] is JsonArray nativeIssues)
+            foreach (var issue in nativeIssues)
+                if (ReadText(issue, "code") is { Length: > 0 } code)
+                    diagnosticCodes.Add("native-projection:" + code);
+        var partial = hasCommittedOrigin || unmodeledSelections || trainingUnresolved || unknownTraining ||
             invalidHitPointHistory ||
             ReadText(projection, "status") != "resolved" ||
             (projection["issues"] is JsonArray issues && issues.Count != 0) ||
@@ -351,10 +381,12 @@ public static class NativeCharacterPresentationBridge
                             ? "Native rules changed after Origin verification. Origin-dependent values are withheld pending revalidation; independently calculated Class values remain available."
                         : originIntrinsics is null
                             ? "The committed Origin's Species/Ancestry characteristics and trait effects have not been verified for native character projection."
-                            : "Verified base Species/Ancestry characteristics, supported passive senses and any resolved native movement are shown. Other Origin traits and dependent mechanics remain unresolved."
+                            : coverage is null
+                                ? "Verified base Species/Ancestry characteristics, supported passive senses and any resolved native movement are shown. Other Origin traits and dependent mechanics remain unresolved."
+                                : "Verified native values are shown. Complete unresolved character inputs and grant verification before relying on missing totals."
                     : "Native Rules Core calculated only supported values. Unmapped selections, missing inputs, or rule effects remain unresolved."
                 : null,
-            classNames);
+            classNames, diagnosticCodes.Distinct(StringComparer.Ordinal).ToArray());
     }
 
     private static IReadOnlyList<CalculatedMechanicalValuePresentationView>
