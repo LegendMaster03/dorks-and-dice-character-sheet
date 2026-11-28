@@ -404,7 +404,7 @@ function renderRequiredChoice(
             choice.selectedValue ? "Replace" : "Choose",
             "dd-button dd-button--secondary",
             () => {
-                if (select.value.length > 0 && !select.selectedOptions[0]?.disabled) {
+                if (select.value.length > 0 && !Array.from(select.options).find(option => option.value === select.value)?.disabled) {
                     handlers.resolveChoice(choice.choiceKey, select.value);
                 }
             }));
