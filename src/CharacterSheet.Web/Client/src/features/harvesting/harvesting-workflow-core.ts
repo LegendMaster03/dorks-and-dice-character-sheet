@@ -134,7 +134,8 @@ export function createHarvestingCraftingWorkflow(
     // current outcome and a successful character inventory transaction.
     async function awardHarvest(characterId: string): Promise<void> {
         const state = application.getState().harvestingCrafting;
-        if (state.harvestInventoryAwarded || state.outcomeStatus === "loading") return;
+        if (state.harvestInventoryAwarded || state.outcomeStatus === "loading"
+            || state.harvestInventoryStatus === "loading") return;
         if (state.outcome === null) {
             // Draft edits deliberately preserve the clicked DOM control. Its
             // previous award button may still be visible after inputs invalidate
@@ -157,7 +158,8 @@ export function createHarvestingCraftingWorkflow(
             }));
             return;
         }
-        if (awarded.some(component => component.quantity === null)) {
+        if (awarded.some(component => component.quantity === null
+            || !Number.isInteger(component.quantity) || component.quantity <= 0)) {
             update(current => ({
                 ...current,
                 harvestInventoryStatus: "error",
@@ -194,13 +196,15 @@ export function createHarvestingCraftingWorkflow(
             return;
         }
 
-        await presentation.load(characterId);
+        // Inventory committed successfully. Mark the attempt before an
+        // asynchronous presentation refresh can expose the award again.
         update(current => ({
             ...current,
             harvestInventoryStatus: "ready",
             harvestInventoryAwarded: true,
             message: `Added ${awarded.length} harvested component type${awarded.length === 1 ? "" : "s"} to Inventory.`
         }));
+        await presentation.load(characterId);
     }
 
     function clearCraftingResult(
@@ -1001,6 +1005,7 @@ export function createHarvestingCraftingWorkflow(
     // submitting the inventory transaction. A failed stage yields no output.
     async function completeCrafting(characterId: string): Promise<void> {
         const state = application.getState().harvestingCrafting;
+        if (state.craftingCompleted || state.craftingCompletionStatus === "loading") return;
         const recipeName = state.craftingRecipeName.trim();
         const outputName = state.craftingOutputName.trim();
 
@@ -1149,7 +1154,7 @@ export function createHarvestingCraftingWorkflow(
             return;
         }
 
-        await presentation.load(characterId);
+        // Do not leave the completed attempt available during projection refresh.
         update(current => ({
             ...current,
             craftingCompletionStatus: "ready",
@@ -1158,6 +1163,7 @@ export function createHarvestingCraftingWorkflow(
                 ? `${recipeName} completed. Inventory materials were consumed and ${state.craftingOutputQuantity} × ${outputName} was added.`
                 : `${recipeName} did not produce a functional output. The selected inputs were consumed according to the resolved crafting outcome.`
         }));
+        await presentation.load(characterId);
     }
 
     return {
