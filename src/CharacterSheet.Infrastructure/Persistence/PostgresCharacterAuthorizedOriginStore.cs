@@ -33,7 +33,8 @@ public sealed class PostgresCharacterAuthorizedOriginStore(CharacterSheetDbConte
         if (command.CharacterId == Guid.Empty ||
             command.ExpectedOriginRevision < 0 ||
             command.ExpectedOriginRevision == long.MaxValue ||
-            command.ExpectedDraftRevision is < 1)
+            command.ExpectedDraftRevision is < 1 ||
+            command.ExpectedCharacterRevision is < 0)
             throw new ArgumentException("Invalid expected Origin or draft revision.", nameof(command));
 
         // Validate all input before beginning the database transaction. This
@@ -59,6 +60,13 @@ public sealed class PostgresCharacterAuthorizedOriginStore(CharacterSheetDbConte
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         if (lockedCharacter is null)
             return new(AuthorizedOriginStoreStatus.SheetNotInitialized);
+
+        // An establishment plan may depend on more than the Origin draft.
+        // Compare its character aggregate revision under the root lock, not
+        // against the snapshot loaded before the delegated native evaluation.
+        if (command.ExpectedCharacterRevision is long expectedCharacterRevision &&
+            lockedCharacter.MutationRevision != expectedCharacterRevision)
+            return new(AuthorizedOriginStoreStatus.CharacterRevisionConflict);
 
         if (await db.Set<CharacterFoundationalRuleSelection>().AsNoTracking()
             .AnyAsync(selection =>
