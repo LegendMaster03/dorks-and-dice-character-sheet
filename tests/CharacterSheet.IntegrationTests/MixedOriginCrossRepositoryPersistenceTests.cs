@@ -1301,6 +1301,7 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
         var fixture = JsonNode.Parse(await File.ReadAllTextAsync(
             Path.Combine(dataRoot, "..", "reference", "construct-basic-starting-build-20261120.json")))!;
         var assembly = fixture["assembly"]!.DeepClone();
+        assembly["initialConstruction"] = true;
         var proposal = new NativeOriginProposal("functional-construct", NativeOriginIntent.Custom,
             new("rule.creature-origination", "construct-assembly"), [], [], []);
         var typedAssembly = assembly.Deserialize<NativeConstructAssemblyRequest>(Wire)!;

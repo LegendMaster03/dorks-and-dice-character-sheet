@@ -146,7 +146,7 @@ public sealed class NativeCharacterEstablishmentPlanProvider(
                     // effective projection and interpretation of Origin grants.
                     // Do not use absent Origin/equipment context as a readiness
                     // result or grant a derived value from this evaluation.
-                    var gains = state.View.HitPointGains
+                    var gains = (state.View.HitPointGains ?? [])
                         .ToDictionary(x => x.AdvancementOccurrenceId.ToString("D") + ":" + x.ClassLevel,
                             x => x.HitDieValue, StringComparer.Ordinal);
                     var raw = await core.ProjectNativeCharacterAsync(JsonSerializer.SerializeToElement(new
