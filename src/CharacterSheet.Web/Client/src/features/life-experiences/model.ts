@@ -197,7 +197,7 @@ export function reconsiderChoices(draft: ExperienceDraft, preview: ExperiencePre
 }
 export function removeReviewedChoice(draft: ExperienceDraft, key: string): ExperienceDraft {
     const selections = Object.fromEntries(Object.entries(draft.selections).filter(([k]) => k !== key && !k.startsWith(key + "/")));
-    const startingItemIds = Object.fromEntries(Object.entries(draft.startingItemIds).filter(([k]) => k !== key && !k.startsWith(key + "/"));
+    const startingItemIds = Object.fromEntries(Object.entries(draft.startingItemIds).filter(([k]) => k !== key && !k.startsWith(key + "/")));
     return { ...draft, selections, startingItemIds };
 }
 export function choiceTree(choices: readonly NativeChoice[], draft: ExperienceDraft, catalog: ExperienceCatalog): ChoiceRequirement[] {
