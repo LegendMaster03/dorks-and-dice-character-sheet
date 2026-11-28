@@ -98,6 +98,17 @@ function renderEditor(context: ConstructEditorContext): HTMLElement {
         return envelope?.previewOnly === true && envelope.rulesetId === draftView.rulesetId &&
             envelope.fingerprint === draftView.fingerprint && envelope.result.definitionId === id ? envelope.result : null;
     };
+    // All disclosures are view state. Instance and recipe identities prevent
+    // a rerender from opening a different component's configuration.
+    const disclosure = (key: string, defaultOpen = false): HTMLDetailsElement => {
+        const node = createElement("details");
+        const state = context.expandedCategories;
+        node.open = state?.get(key) ?? defaultOpen;
+        node.addEventListener("toggle", () => {
+            if (node.isConnected) state?.set(key, node.open);
+        });
+        return node;
+    };
     const work = createSectionCard(context.decisionId === "review" ? "Construction review" : "Installed components");
     work.append(renderDraftStatus(draftView.saveStatus));
     if (draftView.saveStatus === "failed") work.append(createButton("Retry save", buttonClass, () => {
@@ -112,7 +123,7 @@ function renderEditor(context: ConstructEditorContext): HTMLElement {
                 () => save({ ...draft, assembly: { ...draft.assembly, initialAllowance: catalog.initialAllowance } }), blocked));
     }
     if (context.decisionId !== "review") {
-        const wiring = createElement("details");
+        const wiring = disclosure("wiring");
         wiring.append(createElement("summary", undefined, draft.assembly.powerConnections == null ?
             "Power wiring: physical contacts conduct" : "Power wiring: explicit connections"),
             createElement("p", undefined, draft.assembly.powerConnections == null ?
@@ -133,7 +144,7 @@ function renderEditor(context: ConstructEditorContext): HTMLElement {
                 !assessed.requestedEnabled ? "Disabled in proposal" : "Not operating in native preview") :
                 "Operating state not evaluated"));
         if (assessed) {
-            const evidence = createElement("details");
+            const evidence = disclosure("evidence:" + part.instanceId);
             evidence.append(createElement("summary", undefined, "Installed and operating capabilities"),
                 renderFacts([{ label: "Installed in preview", value: assessed.installed ? "Yes" : "No" },
             { label: "Active capabilities in preview", value: assessed.activeCapabilities.map(readable).join(", ") || "None reported" },
@@ -146,7 +157,7 @@ function renderEditor(context: ConstructEditorContext): HTMLElement {
         });
         card.append(inspect);
         if (!blocked && context.decisionId !== "review") {
-            const removal = createElement("details"); removal.append(createElement("summary", undefined, "Remove component"));
+            const removal = disclosure("removal:" + part.instanceId); removal.append(createElement("summary", undefined, "Remove component"));
             const affected = draft.assembly.components.filter(x => x.parentInstanceId === part.instanceId ||
                 x.connectedTo?.includes(part.instanceId) ||
                 draft.assembly.powerConnections?.some(link =>
@@ -238,7 +249,7 @@ function renderEditor(context: ConstructEditorContext): HTMLElement {
     for (const [category, options] of categories) {
         const group = createElement("details");
         // Retain the player’s disclosure choice when discovery or a save rerenders the workspace.
-        const categoryKey = category ?? "";
+        const categoryKey = "category:" + (category ?? "");
         group.open = !!term || (context.expandedCategories?.get(categoryKey) ?? false);
         group.addEventListener("toggle", () => {
             if (!term && group.isConnected) context.expandedCategories?.set(categoryKey, group.open);
@@ -297,7 +308,7 @@ function renderEditor(context: ConstructEditorContext): HTMLElement {
                 { label: "Combustibility", value: surface.combustibility ?? "Unresolved" },
                 { label: "Operational (preview)", value: surface.operational ? "Yes" : "No" }]));
         physical.append(createElement("p", undefined, "Physical evidence does not grant unrestricted movement, armor, resistance, or damage reduction."));
-        const physicalDisclosure = createElement("details");
+        const physicalDisclosure = disclosure("physical");
         physicalDisclosure.append(createElement("summary", undefined, "Physical and material evidence"), physical);
         side.append(physicalDisclosure);
         const quotation = createSectionCard("Native ingredient quotation");
@@ -312,7 +323,7 @@ function renderEditor(context: ConstructEditorContext): HTMLElement {
             const stages = createSectionCard("Manufacturing stages");
             stages.append(createElement("p", undefined, "Native recipe requirements only; crafting completion, performer readiness and inventory are not verified."));
             for (const recipe of quote.recipes) {
-                const recipeView = createElement("details");
+                const recipeView = disclosure("recipe:" + JSON.stringify([recipe.instanceId, recipe.sourceDefinitionId, recipe.recipeId]));
                 recipeView.append(createElement("summary", undefined, (recipe.instanceId ? partName(recipe.instanceId) + " — " : "") +
                     readable(recipe.sourceDefinitionId)), createElement("p", undefined, "Recipe: " + readable(recipe.recipeId)));
                 for (const stage of recipe.stages) {
@@ -339,8 +350,7 @@ function renderEditor(context: ConstructEditorContext): HTMLElement {
                 "Detailed native quotation exceeds the supported presentation bound." :
                 "The current Core build has not provided stage-level quotation."));
         }
-        const quoteDisclosure = createElement("details");
-        quoteDisclosure.open = context.decisionId === "review";
+        const quoteDisclosure = disclosure("quotation:" + context.decisionId, context.decisionId === "review");
         quoteDisclosure.append(createElement("summary", undefined, "Ingredient quotation and manufacturing"), quotation);
         side.append(quoteDisclosure);
         const power = createSectionCard("Power networks");
@@ -363,9 +373,8 @@ function renderEditor(context: ConstructEditorContext): HTMLElement {
         }
         for (const consequence of assembly.shutdownConsequences)
             power.append(createElement("p", undefined, partName(consequence.instanceId) + ": " + readable(consequence.consequenceId)));
-        const powerDisclosure = createElement("details");
+        const powerDisclosure = disclosure("power:" + context.decisionId, context.decisionId === "review");
         powerDisclosure.append(createElement("summary", undefined, "Power network details"), power);
-        powerDisclosure.open = context.decisionId === "review";
         side.append(renderFacts([
             { label: "Power networks", value: String(assembly.powerNetworks?.length ?? 0) },
             { label: "Power assessment", value: assembly.powerNetworks?.some(n => n.isOverallocated) ? "Insufficient capacity" :
@@ -375,8 +384,7 @@ function renderEditor(context: ConstructEditorContext): HTMLElement {
         if (preview.movement) side.append(renderFacts([{ label: "Movement preview", value: preview.movement.status },
             ...preview.movement.modes.map(m => ({ label: readable(m.mode), value: m.speedFeet + " ft" }))]));
         const issues = toValidation([...assembly.issues, ...preview.origin.issues]);
-        const validation = createElement("details");
-        validation.open = context.decisionId === "review";
+        const validation = disclosure("validation:" + context.decisionId, context.decisionId === "review");
         validation.append(createElement("summary", undefined, issues.length + " validation issues"),
             renderValidation(issues, context.navigate));
         side.append(validation);
