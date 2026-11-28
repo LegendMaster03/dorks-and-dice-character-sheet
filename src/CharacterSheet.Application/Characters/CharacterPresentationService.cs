@@ -125,7 +125,17 @@ public sealed class CharacterPresentationService(
         catch (Exception exception) when (exception is RulesCoreGatewayException
             or JsonException or InvalidOperationException or FormatException)
         {
-            diagnostics.Add($"native-rules-projection:{exception.Message}");
+            var failure = exception switch
+            {
+                RulesCoreGatewayException { StatusCode: 409 or 412 } => "ruleset-fingerprint-mismatch",
+                RulesCoreGatewayException { StatusCode: 401 or 403 } => "unverified-authority",
+                RulesCoreGatewayException { StatusCode: 404 } => "missing-native-content",
+                RulesCoreGatewayException { StatusCode: 422 } => "unsupported-mechanics",
+                RulesCoreGatewayException { InnerException: HttpRequestException or TaskCanceledException } => "transport-failure",
+                RulesCoreGatewayException { StatusCode: >= 500 } => "transport-failure",
+                _ => "invalid-native-response"
+            };
+            diagnostics.Add("native-rules-projection:" + failure);
             projection = new NativeCharacterPresentationBridge.Outcome(
                 "unavailable", null,
                 "Native Rules Core is unavailable or returned an invalid response.");

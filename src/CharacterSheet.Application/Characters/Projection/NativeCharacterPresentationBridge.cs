@@ -37,7 +37,8 @@ public static class NativeCharacterPresentationBridge
         bool hasCommittedOrigin = false,
         VerifiedOriginProjectionContext? originProjection = null,
         long? committedOriginRevision = null,
-        bool routineStateUnavailable = false)
+        bool routineStateUnavailable = false,
+        VerifiedPrimaryProjectionInputs? verifiedInputs = null)
     {
         ArgumentNullException.ThrowIfNull(gateway);
         ArgumentNullException.ThrowIfNull(build);
@@ -159,6 +160,13 @@ public static class NativeCharacterPresentationBridge
         var competencyIds = trainingCatalog.Where(item => item.Kind == "competency")
             .Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
         var trainingIds = skillIds.Concat(competencyIds).ToHashSet(StringComparer.Ordinal);
+        var verified = verifiedInputs is not null && state is not null &&
+            ReferenceEquals(verifiedInputs.Build, build) && ReferenceEquals(verifiedInputs.State, state) &&
+            state.CharacterId == build.CharacterId && verifiedInputs.RulesetId == rulesetId &&
+            verifiedInputs.Fingerprint == fingerprint && verifiedInputs.OriginRevision == committedOriginRevision &&
+            (!hasCommittedOrigin || originIntrinsics is not null) ? verifiedInputs : null;
+        var verifiedTraining = verified?.Skills is not null && verified.Competencies is not null &&
+            verified.Skills.Keys.All(skillIds.Contains) && verified.Competencies.Keys.All(competencyIds.Contains);
         var unknownTraining = storedRanks.Keys.Concat(trained)
             .Any(key => !trainingIds.Contains(key));
         var skills = skillIds.ToDictionary(id => id,
@@ -169,14 +177,28 @@ public static class NativeCharacterPresentationBridge
             id => (object)new { ranks = storedRanks.GetValueOrDefault(id),
                 proficient = trained.Contains(id), miscModifier = 0 },
             StringComparer.Ordinal);
+        // Replace (never add to) raw ranks and training with the verified final inputs.
+        if (verifiedTraining)
+        {
+            skills = skillIds.ToDictionary(id => id, id => (object)(verified!.Skills!.GetValueOrDefault(id) ?? new(0, false)), StringComparer.Ordinal);
+            competencies = competencyIds.ToDictionary(id => id, id => (object)(verified!.Competencies!.GetValueOrDefault(id) ?? new(0, false)), StringComparer.Ordinal);
+            storedRanks = verified!.Skills!.Concat(verified.Competencies!).ToDictionary(e => e.Key, e => e.Value.Ranks, StringComparer.Ordinal);
+            trained = verified.Skills.Concat(verified.Competencies!).Where(e => e.Value.Proficient).Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
+            unknownTraining = false;
+        }
         // Coverage is established by Core for this exact revalidated profile;
         // never infer it from a Species label, draft, or a stale fingerprint.
         var coverage = originIntrinsics is not null ? originProjection?.NumericCoverage : null;
-        var unmodeledSelections = routineStateUnavailable ||
-            build.FoundationalSelections.Count != 0 ||
+        // Life Experience selections in this baseline are not established grants.
+        // Do not erase unrelated totals because a player has an unfinished choice.
+        var lifeExperiencePending = build.UpbringingId is not null || build.FoundationalSelections.Any(s =>
+            s.Category == CharacterBuildSelectionCategories.Background && s.RuleConceptKey.StartsWith("background.", StringComparison.Ordinal));
+        var unknownFoundation = build.FoundationalSelections.Any(s =>
+            s.Category != CharacterBuildSelectionCategories.Background || !s.RuleConceptKey.StartsWith("background.", StringComparison.Ordinal));
+        var unmodeledEquipment = state?.InventoryItemOccurrences.Any(item => item.IsEquipped || item.IsAttuned) == true;
+        var unmodeledSelections = routineStateUnavailable || unknownFoundation ||
             state?.Conditions.Any(condition => !isolatesConditionValues || condition.RuleConceptKey is null ||
                 !condition.RuleConceptKey.StartsWith("condition.", StringComparison.Ordinal)) == true ||
-            state?.InventoryItemOccurrences.Any(item => item.IsEquipped) == true ||
             state?.RulesInputs?.Any(input => input.Kind is not (
                 CharacterRulesInputKinds.Resource or
                 CharacterRulesInputKinds.CompetencyRank or
@@ -187,12 +209,17 @@ public static class NativeCharacterPresentationBridge
                     input.Key == CharacterStartingEquipmentReceipt.Key)) == true ||
             nativeChoices.HasUnmappedChoices ||
             build.BaseAbilityScoreInputs.Count != abilities.Count;
-        var abilityUnresolved = unmodeledSelections || hasCommittedOrigin && coverage?.AbilityScores != true;
+        var abilityUnresolved = unmodeledSelections || unmodeledEquipment || hasCommittedOrigin && coverage?.AbilityScores != true;
         var savesUnresolved = abilityUnresolved || hasCommittedOrigin && coverage?.SavingThrows != true;
         var initiativeUnresolved = abilityUnresolved || hasCommittedOrigin && coverage?.Initiative != true;
         var hpUnresolved = abilityUnresolved || hasCommittedOrigin && coverage?.MaximumHitPoints != true;
-        var trainingUnresolved = abilityUnresolved || hasCommittedOrigin && coverage?.TrainingTotals != true ||
-            unknownTraining || build.UpbringingId is not null;
+        var trainingUnresolved = abilityUnresolved || (!verifiedTraining &&
+            (hasCommittedOrigin || unknownTraining || lifeExperiencePending));
+        // Only a complete typed defense input is eligible; no inferred zero
+        // armor or size contribution for missing item or Origin definitions.
+        var defenseContributions = !unmodeledSelections && (!hasCommittedOrigin || coverage?.Defenses == true) &&
+            verified?.DefenseContributions is { } defense && defense.ContainsKey("dexterity") &&
+            defense.ContainsKey("size") ? defense : null;
 
         // Every supplied gain must correspond to a distinct, existing class
         // occurrence and level, within the native die's published range.
@@ -238,6 +265,7 @@ public static class NativeCharacterPresentationBridge
             currentResources,
             skills,
             competencies,
+            defenseContributions,
             // Supplied only after server-owned Origin and current Rules Core
             // verification; this is not an untrusted Species-ID shortcut.
             baseWalkSpeed = originIntrinsics?.BaseWalkingSpeedFeet
@@ -331,9 +359,19 @@ public static class NativeCharacterPresentationBridge
             presentedTraining.Where(item => item.ComponentIds?.Count > 0)
                 .Select(item => new CompetencyRelationshipPresentationView(
                     item.Id, item.ComponentIds!, Composition: item.Composition)).ToArray());
-        var resolvedWalkingSpeed = originIntrinsics is null
+        var resolvedWalkingSpeed = originIntrinsics is null || routineStateUnavailable ||
+            state?.Conditions.Any(c => !isolatesConditionValues || c.RuleConceptKey is null ||
+                !c.RuleConceptKey.StartsWith("condition.", StringComparison.Ordinal)) == true || unmodeledEquipment
             ? null : Numeric(values, "movement.walk");
+        var defenses = new List<DefensePresentationView>();
+        if (defenseContributions is not null)
+            foreach (var (key, label) in new[] { ("ac.normal", "Armor Class"), ("ac.touch", "Touch AC"),
+                ("ac.flat-footed", "Flat-Footed AC"), ("ac.touch-flat-footed", "Touch Flat-Footed AC") })
+                if (Numeric(values, key) is int number)
+                    defenses.Add(new(key, label, number));
         var mechanics = new CharacterMechanicsPresentationView(
+            Defenses: defenses.Count == 0 ? null : new DefenseGroupPresentationView(defenses,
+                defenses.Any(d => d.Key == "ac.normal") ? "ac.normal" : null),
             AbilityValues: abilityValues.Count == 0 ? null : abilityValues,
             Training: training,
             SavingThrows: savingThrows.Count == 0 ? null : savingThrows,
@@ -362,12 +400,15 @@ public static class NativeCharacterPresentationBridge
         if (hasCommittedOrigin && coverage is null) diagnosticCodes.Add("unverified-authority:origin-coverage");
         if (routineStateUnavailable) diagnosticCodes.Add("missing-input:routine-state");
         if (invalidHitPointHistory) diagnosticCodes.Add("missing-input:invalid-hit-point-history");
+        if (lifeExperiencePending && !verifiedTraining) diagnosticCodes.Add("unverified-authority:life-experiences");
+        if (defenseContributions is null) diagnosticCodes.Add("missing-input:verified-defense-contributions");
+        if (verifiedInputs is not null && verified is null) diagnosticCodes.Add("unverified-authority:primary-input-snapshot");
         if (trainingUnresolved) diagnosticCodes.Add("unverified-authority:training");
         if (projection["issues"] is JsonArray nativeIssues)
             foreach (var issue in nativeIssues)
                 if (ReadText(issue, "code") is { Length: > 0 } code)
                     diagnosticCodes.Add("native-projection:" + code);
-        var partial = hasCommittedOrigin || unmodeledSelections || trainingUnresolved || unknownTraining ||
+        var partial = hasCommittedOrigin || unmodeledSelections || unmodeledEquipment || trainingUnresolved || unknownTraining ||
             invalidHitPointHistory ||
             ReadText(projection, "status") != "resolved" ||
             (projection["issues"] is JsonArray issues && issues.Count != 0) ||
