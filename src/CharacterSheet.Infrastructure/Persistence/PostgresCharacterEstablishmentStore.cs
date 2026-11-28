@@ -49,9 +49,10 @@ public sealed class PostgresCharacterEstablishmentStore(
             return new(CharacterEstablishmentStatus.Conflict);
 
         var registered = writers.ToArray();
-        if (plan.Participants.Any(p => registered.Count(w => w.ParticipantId == p.ParticipantId) != 1))
-            return new(CharacterEstablishmentStatus.VerificationUnavailable,
-                Issues: ["establishment-participant-writer-unavailable"]);
+        // Match PostgreSQL timestamp precision so successful retries return
+        // the same durable receipt as the initial response.
+        recordedAt = new DateTimeOffset(recordedAt.UtcTicks -
+            recordedAt.UtcTicks % TimeSpan.TicksPerMicrosecond, TimeSpan.Zero);
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var committed = false;
@@ -63,6 +64,9 @@ public sealed class PostgresCharacterEstablishmentStore(
             if (root is null) return new(CharacterEstablishmentStatus.SheetNotInitialized);
             var previous = await GetAsync(plan.CharacterId, cancellationToken);
             if (previous is not null) return CharacterEstablishmentService.Replay(previous, request);
+            if (plan.Participants.Any(p => registered.Count(w => w.ParticipantId == p.ParticipantId) != 1))
+                return new(CharacterEstablishmentStatus.VerificationUnavailable,
+                    Issues: ["establishment-participant-writer-unavailable"]);
             if (root.MutationRevision != request.ExpectedCharacterRevision)
                 return new(CharacterEstablishmentStatus.Conflict);
 
@@ -107,7 +111,9 @@ public sealed class PostgresCharacterEstablishmentStore(
                 .Select(x => x.MutationRevision).SingleAsync(cancellationToken);
             var receipt = new CharacterEstablishmentReceipt(plan.CharacterId, request.RequestId,
                 JsonSerializer.Serialize(request), originRevision, committedRevision,
-                JsonSerializer.Serialize(plan.DeferredContent), recordedAt);
+                JsonSerializer.Serialize(plan.DeferredContent),
+                JsonSerializer.Serialize(plan.Participants.Select(p => new { p.ParticipantId, p.SourceRevision })),
+                recordedAt);
             db.EstablishmentReceipts.Add(receipt);
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);

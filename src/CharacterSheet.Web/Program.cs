@@ -94,6 +94,10 @@ builder.Services.AddScoped<ICharacterOriginDraftStore, PostgresCharacterOriginDr
 // Internal-only authorized Origin storage; there is deliberately no direct
 // controller or browser endpoint capable of calling CommitVerifiedAsync.
 builder.Services.AddScoped<ICharacterAuthorizedOriginStore, PostgresCharacterAuthorizedOriginStore>();
+// Establishment fails closed until the complete native verification provider
+// and required transactional participants have been integrated.
+builder.Services.AddScoped<ICharacterEstablishmentStore, PostgresCharacterEstablishmentStore>();
+builder.Services.AddScoped<CharacterEstablishmentService>();
 // No public write endpoint: a later trusted character application operation
  // must verify native entitlement and actor authority before using this store.
 builder.Services.AddScoped<ICharacterInnateSpellLedgerStore, PostgresCharacterInnateSpellLedgerStore>();
@@ -192,6 +196,7 @@ app.MapCharacterPresentationEndpoints();
 app.MapCharacterCraftingEndpoints();
 app.MapNativeRulesCoreEndpoints();
 app.MapCharacterOriginDraftEndpoints();
+app.MapCharacterEstablishmentEndpoints();
 app.MapNativeCharacterResourceEndpoints();
 
 app.MapGet("/api/characters/{characterId:guid}/sheet", async (

@@ -70,6 +70,7 @@ public sealed class CharacterSheetDbContext(DbContextOptions<CharacterSheetDbCon
         establishment.Property(value => value.CharacterId).ValueGeneratedNever();
         establishment.Property(value => value.RequestJson).HasColumnType("jsonb").IsRequired();
         establishment.Property(value => value.DeferredContentJson).HasColumnType("jsonb").IsRequired();
+        establishment.Property(value => value.ParticipantEvidenceJson).HasColumnType("jsonb").IsRequired();
         establishment.HasOne<CharacterSheetRoot>().WithOne()
             .HasForeignKey<CharacterEstablishmentReceipt>(value => value.CharacterId)
             .OnDelete(DeleteBehavior.Cascade);

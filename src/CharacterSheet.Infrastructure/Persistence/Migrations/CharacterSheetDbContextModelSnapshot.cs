@@ -442,6 +442,7 @@ partial class CharacterSheetDbContextModelSnapshot : ModelSnapshot
             b.Property<long>("CommittedCharacterRevision").HasColumnType("bigint");
             b.Property<long>("CommittedOriginRevision").HasColumnType("bigint");
             b.Property<string>("DeferredContentJson").IsRequired().HasColumnType("jsonb");
+            b.Property<string>("ParticipantEvidenceJson").IsRequired().HasColumnType("jsonb");
             b.Property<DateTimeOffset>("RecordedAt").HasColumnType("timestamp with time zone");
             b.Property<Guid>("RequestId").HasColumnType("uuid");
             b.Property<string>("RequestJson").IsRequired().HasColumnType("jsonb");

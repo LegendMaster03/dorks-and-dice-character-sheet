@@ -15,7 +15,7 @@ public enum CharacterEstablishmentStatus
 {
     Applied, AlreadyApplied, AlreadyEstablished, Conflict, Blocked,
     VerificationUnavailable, Unauthenticated, NotFoundOrNotOwned,
-    ProjectionUnavailable, ArchivedReadOnly, SheetNotInitialized, InvalidRequest
+    ProjectionUnavailable, ArchivedReadOnly, SheetNotInitialized, InvalidRequest, NotRecorded
 }
 
 public sealed record CharacterEstablishmentView(

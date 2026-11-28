@@ -11,7 +11,7 @@ public sealed class CharacterEstablishmentReceipt
 
     public CharacterEstablishmentReceipt(Guid characterId, Guid requestId,
         string requestJson, long committedOriginRevision, long committedCharacterRevision,
-        string deferredContentJson, DateTimeOffset recordedAt)
+        string deferredContentJson, string participantEvidenceJson, DateTimeOffset recordedAt)
     {
         if (characterId == Guid.Empty || requestId == Guid.Empty ||
             committedOriginRevision < 1 || committedCharacterRevision < 1)
@@ -22,6 +22,7 @@ public sealed class CharacterEstablishmentReceipt
         CommittedOriginRevision = committedOriginRevision;
         CommittedCharacterRevision = committedCharacterRevision;
         DeferredContentJson = deferredContentJson;
+        ParticipantEvidenceJson = participantEvidenceJson;
         RecordedAt = recordedAt;
     }
 
@@ -31,5 +32,6 @@ public sealed class CharacterEstablishmentReceipt
     public long CommittedOriginRevision { get; private set; }
     public long CommittedCharacterRevision { get; private set; }
     public string DeferredContentJson { get; private set; } = string.Empty;
+    public string ParticipantEvidenceJson { get; private set; } = string.Empty;
     public DateTimeOffset RecordedAt { get; private set; }
 }

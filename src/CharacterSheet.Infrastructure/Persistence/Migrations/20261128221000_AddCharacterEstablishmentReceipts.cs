@@ -23,6 +23,7 @@ public partial class AddCharacterEstablishmentReceipts : Migration
                 CommittedOriginRevision = table.Column<long>(type: "bigint", nullable: false),
                 CommittedCharacterRevision = table.Column<long>(type: "bigint", nullable: false),
                 DeferredContentJson = table.Column<string>(type: "jsonb", nullable: false),
+                ParticipantEvidenceJson = table.Column<string>(type: "jsonb", nullable: false),
                 RecordedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
             },
             constraints: table =>

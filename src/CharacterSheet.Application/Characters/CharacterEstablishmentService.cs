@@ -17,7 +17,7 @@ public sealed class CharacterEstablishmentService(
         if (denied is not null) return new(denied.Value);
         var receipt = await store.GetAsync(characterId, cancellationToken);
         return receipt is null
-            ? new(CharacterEstablishmentStatus.Blocked, Issues: ["establishment-not-recorded"])
+            ? new(CharacterEstablishmentStatus.NotRecorded, Issues: ["establishment-not-recorded"])
             : new(CharacterEstablishmentStatus.AlreadyEstablished, View(receipt));
     }
 
