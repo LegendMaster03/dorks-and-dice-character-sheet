@@ -345,6 +345,36 @@ public static class NativeCharacterPresentationBridge
         // Native class configuration is independent of unrelated partial mechanics.
         // Forward the evaluator's requirements, not the presence of a class ID.
         var configuration = ReadNativeClassConfiguration(projection, nativeChoices.HasUnmappedChoices);
+        if (configuration.Status is "resolved" or "incomplete")
+        {
+            // The projection alone does not check every option prerequisite.
+            // Revalidate saved selections without treating them as new acquisitions.
+            foreach (var id in nativeChoices.Ids)
+            {
+                try
+                {
+                    var eligibility = await NativeCharacterOptionSelections.EvaluateAsync(
+                        gateway, request, id, id, cancellationToken);
+                    if (eligibility.Status == "eligible") continue;
+                    configuration = configuration with
+                    {
+                        Status = configuration.Status == "unavailable" || eligibility.Status != "ineligible"
+                            ? "unavailable" : "invalid",
+                        Issues = configuration.Issues.Concat(
+                            new[] { id + ": " + string.Join("; ", eligibility.Requirements) }).ToArray()
+                    };
+                }
+                catch (RulesCoreGatewayException)
+                {
+                    configuration = configuration with
+                    {
+                        Status = "unavailable",
+                        Issues = configuration.Issues.Concat(
+                            new[] { id + ": Native eligibility could not be verified." }).ToArray()
+                    };
+                }
+            }
+        }
         var mechanics = new CharacterMechanicsPresentationView(
             AbilityValues: abilityValues.Count == 0 ? null : abilityValues,
             Training: training,
