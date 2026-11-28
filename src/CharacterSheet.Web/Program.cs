@@ -123,6 +123,8 @@ builder.Services.AddScoped<CharacterOriginParentSnapshotService>();
 builder.Services.AddScoped<CharacterOriginParentNativeReviewService>();
 builder.Services.AddScoped<CharacterOriginParentSourceAlignmentService>();
 builder.Services.AddScoped<CharacterOriginInitialActivationService>();
+builder.Services.AddScoped<CustomOriginEstablishmentService>();
+builder.Services.AddScoped<IBiologicalCreationEvidenceIssuer, BiologicalCreationEvidenceIssuer>();
 builder.Services.AddScoped<CharacterAdvancementService>();
 builder.Services.AddScoped<CharacterStateService>();
 builder.Services.AddScoped<CharacterStartingEquipmentService>();
@@ -197,6 +199,7 @@ app.MapCharacterCraftingEndpoints();
 app.MapNativeRulesCoreEndpoints();
 app.MapCharacterOriginDraftEndpoints();
 app.MapCharacterEstablishmentEndpoints();
+app.MapCustomOriginEstablishmentEndpoints();
 app.MapNativeCharacterResourceEndpoints();
 
 app.MapGet("/api/characters/{characterId:guid}/sheet", async (
