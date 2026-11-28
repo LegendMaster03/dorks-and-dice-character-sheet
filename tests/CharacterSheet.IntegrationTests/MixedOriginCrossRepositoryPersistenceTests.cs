@@ -1292,7 +1292,8 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
     [Fact]
     public async Task FunctionalB_RealMediumConstructInstallsExactAssemblyWithoutClaimingLivePower()
     {
-        await using var core = await RealCore.StartAsync();
+        var authority = new OperatingAuthority();
+        await using var core = await RealCore.StartAsync(services => services.AddSingleton<CoreHost::RulesCore.Host.INativeConstructHostOperatingAuthorityProvider>(authority));
         await using var database = await PostgresTestDatabase.CreateAsync();
         var catalog = core.App.Services.GetRequiredService<NativeCatalogStore>().Snapshot!;
         var id = Guid.NewGuid();
@@ -1344,6 +1345,67 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
             evidence.RootElement.GetProperty("proposal").GetProperty("constructAssembly")));
         Assert.Single(await reload.OriginEventReceipts.ToArrayAsync());
         Assert.Empty(await reload.EstablishmentReceipts.ToArrayAsync());
+
+        // A fixture supplies independent evidence of a healthy power source.
+        // Neither the installation nor the rated generator output authorizes it.
+        var constructed = service.Evaluate(new(new(selected), typedAssembly));
+        Assert.True(constructed.IsMechanicallyAuthorized);
+        var session = constructed.OperatingSession!;
+        var baseline = session.CapturePreset("all-installed").Preset!;
+        var target = session.CapturePreset("drive-off", new Dictionary<string, bool> { ["drive"] = false }).Preset!;
+        Assert.NotNull(baseline);
+        Assert.NotNull(target);
+        var operating = new PostgresConstructOperatingStore(reload);
+        var reloadedOrigins = new PostgresCharacterAuthorizedOriginStore(reload);
+        var reloadedBuilds = new PostgresCharacterBuildStore(reload);
+        var action = new CharacterConstructOperatingService(site, reloadedOrigins, operating, native,
+            [new OperatingSourceAuthority()], TimeProvider.System);
+        var transition = new ConstructOperatingRequest(Guid.NewGuid(), (await reloadedBuilds.GetAsync(id))!.MutationRevision,
+            stored.Revision, 0, catalog.RulesetId, catalog.Fingerprint, JsonSerializer.SerializeToElement(target, Wire));
+        Assert.Equal(CharacterEstablishmentStatus.Blocked, (await action.ApplyAsync(id, transition)).Status);
+        var initial = transition with { EventId = Guid.NewGuid(), OperatingRevision = -1,
+            Target = JsonSerializer.SerializeToElement(baseline, Wire) };
+        Assert.Equal(CharacterEstablishmentStatus.Applied, (await operating.CommitVerifiedAsync(id, initial,
+            "fixture:independently-verified-initial-source", "{}", DateTimeOffset.UtcNow)).Status);
+        authority.Authorization = new(id, stored.Revision, 0, catalog.RulesetId, catalog.Fingerprint, constructed, baseline);
+        transition = transition with { ExpectedCharacterRevision = (await reloadedBuilds.GetAsync(id))!.MutationRevision };
+        var noSource = new CharacterConstructOperatingService(site, reloadedOrigins, operating, native, [], TimeProvider.System);
+        Assert.Equal(CharacterEstablishmentStatus.VerificationUnavailable, (await noSource.ApplyAsync(id, transition)).Status);
+        var applied = await action.ApplyAsync(id, transition);
+        Assert.True(applied.Status == CharacterEstablishmentStatus.Applied, string.Join("; ", applied.Issues ?? []));
+        Assert.Equal(1L, applied.OperatingRevision);
+        Assert.Equal(CharacterEstablishmentStatus.AlreadyApplied, (await action.ApplyAsync(id, transition)).Status);
+        Assert.Equal(CharacterEstablishmentStatus.Conflict, (await action.ApplyAsync(id, transition with { EventId = Guid.NewGuid() })).Status);
+        Assert.Equal(CharacterEstablishmentStatus.Conflict, (await action.ApplyAsync(id, transition with { Target = initial.Target })).Status);
+        await using var final = new CharacterSheetDbContext(database.CreateOptions());
+        var finalEvent = await new PostgresConstructOperatingStore(final).GetCurrentAsync(id);
+        Assert.Equal(1L, finalEvent!.OperatingRevision);
+        Assert.Equal(2, await final.ConstructOperatingEvents.CountAsync());
+        var finalOrigin = (await new PostgresCharacterAuthorizedOriginStore(final).GetAsync(id))!;
+        Assert.Equal(stored.Revision, finalOrigin.Revision);
+        Assert.Equal(stored.ConstructionEvidenceJson, finalOrigin.ConstructionEvidenceJson);
+        Assert.Single(await final.OriginEventReceipts.ToArrayAsync());
+    }
+
+    private sealed class OperatingAuthority : CoreHost::RulesCore.Host.INativeConstructHostOperatingAuthorityProvider
+    {
+        public CoreHost::RulesCore.Host.VerifiedConstructOperatingAuthorization? Authorization { get; set; }
+        public Task<CoreHost::RulesCore.Host.VerifiedConstructOperatingAuthorization?> VerifyAsync(Guid actor,
+            CoreHost::RulesCore.Host.NativeOriginApiEndpoints.VerifiedConstructOperatingRequest request, CancellationToken ct)
+        {
+            var a = Authorization;
+            return Task.FromResult(actor == Actor && a is not null && a.CharacterId == request.CharacterId &&
+                a.OriginRevision == request.OriginRevision && a.OperatingRevision == request.OperatingRevision
+                ? a : null);
+        }
+    }
+
+    private sealed class OperatingSourceAuthority : IConstructOperatingSourceAuthority
+    {
+        public Task<string?> VerifySourceEventAsync(Guid characterId, ConstructOperatingRequest request,
+            CharacterConstructOperatingEvent current, CancellationToken ct) =>
+            Task.FromResult<string?>(current.CharacterId == characterId && current.OperatingRevision == request.OperatingRevision
+                ? "fixture:verified-source-for-" + request.EventId : null);
     }
 #endif
 
@@ -1577,6 +1639,9 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
 #if FUNCTIONAL_B_ESTABLISHMENT
         public Task<JsonNode> PreviewVerifiedBiologicalOriginAsync(JsonElement request, CancellationToken ct) =>
             SendAsync("/api/mechanics/v1/origins/biological/verified-preview", request, ct);
+
+        public Task<JsonNode> PlanVerifiedConstructOperatingAsync(JsonElement request, CancellationToken ct) =>
+            SendAsync("/api/mechanics/v1/origins/construct/operating/plan", request, ct);
 #endif
 
         public Task<JsonNode> PreviewDirectInnateSpellLedgerBootstrapAsync(
@@ -1716,7 +1781,7 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
         public WebApplication App { get; } = app;
         public HttpClient Client { get; } = client;
 
-        public static async Task<RealCore> StartAsync()
+        public static async Task<RealCore> StartAsync(Action<IServiceCollection>? configure = null)
         {
             var root = Environment.GetEnvironmentVariable("RULES_CORE_CONTENT_ROOT");
             if (string.IsNullOrWhiteSpace(root) ||
@@ -1741,6 +1806,7 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
             {
                 services.AddHttpClient<CoreTicketValidator>()
                     .ConfigurePrimaryHttpMessageHandler(() => new SiteTicketHandler());
+                configure?.Invoke(services);
             });
             await app.StartAsync();
             var server = app.Services.GetRequiredService<IServer>();

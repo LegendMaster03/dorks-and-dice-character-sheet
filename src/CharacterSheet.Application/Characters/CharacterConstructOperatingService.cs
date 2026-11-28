@@ -43,7 +43,7 @@ public sealed class CharacterConstructOperatingService(
         if (!access.Character.AllowsOrdinaryEditingByLifecycle)
             return new(CharacterEstablishmentStatus.ArchivedReadOnly);
         if (request is null || request.EventId == Guid.Empty || request.OriginRevision < 1 ||
-            request.OperatingRevision < 0 || request.ExpectedCharacterRevision < 0 ||
+            request.OperatingRevision is < 0 or long.MaxValue || request.ExpectedCharacterRevision < 0 ||
             request.Target.ValueKind != JsonValueKind.Object)
             return new(CharacterEstablishmentStatus.InvalidRequest);
 
@@ -117,7 +117,7 @@ public static class ConstructInstallationEvidence
 {
     public static bool Matches(CharacterAuthorizedOriginState origin, JsonElement preset)
     {
-        if (origin.ConstructionEvidenceJson is not { } evidence) return false;
+        if (preset.ValueKind != JsonValueKind.Object || origin.ConstructionEvidenceJson is not { } evidence) return false;
         using var doc = JsonDocument.Parse(evidence);
         var installed = doc.RootElement;
         if (Text(installed, "methodId") != "construct-assembly" || !True(installed, "installationAuthorized"))
@@ -136,8 +136,8 @@ public static class ConstructInstallationEvidence
             part.ValueKind == JsonValueKind.Object &&
             part.EnumerateObject().All(x => x.Name is "instanceId" or "definitionId" or "enabled" or "modeId") &&
             Text(part, "instanceId") is { } id && unique.Add(id) &&
-            Property(part, "enabled").ValueKind is JsonValueKind.True or JsonValueKind.False &&
-            Property(part, "modeId").ValueKind is JsonValueKind.Undefined or JsonValueKind.Null or JsonValueKind.String &&
+            (Property(part, "enabled").ValueKind is JsonValueKind.True or JsonValueKind.False) &&
+            (Property(part, "modeId").ValueKind is JsonValueKind.Undefined or JsonValueKind.Null or JsonValueKind.String) &&
             input.EnumerateArray().Count(c => Text(c, "instanceId") == id &&
                 Text(c, "definitionId") == Text(part, "definitionId")) == 1);
     }
