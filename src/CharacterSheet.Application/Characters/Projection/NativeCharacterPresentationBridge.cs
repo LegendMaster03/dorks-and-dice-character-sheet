@@ -183,6 +183,10 @@ public static class NativeCharacterPresentationBridge
             state.CharacterId == build.CharacterId && verifiedInputs.RulesetId == rulesetId &&
             verifiedInputs.Fingerprint == fingerprint && verifiedInputs.OriginRevision == committedOriginRevision &&
             (!hasCommittedOrigin || originIntrinsics is not null) ? verifiedInputs : null;
+        var effectiveScores = verified?.EffectiveAbilityScores is { } suppliedScores &&
+            suppliedScores.Count == Abilities.Length && Abilities.All(key =>
+                suppliedScores.TryGetValue(key, out var score) && score is >= 0 and <= 1000)
+                ? suppliedScores : null;
         var verifiedTraining = verified?.Skills is not null && verified.Competencies is not null &&
             verified.Skills.Keys.All(skillIds.Contains) && verified.Competencies.Keys.All(competencyIds.Contains);
         var unknownTraining = storedRanks.Keys.Concat(trained)
@@ -269,7 +273,8 @@ public static class NativeCharacterPresentationBridge
         {
             rulesetId,
             fingerprint,
-            abilityScores = abilities,
+            abilityScores = effectiveScores ?? abilities,
+            abilityScoresAreBaseInputs = effectiveScores is null,
             advancements = classEntries.Select(entry => new
             {
                 classId = entry.RuleConceptKey,
@@ -298,6 +303,21 @@ public static class NativeCharacterPresentationBridge
             return new("unavailable", null,
                 "Rules Core rejected the native character projection. The saved build was not changed.");
 
+        // Compatibility with a Core deployment that predates raw-score
+        // isolation: the known ASI feature identity still must not turn
+        // unallocated creation scores into an authoritative total.
+        var classAbilityAllocationUnresolved = effectiveScores is null &&
+            (projection["issues"] is JsonArray projectionIssues && projectionIssues.Any(issue =>
+                ReadText(issue, "code") == "ability-improvement-allocation-unresolved") ||
+             projection["featureIds"] is JsonArray featureIds && featureIds.Any(feature =>
+                feature is JsonValue value && value.TryGetValue<string>(out var id) &&
+                (id == "class-feature.warlock.ability-score-improvement" ||
+                    id.Contains(".ability-score-improvement-level-", StringComparison.Ordinal))));
+        abilityUnresolved |= classAbilityAllocationUnresolved;
+        savesUnresolved |= classAbilityAllocationUnresolved;
+        initiativeUnresolved |= classAbilityAllocationUnresolved;
+        hpUnresolved |= classAbilityAllocationUnresolved;
+        trainingUnresolved |= classAbilityAllocationUnresolved;
         var abilityValues = new List<CalculatedMechanicalValuePresentationView>();
         var savingThrows = new List<SavingThrowPresentationView>();
         if (!abilityUnresolved)
@@ -382,7 +402,7 @@ public static class NativeCharacterPresentationBridge
                 !c.RuleConceptKey.StartsWith("condition.", StringComparison.Ordinal)) == true || unmodeledEquipment
             ? null : Numeric(values, "movement.walk");
         var defenses = new List<DefensePresentationView>();
-        if (defenseContributions is not null)
+        if (defenseContributions is not null && !classAbilityAllocationUnresolved)
             foreach (var (key, label) in new[] { ("ac.normal", "Armor Class"), ("ac.touch", "Touch AC"),
                 ("ac.flat-footed", "Flat-Footed AC"), ("ac.touch-flat-footed", "Touch Flat-Footed AC") })
                 if (Numeric(values, key) is int number)
@@ -421,6 +441,7 @@ public static class NativeCharacterPresentationBridge
         if (lifeExperiencePending && !verifiedTraining) diagnosticCodes.Add("unverified-authority:life-experiences");
         if (defenseContributions is null) diagnosticCodes.Add("missing-input:verified-defense-contributions");
         if (verifiedInputs is not null && verified is null) diagnosticCodes.Add("unverified-authority:primary-input-snapshot");
+        if (classAbilityAllocationUnresolved) diagnosticCodes.Add("unverified-authority:class-ability-allocation");
         if (trainingDiagnostic is not null) diagnosticCodes.Add(trainingDiagnostic);
         if (trainingUnresolved) diagnosticCodes.Add("unverified-authority:training");
         if (projection["issues"] is JsonArray nativeIssues)
@@ -443,7 +464,9 @@ public static class NativeCharacterPresentationBridge
                             ? "The committed Origin's Species/Ancestry characteristics and trait effects have not been verified for native character projection."
                             : coverage is null
                                 ? "Verified base Species/Ancestry characteristics, supported passive senses and any resolved native movement are shown. Other Origin traits and dependent mechanics remain unresolved."
-                                : "Verified native values are shown. Complete unresolved character inputs and grant verification before relying on missing totals."
+                                : classAbilityAllocationUnresolved
+                                    ? "Class ability improvement allocation is unresolved. Class progression and independently verified values remain available."
+                                    : "Verified native values are shown. Complete unresolved character inputs and grant verification before relying on missing totals."
                     : "Native Rules Core calculated only supported values. Unmapped selections, missing inputs, or rule effects remain unresolved."
                 : null,
             classNames, diagnosticCodes.Distinct(StringComparer.Ordinal).ToArray(),

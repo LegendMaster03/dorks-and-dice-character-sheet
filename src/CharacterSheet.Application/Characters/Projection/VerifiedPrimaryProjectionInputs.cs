@@ -13,7 +13,10 @@ public sealed record VerifiedPrimaryProjectionInputs(
     string RulesetId, string Fingerprint, long? OriginRevision,
     IReadOnlyDictionary<string, VerifiedPrimaryTrainingInput>? Skills = null,
     IReadOnlyDictionary<string, VerifiedPrimaryTrainingInput>? Competencies = null,
-    IReadOnlyDictionary<string, int>? DefenseContributions = null);
+    IReadOnlyDictionary<string, int>? DefenseContributions = null,
+    // Only a separate authoritative ability composition may replace the
+    // raw saved creation scores. Verified training alone is not that proof.
+    IReadOnlyDictionary<string, int>? EffectiveAbilityScores = null);
 
 public sealed record VerifiedPrimaryTrainingInput(
     int Ranks, bool Proficient, int MiscModifier = 0, string? Ability = null);

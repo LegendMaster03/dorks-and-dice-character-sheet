@@ -449,10 +449,16 @@ foreach (var (origin, classId, level, expectedHp, expectedProf) in new[]
             new CharacterHitPointGainStateView(Guid.NewGuid(), entry.Id, i, i == 1 ? 8 : 4, now, now)).ToArray());
     var sheetResult = await NativeCharacterPresentationBridge.ProjectAsync(
         gateway, primary, routine, CancellationToken.None, true, context, 1);
-    Ensure(sheetResult.Mechanics?.AbilityValues?.Any(v => v.Key == "strength" && Equals(v.EffectiveValue, 14)) == true,
-        "Verified Origin suppressed a native primary ability");
-    Ensure(Equals(sheetResult.Mechanics?.HealthTracks?.Single().Maximum, expectedHp),
-        "Native primary maximum HP did not survive Sheet presentation");
+    var rawImprovementUnresolved = classId == "class.warlock" && level == 5;
+    Ensure(rawImprovementUnresolved
+        ? sheetResult.Mechanics?.AbilityValues is null &&
+            sheetResult.Diagnostics?.Contains("unverified-authority:class-ability-allocation") == true
+        : sheetResult.Mechanics?.AbilityValues?.Any(v => v.Key == "strength" && Equals(v.EffectiveValue, 14)) == true,
+        "Raw creation scores were not distinguished from composed effective values");
+    Ensure(rawImprovementUnresolved
+        ? sheetResult.Mechanics?.HealthTracks?.Single().Maximum is null
+        : Equals(sheetResult.Mechanics?.HealthTracks?.Single().Maximum, expectedHp),
+        "Native primary maximum HP did not respect ability allocation coverage");
     Ensure(Equals(sheetResult.Mechanics?.HealthTracks?.Single().Current, 5), "Persisted current HP was lost");
     Ensure(Equals(sheetResult.Mechanics?.Training?.SingleOrDefault()?.EffectiveValue, expectedProf),
         "Sheet fabricated or lost native proficiency");
@@ -467,10 +473,14 @@ foreach (var (origin, classId, level, expectedHp, expectedProf) in new[]
         gateway, primary, badRoutine, CancellationToken.None, true, context, 1);
     Ensure(bad.Mechanics?.HealthTracks?.Single().Maximum is null &&
         Equals(bad.Mechanics?.HealthTracks?.Single().Current, 5) &&
-        bad.Mechanics?.AbilityValues is not null, "Invalid die occurrence erased unrelated values or exposed HP");
+        (rawImprovementUnresolved || bad.Mechanics?.AbilityValues is not null),
+        "Invalid die occurrence erased unrelated values or exposed HP");
     var wetState = routine with { Conditions = [new(Guid.NewGuid(), "condition.wet", null, null, null, null, null, null, now, now)] };
     var wet = await NativeCharacterPresentationBridge.ProjectAsync(gateway, primary, wetState, CancellationToken.None, true, context, 1);
-    Ensure(Equals(wet.Mechanics?.CombatFundamentals?.Single().EffectiveValue, 1), "Wet erased independent initiative");
+    Ensure(rawImprovementUnresolved
+        ? wet.Mechanics?.CombatFundamentals is null
+        : Equals(wet.Mechanics?.CombatFundamentals?.Single().EffectiveValue, 1),
+        "Wet erased independent initiative or hid an unresolved ability allocation");
     var stale = await NativeCharacterPresentationBridge.ProjectAsync(gateway, primary, routine,
         CancellationToken.None, true, context with { Fingerprint = new string('0', 64) }, 1);
     Ensure(stale.Mechanics?.AbilityValues is null && stale.Mechanics?.Movement is null,
@@ -481,10 +491,18 @@ foreach (var (origin, classId, level, expectedHp, expectedProf) in new[]
         catalog.RulesetId, catalog.Fingerprint, 1,
         new Dictionary<string, VerifiedPrimaryTrainingInput> { ["skill.arcana"] = new(1, false) },
         new Dictionary<string, VerifiedPrimaryTrainingInput> { ["competency.alchemy"] = new(2, false, Ability: "intelligence") },
-        new Dictionary<string, int> { ["dexterity"] = 1, ["size"] = 0 });
+        new Dictionary<string, int> { ["dexterity"] = 1, ["size"] = 0 },
+        EffectiveAbilityScores: new Dictionary<string, int>(abilities, StringComparer.Ordinal)
+        {
+            ["charisma"] = rawImprovementUnresolved ? 18 : 16
+        });
     var composed = await NativeCharacterPresentationBridge.ProjectAsync(gateway, primary, routine,
         CancellationToken.None, true, context, 1, verifiedInputs: verified);
     Ensure(composed.Mechanics?.Defenses?.Values.Count == 4, "Four native AC profiles did not reach the Sheet");
+    Ensure(Equals(composed.Mechanics?.HealthTracks?.Single().Maximum, expectedHp),
+        "Verified effective score fixture did not restore the supported HP calculation");
+    Ensure(Equals(composed.Mechanics?.AbilityValues?.Single(x => x.Key == "charisma").EffectiveValue,
+        rawImprovementUnresolved ? 18 : 16), "Composed effective scores did not reach the Sheet");
     Ensure(Equals(composed.Mechanics?.Competencies?.Entries.Single(x => x.Key == "skill.arcana").EffectiveValue, 1),
         "Actual native ranked skill total did not reach the Sheet");
     Ensure(Equals(composed.Mechanics?.Competencies?.Entries.Single(x => x.Key == "competency.alchemy").EffectiveValue, 2),

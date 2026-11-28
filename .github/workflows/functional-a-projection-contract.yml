@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: LegendMaster03/dorks-and-dice-rules-core
-          ref: 65ebc53143c2911810dcece0a1ab5918d5f8f97d
+          ref: e31bd9823df3e1e968574c05cbd7ca4d8032aa5e
           path: rules-core
           persist-credentials: false
       - uses: actions/setup-dotnet@v4
@@ -33,7 +33,7 @@ jobs:
         run: |
           echo "SHEET=$(git rev-parse HEAD)"
           echo "CORE=$(git -C rules-core rev-parse HEAD)"
-          test "$(git -C rules-core rev-parse HEAD)" = "65ebc53143c2911810dcece0a1ab5918d5f8f97d"
+          test "$(git -C rules-core rev-parse HEAD)" = "e31bd9823df3e1e968574c05cbd7ca4d8032aa5e"
       - name: Actual native kernel through Sheet projection bridge
         run: >-
           dotnet run
