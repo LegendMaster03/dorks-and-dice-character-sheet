@@ -210,7 +210,7 @@ export function getGuidedBuilderSectionStates(
     // A partial native mechanics view is not evidence that class choices are complete.
     // Legacy choice projections explicitly provide their own ruleChoices collection.
     const classVerificationAvailable = nativeClass?.status === "resolved" ||
-        (nativeClass === undefined && mechanics?.ruleChoices !== undefined &&
+        (nativeClass === undefined && rulesVerificationAvailable &&
             !getStartingClassEntry(builder.build)?.ruleConceptKey.startsWith("class."));
     const classResolved = startingClassSelected
         && classVerificationAvailable
@@ -235,7 +235,7 @@ export function getGuidedBuilderSectionStates(
     const nativeRequirements = nativeClass?.requirements.map(key => {
         const leaf = key.split(".").at(-1) ?? key;
         const [name, count] = leaf.split(":");
-        return count ? `${name}: ${count} remaining` : name.replaceAll("-", " ");
+        return count ? `${name === "invocations" ? "Invocation points" : name}: ${count} remaining` : name.replaceAll("-", " ");
     }) ?? [];
     const classDetail = startingClassSelected && nativeClass && nativeClass.status !== "resolved"
         ? [nativeClass.status === "unavailable" ? "Native class configuration is unavailable." :
