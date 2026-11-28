@@ -90,6 +90,16 @@ public sealed class DelegatedRulesCoreGateway(
         SendJsonAsync<JsonNode>(HttpMethod.Get, "/api/mechanics/v1/origins/construct/components/" + Uri.EscapeDataString(definitionId) + "/configuration?" +
             "fingerprint=" + Uri.EscapeDataString(fingerprint), null, cancellationToken);
 
+    public Task<JsonNode> PreviewVerifiedBiologicalOriginAsync(
+        JsonElement request, CancellationToken cancellationToken = default) =>
+        SendJsonAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/origins/biological/verified-preview",
+            JsonContent.Create(request, options: JsonOptions), cancellationToken);
+
+    public Task<JsonNode> PlanVerifiedConstructOperatingAsync(
+        JsonElement request, CancellationToken cancellationToken = default) =>
+        SendJsonAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/origins/construct/operating/plan",
+            JsonContent.Create(request, options: JsonOptions), cancellationToken);
+
     public Task<JsonNode> PreviewNativeConstructAsync(JsonElement request, CancellationToken cancellationToken = default) =>
         SendJsonAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/origins/construct/preview",
             JsonContent.Create(request, options: JsonOptions), cancellationToken);

@@ -28,6 +28,12 @@ public sealed record CharacterOriginActivationResult(
     CharacterOriginActivationStatus Status,
     long? Revision = null);
 
+// A verified plan is not a committed Origin; Applied means only that the
+// existing activation checks succeeded and the plan can be committed by CAS.
+public sealed record CharacterOriginActivationPlan(
+    CharacterOriginActivationStatus Status,
+    VerifiedOriginPersistenceCommand? Command = null);
+
 /// <summary>
 /// Only initial construction under an executable first-party native method.
 /// No browser-supplied proposal, grant, history, actor role or ruling enters
@@ -44,6 +50,36 @@ public sealed class CharacterOriginInitialActivationService(
     TimeProvider clock)
 {
     public async Task<CharacterOriginActivationResult> ApplyAsync(
+        Guid characterId, long expectedDraftRevision,
+        CancellationToken cancellationToken = default)
+    {
+        var plan = await VerifyAsync(characterId, expectedDraftRevision, cancellationToken);
+        if (plan.Command is null)
+            return new(plan.Status);
+
+        var committed = await origins.CommitVerifiedAsync(plan.Command, cancellationToken);
+        return committed.Status switch
+        {
+            AuthorizedOriginStoreStatus.Applied =>
+                new(CharacterOriginActivationStatus.Applied, committed.Revision),
+            AuthorizedOriginStoreStatus.DraftRevisionConflict =>
+                new(CharacterOriginActivationStatus.DraftRevisionConflict),
+            AuthorizedOriginStoreStatus.CharacterRevisionConflict =>
+                new(CharacterOriginActivationStatus.CharacterRevisionConflict),
+            AuthorizedOriginStoreStatus.LegacyOriginSelectionConflict =>
+                new(CharacterOriginActivationStatus.LegacySelectionConflict),
+            AuthorizedOriginStoreStatus.SheetNotInitialized =>
+                new(CharacterOriginActivationStatus.SheetNotInitialized),
+            _ => new(CharacterOriginActivationStatus.OriginAlreadyCommitted)
+        };
+    }
+
+    /// <summary>
+    /// Re-evaluate the saved conventional Origin without publishing it. The
+    /// whole-character verifier can compose this command with other verified
+    /// participant plans; the existing activation endpoint uses the same path.
+    /// </summary>
+    public async Task<CharacterOriginActivationPlan> VerifyAsync(
         Guid characterId, long expectedDraftRevision,
         CancellationToken cancellationToken = default)
     {
@@ -112,32 +148,15 @@ public sealed class CharacterOriginInitialActivationService(
             out var latestFingerprint, out var authorizedProfile))
             return new(CharacterOriginActivationStatus.NotAuthorizedByNativeRules);
 
-        // The one completed construction receipt is derived from the reviewed
-        // Core response, not an event supplied by the browser. The database
-        // independently checks the current draft revision, absence of a
-        // previously committed Origin and absence of legacy Species selections.
-        var committed = await origins.CommitVerifiedAsync(
+        // The receipt derives exclusively from a fresh native result. The
+        // transaction checks the root and draft revisions again before commit.
+        return new(CharacterOriginActivationStatus.Applied,
             new VerifiedOriginPersistenceCommand(
                 characterId, draft.RulesetId, latestFingerprint!,
                 authorizedProfile!, 0, draft.Revision,
                 "construction:" + proposalId, methodRuleId!, methodId!,
                 "first-party", "native-catalog:" + latestFingerprint,
-                clock.GetUtcNow(), ExpectedCharacterRevision: build.MutationRevision), cancellationToken);
-
-        return committed.Status switch
-        {
-            AuthorizedOriginStoreStatus.Applied =>
-                new(CharacterOriginActivationStatus.Applied, committed.Revision),
-            AuthorizedOriginStoreStatus.DraftRevisionConflict =>
-                new(CharacterOriginActivationStatus.DraftRevisionConflict),
-            AuthorizedOriginStoreStatus.CharacterRevisionConflict =>
-                new(CharacterOriginActivationStatus.CharacterRevisionConflict),
-            AuthorizedOriginStoreStatus.LegacyOriginSelectionConflict =>
-                new(CharacterOriginActivationStatus.LegacySelectionConflict),
-            AuthorizedOriginStoreStatus.SheetNotInitialized =>
-                new(CharacterOriginActivationStatus.SheetNotInitialized),
-            _ => new(CharacterOriginActivationStatus.OriginAlreadyCommitted)
-        };
+                clock.GetUtcNow(), ExpectedCharacterRevision: build.MutationRevision));
     }
 
     internal static bool TryInitialProposal(JsonElement proposal,

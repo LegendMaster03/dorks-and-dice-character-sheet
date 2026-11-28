@@ -46,7 +46,25 @@ public interface INativeRulesCoreGateway
         Task.FromException<JsonNode>(new RulesCoreGatewayException(
             "Native direct-Origin innate spell ledger bootstrap is unsupported."));
 
-    // Bounded discovery and stateless previews only. No authority or commit routes.
+    /// <summary>
+    /// Uses the native host's independent creation/parent/choice authority.
+    /// The response remains a plan; absence of the host provider is an error.
+    /// </summary>
+    Task<JsonNode> PreviewVerifiedBiologicalOriginAsync(
+        JsonElement request, CancellationToken cancellationToken) =>
+        Task.FromException<JsonNode>(new RulesCoreGatewayException(
+            "Verified biological Origin evaluation is unsupported."));
+
+    /// <summary>
+    /// Plans a preference transition against verified installed and operating
+    /// state. This does not imply sufficient fuel or authorize installation.
+    /// </summary>
+    Task<JsonNode> PlanVerifiedConstructOperatingAsync(
+        JsonElement request, CancellationToken cancellationToken) =>
+        Task.FromException<JsonNode>(new RulesCoreGatewayException(
+            "Verified Construct operating evaluation is unsupported."));
+
+    // Bounded discovery and stateless previews; no commit routes.
     Task<JsonNode> DiscoverNativeOriginMethodsAsync(string fingerprint, string? creatureTypeId, CancellationToken cancellationToken) =>
         Task.FromException<JsonNode>(new RulesCoreGatewayException("Native guided discovery or preview is unsupported by this gateway."));
 
