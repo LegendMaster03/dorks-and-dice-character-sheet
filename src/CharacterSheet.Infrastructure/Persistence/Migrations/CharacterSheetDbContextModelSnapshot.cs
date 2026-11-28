@@ -386,6 +386,7 @@ partial class CharacterSheetDbContextModelSnapshot : ModelSnapshot
                 .HasMaxLength(200).HasColumnType("character varying(200)");
             b.Property<string>("ProfileJson").IsRequired().HasColumnType("jsonb");
             b.Property<string>("EvaluatedProjectionJson").HasColumnType("jsonb");
+            b.Property<string>("ConstructionEvidenceJson").HasColumnType("jsonb");
             b.Property<long>("Revision").HasColumnType("bigint");
             b.Property<string>("RulesetId").IsRequired()
                 .HasMaxLength(160).HasColumnType("character varying(160)");
@@ -628,6 +629,8 @@ partial class CharacterSheetDbContextModelSnapshot : ModelSnapshot
                 .IsRequired()
                 .HasMaxLength(64)
                 .HasColumnType("character varying(64)");
+
+            b.Property<bool>("CreationCandidate").HasColumnType("boolean");
 
             b.Property<DateTimeOffset>("CreatedAt")
                 .HasColumnType("timestamp with time zone");

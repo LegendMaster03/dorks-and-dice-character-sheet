@@ -56,7 +56,7 @@ public sealed class PostgresCharacterAuthorizedOriginStore(CharacterSheetDbConte
         var verifiedShape = new CharacterAuthorizedOriginState(command.CharacterId, command.RulesetId,
             command.Fingerprint, command.ProfileJson,
             command.ExpectedDraftRevision, command.RecordedAt,
-            command.EvaluatedProjectionJson);
+            command.EvaluatedProjectionJson, command.ConstructionEvidenceJson);
         _ = new CharacterOriginEventReceipt(command.CharacterId, command.EventId,
             command.ExpectedOriginRevision + 1, command.MethodRuleId, command.MethodId,
             command.AuthorizationKind, command.AuthorizationEvidenceId, command.RecordedAt,
@@ -77,6 +77,8 @@ public sealed class PostgresCharacterAuthorizedOriginStore(CharacterSheetDbConte
         // An establishment plan may depend on more than the Origin draft.
         // Compare its character aggregate revision under the root lock, not
         // against the snapshot loaded before the delegated native evaluation.
+        if (command.RequireCreationCandidate && !lockedCharacter.CreationCandidate)
+            return new(AuthorizedOriginStoreStatus.CreationEligibilityConflict);
         if (command.ExpectedCharacterRevision is long expectedCharacterRevision &&
             lockedCharacter.MutationRevision != expectedCharacterRevision)
             return new(AuthorizedOriginStoreStatus.CharacterRevisionConflict);
@@ -145,6 +147,7 @@ public sealed class PostgresCharacterAuthorizedOriginStore(CharacterSheetDbConte
                     .SetProperty(x => x.Fingerprint, verifiedShape.Fingerprint)
                     .SetProperty(x => x.ProfileJson, verifiedShape.ProfileJson)
                     .SetProperty(x => x.EvaluatedProjectionJson, verifiedShape.EvaluatedProjectionJson)
+                    .SetProperty(x => x.ConstructionEvidenceJson, verifiedShape.ConstructionEvidenceJson)
                     .SetProperty(x => x.SourceDraftRevision, verifiedShape.SourceDraftRevision)
                     .SetProperty(x => x.Revision, nextRevision)
                     .SetProperty(x => x.UpdatedAt, command.RecordedAt),

@@ -45,6 +45,7 @@ public sealed class CharacterSheetDbContext(DbContextOptions<CharacterSheetDbCon
             .HasConversion<string>()
             .HasMaxLength(64)
             .IsRequired();
+        root.Property(character => character.CreationCandidate).IsRequired();
         root.Property(character => character.CreatedAt)
             .IsRequired();
         root.Property(character => character.UpdatedAt)
@@ -400,6 +401,7 @@ public sealed class CharacterSheetDbContext(DbContextOptions<CharacterSheetDbCon
             .HasColumnType("jsonb").IsRequired();
         authorizedOrigin.Property(value => value.EvaluatedProjectionJson)
             .HasColumnType("jsonb");
+        authorizedOrigin.Property(value => value.ConstructionEvidenceJson).HasColumnType("jsonb");
         authorizedOrigin.Property(value => value.Revision).IsRequired();
         authorizedOrigin.Property(value => value.SourceDraftRevision);
         authorizedOrigin.Property(value => value.CreatedAt).IsRequired();

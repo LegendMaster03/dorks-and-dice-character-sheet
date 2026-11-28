@@ -27,6 +27,7 @@ public sealed class CharacterSheetRoot
         CharacterId = characterId;
         SchemaVersion = CurrentSchemaVersion;
         BuilderStatus = CharacterBuilderStatus.BuildInProgress;
+        CreationCandidate = true;
         CreatedAt = createdAt;
         UpdatedAt = createdAt;
     }
@@ -36,6 +37,10 @@ public sealed class CharacterSheetRoot
     public int SchemaVersion { get; private set; }
 
     public CharacterBuilderStatus BuilderStatus { get; private set; }
+
+    // New rich sheets are eligible for explicit creation review. Historical
+    // roots are not silently reopened by the migration.
+    public bool CreationCandidate { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
 
