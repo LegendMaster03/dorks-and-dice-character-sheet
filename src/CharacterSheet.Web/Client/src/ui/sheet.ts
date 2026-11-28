@@ -75,6 +75,7 @@ import { renderPrimaryContent } from "./primary-content.js";
 import { renderCombatSummaryBand } from "../features/combat/combat-summary.js";
 import { renderConditionsCard } from "../features/conditions/conditions.js";
 import type { CharacterSheetHandlers } from "./sheet-contracts.js";
+import { renderEstablishmentReview } from "../features/guided/establishment-review.js";
 import { renderHarvestingCraftingOverlay } from "../features/harvesting/harvesting-workspace.js";
 
 export function renderCharacterWorkspace(
@@ -685,7 +686,8 @@ function renderGuidedBuilder(
                     () => handlers.selectGuidedBuilderSection(section.id), section.status === "unavailable"));
                 list.append(item);
             }
-            review.append(list, createInlineState("This review does not finalize character creation or authorize new grants.", "neutral"));
+            review.append(list, renderEstablishmentReview(handlers.establishmentReview ?? { kind: "idle" },
+                handlers.refreshEstablishmentReview));
             const rulesChoices = renderRulesChoices(
                 mechanics,
                 routine,
