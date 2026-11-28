@@ -81,6 +81,10 @@ public sealed class CharacterEstablishmentPersistenceTests
         var saved = await new PostgresCharacterStateStore(reload).GetAsync(id);
         Assert.NotNull(saved);
         Assert.Equal(17, saved.AdvancementProgress);
+        Assert.Equal("Existing note", Assert.Single(saved.Notes).Content);
+        var item = Assert.Single(saved.InventoryItemOccurrences);
+        Assert.Equal("Existing item", item.CustomName);
+        Assert.Equal(2, item.Quantity);
         Assert.Equal(receipt.CommittedCharacterRevision, await Revision(reload, id));
     }
 

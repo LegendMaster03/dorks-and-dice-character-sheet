@@ -21,15 +21,16 @@ public enum CharacterOriginActivationStatus
     NotAuthorizedByNativeRules,
     RulesCoreUnavailable,
     NativeSnapshotChanged,
-    CharacterRevisionConflict
+    CharacterRevisionConflict,
+    Verified
 }
 
 public sealed record CharacterOriginActivationResult(
     CharacterOriginActivationStatus Status,
     long? Revision = null);
 
-// A verified plan is not a committed Origin; Applied means only that the
-// existing activation checks succeeded and the plan can be committed by CAS.
+// A verified plan is not a committed Origin. Only the store's successful CAS
+// may turn verification into an Applied activation.
 public sealed record CharacterOriginActivationPlan(
     CharacterOriginActivationStatus Status,
     VerifiedOriginPersistenceCommand? Command = null);
@@ -150,7 +151,7 @@ public sealed class CharacterOriginInitialActivationService(
 
         // The receipt derives exclusively from a fresh native result. The
         // transaction checks the root and draft revisions again before commit.
-        return new(CharacterOriginActivationStatus.Applied,
+        return new(CharacterOriginActivationStatus.Verified,
             new VerifiedOriginPersistenceCommand(
                 characterId, draft.RulesetId, latestFingerprint!,
                 authorizedProfile!, 0, draft.Revision,
