@@ -27,7 +27,9 @@ public static class NativeCharacterPresentationBridge
         CharacterMechanicsPresentationView? Mechanics,
         string? Message = null,
         IReadOnlyDictionary<string, string>? NativeClassNames = null,
-        IReadOnlyList<string>? Diagnostics = null);
+        IReadOnlyList<string>? Diagnostics = null,
+        int? VerifiedTotalLevel = null,
+        string? NativeFingerprint = null);
 
     public static async Task<Outcome> ProjectAsync(
         INativeRulesCoreGateway gateway,
@@ -160,6 +162,22 @@ public static class NativeCharacterPresentationBridge
         var competencyIds = trainingCatalog.Where(item => item.Kind == "competency")
             .Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
         var trainingIds = skillIds.Concat(competencyIds).ToHashSet(StringComparer.Ordinal);
+        // The production read path requests composed training only for a
+        // revision-bound committed character. Missing host authority is a
+        // training-specific blocker, never a reason to discard class values.
+        string? trainingDiagnostic = null;
+        if (verifiedInputs is null && hasCommittedOrigin && originIntrinsics is not null &&
+            committedOriginRevision is > 0 && state is not null && build.MutationRevision is >= 0 &&
+            build.MutationRevision == state.MutationRevision && !nativeChoices.HasUnmappedChoices &&
+            build.UpbringingId is not null && build.FoundationalSelections.Any(s =>
+                s.Category == CharacterBuildSelectionCategories.Background))
+        {
+            var resolvedTraining = await NativeVerifiedTrainingReader.ResolveAsync(gateway, build, state,
+                rulesetId, fingerprint, committedOriginRevision.Value, abilities, classEntries,
+                nativeChoices.Ids, cancellationToken);
+            verifiedInputs = resolvedTraining.Inputs;
+            trainingDiagnostic = resolvedTraining.Diagnostic;
+        }
         var verified = verifiedInputs is not null && state is not null &&
             ReferenceEquals(verifiedInputs.Build, build) && ReferenceEquals(verifiedInputs.State, state) &&
             state.CharacterId == build.CharacterId && verifiedInputs.RulesetId == rulesetId &&
@@ -403,6 +421,7 @@ public static class NativeCharacterPresentationBridge
         if (lifeExperiencePending && !verifiedTraining) diagnosticCodes.Add("unverified-authority:life-experiences");
         if (defenseContributions is null) diagnosticCodes.Add("missing-input:verified-defense-contributions");
         if (verifiedInputs is not null && verified is null) diagnosticCodes.Add("unverified-authority:primary-input-snapshot");
+        if (trainingDiagnostic is not null) diagnosticCodes.Add(trainingDiagnostic);
         if (trainingUnresolved) diagnosticCodes.Add("unverified-authority:training");
         if (projection["issues"] is JsonArray nativeIssues)
             foreach (var issue in nativeIssues)
@@ -427,7 +446,8 @@ public static class NativeCharacterPresentationBridge
                                 : "Verified native values are shown. Complete unresolved character inputs and grant verification before relying on missing totals."
                     : "Native Rules Core calculated only supported values. Unmapped selections, missing inputs, or rule effects remain unresolved."
                 : null,
-            classNames, diagnosticCodes.Distinct(StringComparer.Ordinal).ToArray());
+            classNames, diagnosticCodes.Distinct(StringComparer.Ordinal).ToArray(),
+            Numeric(values, "advancement.total-level"), fingerprint);
     }
 
     private static IReadOnlyList<CalculatedMechanicalValuePresentationView>

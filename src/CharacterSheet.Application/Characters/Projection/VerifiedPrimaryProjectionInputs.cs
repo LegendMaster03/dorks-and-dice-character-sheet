@@ -16,4 +16,4 @@ public sealed record VerifiedPrimaryProjectionInputs(
     IReadOnlyDictionary<string, int>? DefenseContributions = null);
 
 public sealed record VerifiedPrimaryTrainingInput(
-    int Ranks, bool Proficient, int MiscModifier = 0);
+    int Ranks, bool Proficient, int MiscModifier = 0, string? Ability = null);

@@ -66,7 +66,8 @@ public sealed record CharacterBuildView(
     IReadOnlyList<FoundationalRuleSelectionView> FoundationalSelections,
     IReadOnlyList<BaseAbilityScoreInputView> BaseAbilityScoreInputs,
     IReadOnlyList<CharacterAdvancementEntryView> ProgressionEntries,
-    string? UpbringingId = null);
+    string? UpbringingId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] long? MutationRevision = null);
 
 public sealed record CharacterBuildResult(
     CharacterBuildAccessStatus Status,
@@ -507,7 +508,8 @@ public sealed class CharacterBuildService(
                     value.Level))
                 .ToArray(),
             root.FoundationalSelections.SingleOrDefault(value =>
-                value.Category == CharacterFoundationalSelectionCategory.Upbringing)?.RuleConceptKey);
+                value.Category == CharacterFoundationalSelectionCategory.Upbringing)?.RuleConceptKey,
+            root.MutationRevision);
     }
 
     private static string MapCategory(CharacterFoundationalSelectionCategory category) => category switch

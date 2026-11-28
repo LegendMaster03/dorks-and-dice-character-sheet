@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CharacterSheet.Application.RulesCore;
+using CharacterSheet.Application.Persistence;
 
 namespace CharacterSheet.Application.Characters;
 
@@ -12,7 +13,8 @@ public sealed class CharacterPresentationService(
     CharacterStateService stateService,
     CharacterOriginStateService origins,
     CharacterOriginParentNativeReviewService nativeOriginReviews,
-    INativeRulesCoreGateway nativeRulesCoreGateway)
+    INativeRulesCoreGateway nativeRulesCoreGateway,
+    ICharacterMutationRevisionReader? mutationRevisions = null)
 {
     public async Task<CharacterPresentationResult> GetAsync(
         Guid characterId,
@@ -139,6 +141,24 @@ public sealed class CharacterPresentationService(
             projection = new NativeCharacterPresentationBridge.Outcome(
                 "unavailable", null,
                 "Native Rules Core is unavailable or returned an invalid response.");
+        }
+
+        // Build/state reads and native calls are not a database transaction.
+        // Refuse to publish mixed snapshots when the aggregate or its separately
+        // committed Origin changed during evaluation. Do not cache a stale total.
+        if (mutationRevisions is not null && build.MutationRevision is long revision)
+        {
+            var latestRevision = await mutationRevisions.GetRevisionAsync(characterId, cancellationToken);
+            var latestOrigin = await origins.GetAsync(characterId, cancellationToken);
+            if (latestRevision != revision || state is not null && state.MutationRevision != revision ||
+                latestOrigin.Status != CharacterOriginReadStatus.Ready ||
+                latestOrigin.SavedState?.Revision != origin.SavedState?.Revision ||
+                latestOrigin.SavedState?.ProfileJson != origin.SavedState?.ProfileJson ||
+                latestOrigin.SavedState?.Fingerprint != origin.SavedState?.Fingerprint)
+            {
+                diagnostics.Add("unverified-authority:character-snapshot-changed");
+                projection = new("unavailable", null, "Character state changed during calculation. Reload the character to recalculate.");
+            }
         }
 
         // Advancement occurrences remain present even when native mechanics
