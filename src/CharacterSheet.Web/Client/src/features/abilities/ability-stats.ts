@@ -23,6 +23,29 @@ import {
     renderMechanicalValue
 } from "../../core/mechanics/mechanic-value.js";
 
+/** Character-scoped, nonauthoritative text edits. A matching saved score
+ * retires the draft; a changed saved score never silently replaces typed text. */
+export function createGuidedAbilityDrafts() {
+    const entries = new Map<string, { baseline: string; value: string }>();
+    return {
+        read(key: string, saved: string) {
+            const entry = entries.get(key);
+            if (!entry) return { value: saved, dirty: false, changed: false };
+            if (entry.value === saved) {
+                entries.delete(key);
+                return { value: saved, dirty: false, changed: false };
+            }
+            return { value: entry.value, dirty: true, changed: entry.baseline !== saved };
+        },
+        write(key: string, saved: string, value: string) {
+            if (value === saved) entries.delete(key);
+            else entries.set(key, { baseline: entries.get(key)?.baseline ?? saved, value });
+        },
+        discard(key: string) { entries.delete(key); }
+    };
+}
+export type GuidedAbilityDrafts = ReturnType<typeof createGuidedAbilityDrafts>;
+
 export function renderAbilityScoreCard(
     definition: AbilityScoreDefinition,
     builder: CharacterBuilderUiState,
@@ -93,10 +116,25 @@ export function renderAbilityScoreCard(
         input.step = "1";
         input.inputMode = "numeric";
         input.autocomplete = "off";
-        input.value = display.score === null ? "" : String(display.score);
+        const saved = display.score === null ? "" : String(display.score);
+        const drafts = handlers.guidedAbilityDrafts;
+        const draft = drafts?.read(definition.key, saved);
+        input.value = draft?.value ?? saved;
         input.setAttribute("aria-label", `${definition.label} Base Score`);
         input.disabled = !policy.canSave;
-        input.addEventListener("input", () => input.setCustomValidity(""));
+        const draftNotice = createElement("p", "dd-stat__detail");
+        const updateNotice = () => {
+            const current = drafts?.read(definition.key, saved);
+            draftNotice.textContent = current?.changed
+                ? "Saved score changed. Review this unsaved input before replacing it."
+                : current?.dirty ? "Unsaved input" : "";
+        };
+        updateNotice();
+        input.addEventListener("input", () => {
+            input.setCustomValidity("");
+            drafts?.write(definition.key, saved, input.value);
+            updateNotice();
+        });
 
         const actions = createElement("div", "dd-stat__actions");
         actions.append(createButton(
@@ -118,11 +156,19 @@ export function renderAbilityScoreCard(
             actions.append(createButton(
                 "Clear",
                 "dd-stat__button dd-stat__button--secondary",
-                () => handlers.clearBaseAbilityScore(definition.key),
+                () => {
+                    drafts?.discard(definition.key);
+                    input.value = saved;
+                    handlers.clearBaseAbilityScore(definition.key);
+                },
                 !policy.canClear));
         }
 
         editor.append(input, actions);
+        if (drafts) {
+            draftNotice.setAttribute("role", "status");
+            editor.append(draftNotice);
+        }
         card.append(editor);
     }
 
