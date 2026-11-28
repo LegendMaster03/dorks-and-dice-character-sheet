@@ -1,0 +1,205 @@
+name: Integrated Functional Completion / Exact Candidate Validation
+
+# Validation only. No production credentials, no deployment.
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-projection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: LegendMaster03/dorks-and-dice-rules-core
+          ref: 367b4f1cd0c5410f9dc0221e4e89703e970f25d9
+          path: rules-core
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Verify pinned revisions
+        run: |
+          echo "SHEET=$(git rev-parse HEAD)"
+          echo "CORE=$(git -C rules-core rev-parse HEAD)"
+          test "$(git -C rules-core rev-parse HEAD)" = "367b4f1cd0c5410f9dc0221e4e89703e970f25d9"
+      - name: Actual native kernel through Sheet projection bridge
+        run: >-
+          dotnet run
+          --project tests/NativeCoreContractProbe/NativeCoreContractProbe.csproj
+          -p:RulesCoreCheckout="$GITHUB_WORKSPACE/rules-core"
+          -p:DefineConstants=FUNCTIONAL_A_PROJECTION
+          --
+          "$GITHUB_WORKSPACE/rules-core/data/rulesets"
+
+  establishment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: LegendMaster03/dorks-and-dice-rules-core
+          ref: 367b4f1cd0c5410f9dc0221e4e89703e970f25d9
+          path: rules-core
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: LegendMaster03/dorks-and-dice-site
+          ref: aa15e85c5edf032275320b20442fe6c09501be5f
+          path: site
+          persist-credentials: false
+      - name: Verify revisions
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          test "$(git -C rules-core rev-parse HEAD)" = "367b4f1cd0c5410f9dc0221e4e89703e970f25d9"
+          test "$(git -C site rev-parse HEAD)" = "aa15e85c5edf032275320b20442fe6c09501be5f"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Start disposable PostgreSQL
+        run: |
+          docker run -d --name functional-b-postgres -p 127.0.0.1:55433:5432 \
+            -e POSTGRES_DB=character_sheet_test -e POSTGRES_USER=character_sheet_test \
+            -e POSTGRES_PASSWORD=character_sheet_test postgres:18
+          for i in {1..40}; do
+            if docker exec functional-b-postgres pg_isready -U character_sheet_test -d character_sheet_test; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Test actual native Core and Sheet PostgreSQL establishment
+        env:
+          RULES_CORE_CONTENT_ROOT: ${{ github.workspace }}/rules-core/data/rulesets
+          ConnectionStrings__CharacterSheet: Host=127.0.0.1;Port=55433;Database=character_sheet_test;Username=character_sheet_test;Password=character_sheet_test
+        run: >-
+          dotnet test tests/CharacterSheet.IntegrationTests/CharacterSheet.IntegrationTests.csproj
+          --configuration Release
+          --filter 'FullyQualifiedName~FunctionalB_|FullyQualifiedName~CharacterEstablishmentPersistenceTests|FullyQualifiedName~NativeOriginInitialActivationTests'
+          -p:BuildClient=false
+          -p:RulesCoreCheckout="$GITHUB_WORKSPACE/rules-core"
+          -p:DefineConstants=PILLAR2_PHASE5_ORIGIN%3BPILLAR2_CURRENT_ORIGIN%3BFUNCTIONAL_B_ESTABLISHMENT
+      - name: Cleanup
+        if: always()
+        run: docker rm -f functional-b-postgres 2>/dev/null || true
+
+  browser-acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: agent
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: postgres
+        ports:
+          - 55433:5432
+        options: >-
+          --health-cmd "pg_isready -U agent -d postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - name: Checkout the exact Character Sheet feature source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Checkout integrated Rules Core
+        uses: actions/checkout@v4
+        with:
+          repository: LegendMaster03/dorks-and-dice-rules-core
+          ref: 367b4f1cd0c5410f9dc0221e4e89703e970f25d9
+          path: rules-core
+          persist-credentials: false
+      - name: Check out compatible Site main for Tool Host authentication
+        uses: actions/checkout@v4
+        with:
+          repository: LegendMaster03/dorks-and-dice-site
+          ref: aa15e85c5edf032275320b20442fe6c09501be5f
+          path: site
+          persist-credentials: false
+      - name: Verify exact checked-out Core and Site SHA
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "SHEET_SOURCE_SHA=$(git rev-parse HEAD)"
+          echo "CORE_SOURCE_SHA=$(git -C rules-core rev-parse HEAD)"
+          echo "SITE_SOURCE_SHA=$(git -C site rev-parse HEAD)"
+          test "$(git -C rules-core rev-parse HEAD)" = "367b4f1cd0c5410f9dc0221e4e89703e970f25d9"
+          test "$(git -C site rev-parse HEAD)" = "aa15e85c5edf032275320b20442fe6c09501be5f"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build actual Character Sheet browser assets
+        working-directory: src/CharacterSheet.Web/Client
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+      - name: Build the three unmodified applications
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet build site/dorks-and-dice-site.slnx -c Release -m:1 -nr:false -p:UseSharedCompilation=false
+          dotnet build rules-core/RulesCore.slnx -c Release -m:1 -nr:false -p:UseSharedCompilation=false
+          dotnet build dorks-and-dice-character-sheet.slnx -c Release -m:1 -nr:false -p:UseSharedCompilation=false -p:BuildClient=false
+      - name: Use runner-provided Google Chrome with Playwright
+        run: |
+          python -m pip install --disable-pip-version-check playwright==1.56.0
+          command -v google-chrome
+          google-chrome --version
+      - name: Create disposable localhost TLS certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .pillar2-browser
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -keyout .pillar2-browser/localhost.key \
+            -out .pillar2-browser/localhost.crt \
+            -subj "/CN=localhost" \
+            -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" >/dev/null 2>&1
+          openssl pkcs12 -export -out .pillar2-browser/localhost.pfx \
+            -inkey .pillar2-browser/localhost.key \
+            -in .pillar2-browser/localhost.crt \
+            -passout pass:local-review-only >/dev/null 2>&1
+      - name: Exercise existing guided functionality
+        env:
+          PILLAR2_RUN: ${{ github.run_id }}
+        run: python tests/browser/functional_e_guided_acceptance.py
+      - name: Print isolated service diagnostics if browser run fails
+        if: failure()
+        shell: bash
+        run: |
+          for file in .pillar2-browser/site.log .pillar2-browser/sheet.log .pillar2-browser/core.log; do
+            echo "==== $file ===="
+            if [ -f "$file" ]; then tail -n 75 "$file"; else echo "Not created"; fi
+          done
+          if [ -f .pillar2-browser/result.json ]; then cat .pillar2-browser/result.json; fi
+      - name: Upload browser and service evidence (not test databases or certificates)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: functional-e-isolated-browser-evidence
+          path: |
+            .pillar2-browser/*.log
+            .pillar2-browser/result.json
+            .pillar2-browser/*.png
+          if-no-files-found: warn
+          include-hidden-files: true
+          retention-days: 7
