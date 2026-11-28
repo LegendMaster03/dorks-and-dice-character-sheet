@@ -171,6 +171,8 @@ export function createAdvancementWorkflow(
             ...workflowState,
             open: true,
             status: "previewing",
+            // The preceding plan is tied to a different request and must not authorize Apply.
+            plan: null,
             request,
             chooser: { kind: "closed" },
             message: undefined
@@ -507,6 +509,7 @@ export function createAdvancementWorkflow(
 
         async apply(characterId): Promise<void> {
             if (workflowState.request === null
+                || workflowState.status !== "ready"
                 || workflowState.plan === null
                 || !workflowState.plan.canApply) {
                 return;
