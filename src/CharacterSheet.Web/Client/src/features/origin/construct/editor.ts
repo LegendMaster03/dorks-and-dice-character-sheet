@@ -14,6 +14,7 @@ export interface ConstructEditorContext extends EditorContext<ConstructDraft, Co
     catalog: ConstructCatalog | null;
     configurations: ReadonlyMap<string, NativePreviewEnvelope<Configuration>>;
     query: string;
+    expandedCategories?: Map<string, boolean>;
     selectedInstanceId: string | null;
     setQuery: (query: string) => void;
     inspectInstance: (id: string) => void;
@@ -235,7 +236,13 @@ function renderEditor(context: ConstructEditorContext): HTMLElement {
         group.push(option); categories.set(category, group);
     }
     for (const [category, options] of categories) {
-        const group = createElement("details"); group.open = !!term;
+        const group = createElement("details");
+        // Retain the player’s disclosure choice when discovery or a save rerenders the workspace.
+        const categoryKey = category ?? "";
+        group.open = !!term || (context.expandedCategories?.get(categoryKey) ?? false);
+        group.addEventListener("toggle", () => {
+            if (!term && group.isConnected) context.expandedCategories?.set(categoryKey, group.open);
+        });
         group.append(createElement("summary", undefined, category ? readable(category) : "Components — category not supplied"));
         for (const option of options) {
             const config = configFor(option.id);
