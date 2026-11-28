@@ -400,3 +400,24 @@ test("committed native Origin completes construction without asserting full mech
         "An unresolved legacy Species selection prevents claiming reconciliation.");
 });
 
+
+test("native class readiness requires authoritative configuration evidence", () => {
+    const builder = readyBuilder();
+    builder.build.progressionEntries = [{ ...builder.build.progressionEntries[0], ruleConceptKey: "class.warlock" }];
+    const section = mechanics => getGuidedBuilderSectionStates(builder, mechanics)
+        .find(value => value.id === "class");
+    assert.equal(section({}).status, "incomplete");
+    for (const status of ["incomplete", "invalid", "unavailable"]) {
+        assert.equal(section({ nativeClassConfiguration: {
+            status, requirements: ["advancement.class.warlock.invocations:1"], issues: []
+        }}).status, "incomplete");
+    }
+    assert.match(section({ nativeClassConfiguration: {
+        status: "incomplete", requirements: ["advancement.class.warlock.invocations:1"], issues: []
+    }}).detail, /Invocation points: 1 remaining/);
+    assert.equal(section({ nativeClassConfiguration: {
+        status: "resolved", requirements: [], issues: []
+    }}).status, "resolved");
+    builder.build.progressionEntries = [];
+    assert.equal(section({}).status, "incomplete");
+});
