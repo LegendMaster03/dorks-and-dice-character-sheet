@@ -128,6 +128,35 @@ public sealed class CharacterPresentationService(
                 "Native Rules Core is unavailable or returned an invalid response.");
         }
 
+        // The native total level, not the browser or a sum of saved class labels,
+        // determines Origin spell availability. Recheck the exact committed source
+        // and catalog at that level; do not grant slots or fabricate balances.
+        if (projection.Mechanics is { } mechanics &&
+            projection.VerifiedTotalLevel is > 0 and <= 1000 &&
+            projection.NativeFingerprint is { } fingerprint &&
+            origin.SavedState is { EvaluatedProjectionJson: null } committed &&
+            verifiedOrigin is not null)
+        {
+            var reviewedSpells = await nativeOriginReviews.ReviewAsync(
+                characterId, characterId, cancellationToken, projection.VerifiedTotalLevel);
+            if (reviewedSpells.Status == CharacterOriginParentNativeReviewStatus.Ready &&
+                reviewedSpells.Review is { } witness &&
+                witness.StoredRevision == committed.Revision &&
+                witness.RulesetId == committed.RulesetId &&
+                witness.LatestNativeFingerprint == fingerprint)
+            {
+                var innate = NativeInnateSpellPresentation.Read(
+                    reviewedSpells.EvaluatedInnateSpells, projection.VerifiedTotalLevel.Value);
+                if (innate.Count > 0)
+                    projection = projection with { Mechanics = mechanics with
+                    {
+                        SpellcastingProfiles = (mechanics.SpellcastingProfiles ?? [])
+                            .Concat(innate).ToArray()
+                    }};
+            }
+            else diagnostics.Add("origin-innate-spells:source-unverified");
+        }
+
         // Advancement occurrences remain present even when native mechanics
         // are unavailable; only their optional resolved class names are lost.
         var advancement = ProjectAdvancement(build, projection.NativeClassNames);

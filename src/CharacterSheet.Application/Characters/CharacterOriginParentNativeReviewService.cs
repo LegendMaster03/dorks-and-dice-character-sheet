@@ -61,7 +61,8 @@ public sealed record CharacterOriginParentNativeReviewResult(
     [property: JsonIgnore] JsonElement? VerifiedInitialProfile = null,
     // Internal evidence for multi-source freshness checks. Not lineage or
     // heritability proof, never included in the endpoint response.
-    [property: JsonIgnore] CharacterOriginParentInitialEvidence? PersistenceEvidence = null);
+    [property: JsonIgnore] CharacterOriginParentInitialEvidence? PersistenceEvidence = null,
+    [property: JsonIgnore] JsonElement? EvaluatedInnateSpells = null);
 
 public sealed class CharacterOriginParentNativeReviewService(
     CharacterOriginParentSnapshotService snapshots,
@@ -71,7 +72,7 @@ public sealed class CharacterOriginParentNativeReviewService(
 {
     public async Task<CharacterOriginParentNativeReviewResult> ReviewAsync(
         Guid characterId, Guid parentCharacterId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, int? characterLevel = null)
     {
         // The snapshot service checks *both* Site identities before its first
         // read of parent persistence. A matching parent ID in the draft alone
@@ -135,7 +136,8 @@ public sealed class CharacterOriginParentNativeReviewService(
                     {
                         rulesetId = draft.RulesetId,
                         fingerprint = draft.Fingerprint,
-                        proposal = proposal.RootElement
+                        proposal = proposal.RootElement,
+                        characterLevel
                     }), cancellationToken);
             }
             catch (RulesCoreGatewayException)
@@ -189,6 +191,10 @@ public sealed class CharacterOriginParentNativeReviewService(
             // state or an HTTP response. Underlying == Current here only
             // because the checked parent is initial direct first-party.
             var verifiedProfile = fresh.RootElement.Clone();
+            var innateSpells = characterLevel is > 0 &&
+                response.RootElement.TryGetProperty("innateSpells", out var evaluatedSpells) &&
+                evaluatedSpells.ValueKind == JsonValueKind.Object
+                ? evaluatedSpells.Clone() : (JsonElement?)null;
             var evidence = new CharacterOriginParentInitialEvidence(
                 saved.Fingerprint, saved.UpdatedAt, revision, draft.ProposalJson,
                 draft.Fingerprint, draft.UpdatedAt,
@@ -196,7 +202,7 @@ public sealed class CharacterOriginParentNativeReviewService(
             return new(CharacterOriginParentNativeReviewStatus.Ready,
                 new(parentCharacterId, saved.RulesetId, saved.Revision,
                     latestFingerprint!, proposalId!), intrinsics, vision,
-                verifiedProfile, evidence);
+                verifiedProfile, evidence, innateSpells);
         }
         catch (JsonException)
         {

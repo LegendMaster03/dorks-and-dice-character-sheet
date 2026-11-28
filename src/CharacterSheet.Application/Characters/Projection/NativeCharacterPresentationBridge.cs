@@ -26,7 +26,9 @@ public static class NativeCharacterPresentationBridge
         string Status,
         CharacterMechanicsPresentationView? Mechanics,
         string? Message = null,
-        IReadOnlyDictionary<string, string>? NativeClassNames = null);
+        IReadOnlyDictionary<string, string>? NativeClassNames = null,
+        int? VerifiedTotalLevel = null,
+        string? NativeFingerprint = null);
 
     public static async Task<Outcome> ProjectAsync(
         INativeRulesCoreGateway gateway,
@@ -354,7 +356,7 @@ public static class NativeCharacterPresentationBridge
                             : "Verified base Species/Ancestry characteristics, supported passive senses and any resolved native movement are shown. Other Origin traits and dependent mechanics remain unresolved."
                     : "Native Rules Core calculated only supported values. Unmapped selections, missing inputs, or rule effects remain unresolved."
                 : null,
-            classNames);
+            classNames, Numeric(values, "advancement.total-level"), fingerprint);
     }
 
     private static IReadOnlyList<CalculatedMechanicalValuePresentationView>
