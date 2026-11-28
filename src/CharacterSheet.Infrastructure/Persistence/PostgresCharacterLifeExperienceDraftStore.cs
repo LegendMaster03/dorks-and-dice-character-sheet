@@ -18,13 +18,20 @@ public sealed class PostgresCharacterLifeExperienceDraftStore(CharacterSheetDbCo
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         // The shared root lock and database revision trigger bind the source pair
         // and choices to one mutation. No separate establishment transaction.
-        var root = await dbContext.CharacterSheets.FromSqlInterpolated(
+        var locked = await dbContext.CharacterSheets.FromSqlInterpolated(
                 $"""SELECT * FROM character_sheet_roots WHERE "CharacterId" = {characterId} FOR UPDATE""")
-            .AsTracking().SingleOrDefaultAsync(cancellationToken);
-        if (root is null || root.MutationRevision != expectedRevision || expectedRevision == long.MaxValue ||
-            root.LifeExperienceGrantReceiptJson is not null)
+            .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        if (locked is null || locked.MutationRevision != expectedRevision || expectedRevision == long.MaxValue ||
+            locked.LifeExperienceGrantReceiptJson is not null)
             return null;
 
+        // The lock query must read database state, not a previously tracked
+        // instance. A stale context must never overwrite a newer draft.
+        var root = await dbContext.CharacterSheets.SingleAsync(
+            value => value.CharacterId == characterId, cancellationToken);
+        if (root.MutationRevision != locked.MutationRevision ||
+            root.LifeExperienceGrantReceiptJson is not null)
+            return null;
         await dbContext.Entry(root).Collection(value => value.FoundationalSelections).LoadAsync(cancellationToken);
         SetSource(root, CharacterFoundationalSelectionCategory.Upbringing, upbringingId, changedAt);
         SetSource(root, CharacterFoundationalSelectionCategory.Background, backgroundId, changedAt);

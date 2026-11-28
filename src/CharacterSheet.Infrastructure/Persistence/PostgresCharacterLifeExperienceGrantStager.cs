@@ -38,7 +38,9 @@ public static class PostgresCharacterLifeExperienceGrantStager
         var tracked = await db.CharacterSheets.Include(value => value.FoundationalSelections)
             .Include(value => value.InventoryItemOccurrences).Include(value => value.CurrencyBalances)
             .AsSplitQuery().SingleAsync(value => value.CharacterId == plan.CharacterId, cancellationToken);
-        if (tracked.LifeExperienceGrantReceiptJson is not null) return false;
+        if (tracked.LifeExperienceGrantReceiptJson is not null ||
+            db.Entry(tracked).Property(value => value.MutationRevision).OriginalValue != root.MutationRevision)
+            return false;
         var draft = CharacterLifeExperienceDraftService.View(tracked, false);
         if (draft.RulesetId != plan.RulesetId || draft.Fingerprint != plan.Fingerprint ||
             !JsonElement.DeepEquals(JsonSerializer.SerializeToElement(draft.Proposal, Wire),

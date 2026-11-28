@@ -78,6 +78,32 @@ public sealed class LifeExperiencePersistenceTests
     }
 
     [Fact]
+    public async Task CachedTrackedRootDoesNotBypassDatabaseRevisionCheck()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = database.CreateOptions();
+        var id = Guid.NewGuid();
+        await using var stale = new CharacterSheetDbContext(options);
+        await stale.Database.MigrateAsync();
+        await new PostgresCharacterSheetStore(stale).GetOrCreateAsync(id);
+        var cached = await stale.CharacterSheets.SingleAsync(value => value.CharacterId == id);
+        var revision = cached.MutationRevision;
+        await using (var winner = new CharacterSheetDbContext(options))
+        {
+            var proposal = Proposal("background.criminal");
+            Assert.NotNull(await new PostgresCharacterLifeExperienceDraftStore(winner)
+                .SaveAsync(id, revision, proposal.UpbringingId, proposal.BackgroundId,
+                    Evidence(proposal), DateTimeOffset.UtcNow, default));
+        }
+        var losing = Proposal();
+        Assert.Null(await new PostgresCharacterLifeExperienceDraftStore(stale)
+            .SaveAsync(id, revision, losing.UpbringingId, losing.BackgroundId,
+                Evidence(losing), DateTimeOffset.UtcNow, default));
+        var stored = (await new PostgresCharacterLifeExperienceDraftStore(stale).GetAsync(id, default))!;
+        Assert.Equal("background.criminal", CharacterLifeExperienceDraftService.View(stored, false).Proposal.BackgroundId);
+    }
+
+    [Fact]
     public async Task DraftServiceRejectsUnownedArchivedAndUnauthorizedInventoryWithoutLosingSavedChoices()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
