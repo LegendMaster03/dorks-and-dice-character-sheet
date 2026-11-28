@@ -631,6 +631,9 @@ partial class CharacterSheetDbContextModelSnapshot : ModelSnapshot
                 .HasColumnType("integer")
                 .HasDefaultValue(0);
 
+            b.Property<string>("LifeExperienceDraftJson")
+                .HasColumnType("jsonb");
+
             b.Property<long>("MutationRevision")
                 .ValueGeneratedOnAdd()
                 .HasColumnType("bigint")

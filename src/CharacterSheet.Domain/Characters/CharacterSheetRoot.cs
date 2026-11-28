@@ -50,6 +50,18 @@ public sealed class CharacterSheetRoot
     /// </summary>
     public long MutationRevision { get; private set; }
 
+    /// <summary>
+    /// Non-authoritative Life Experiences choice evidence. Source identities
+    /// remain the canonical foundational selections; this never stores grants.
+    /// </summary>
+    public string? LifeExperienceDraftJson { get; private set; }
+
+    public void SetLifeExperienceDraftJson(string json, DateTimeOffset changedAt)
+    {
+        LifeExperienceDraftJson = CharacterOriginDraftState.ValidateProposalJson(json);
+        Touch(changedAt);
+    }
+
     public int? CurrentHitPoints { get; private set; }
 
     public int? AdvancementProgress { get; private set; }
