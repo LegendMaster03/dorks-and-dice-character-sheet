@@ -212,7 +212,10 @@ export function getGuidedBuilderSectionStates(
     const classVerificationAvailable = nativeClass?.status === "resolved" ||
         (nativeClass === undefined && rulesVerificationAvailable &&
             !getStartingClassEntry(builder.build)?.ruleConceptKey.startsWith("class."));
+    const configurationSaving = builder.saving != null || builder.savingAbility != null ||
+        builder.savingAdvancementLevel != null || builder.savingFeat != null;
     const classResolved = startingClassSelected
+        && !configurationSaving
         && classVerificationAvailable
         && pendingClassChoices.length === 0
         && !classHasConflict;
@@ -237,7 +240,8 @@ export function getGuidedBuilderSectionStates(
         const [name, count] = leaf.split(":");
         return count ? `${name === "invocations" ? "Invocation points" : name}: ${count} remaining` : name.replaceAll("-", " ");
     }) ?? [];
-    const classDetail = startingClassSelected && nativeClass && nativeClass.status !== "resolved"
+    const classDetail = configurationSaving ? "Saving configuration. Class readiness will be rechecked." :
+        startingClassSelected && nativeClass && nativeClass.status !== "resolved"
         ? [nativeClass.status === "unavailable" ? "Native class configuration is unavailable." :
             nativeClass.status === "invalid" ? "Review ineligible or conflicting class choices." :
                 "Complete the mandatory class configuration.",
