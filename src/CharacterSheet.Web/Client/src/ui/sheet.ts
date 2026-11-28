@@ -553,8 +553,8 @@ function renderGuidedBuilder(
                 if (draft && originHandlers && origin.preview && origin.previewDraftRevision === draft.revision &&
                     !hasLegacySpeciesSelections(builder.build?.foundationalSelections ?? []) &&
                     canActivateDirectNativeOrigin(draft.proposal, origin.preview)) {
-                    const activation = createElement("details", "dd-guided-activation");
-                    activation.append(createElement("summary", undefined, "Activate saved Origin"),
+                    const activation = createSectionCard("Activate saved Origin", "dd-guided-activation");
+                    activation.append(
                         createElement("p", undefined, "Activation commits this Origin to the character."),
                         createButton("Activate Native Origin", "dd-button dd-button--primary",
                             originHandlers.activate, origin.readOnly || origin.busy));
@@ -670,7 +670,7 @@ function renderGuidedBuilder(
             review.append(createElement(
                 "p",
                 "dd-guided-builder__section-copy",
-                "Review what the Character Sheet can currently verify. Setup does not need to be complete before you return to the sheet."));
+                "Review the saved setup and outstanding requirements. Returning to the sheet does not establish the character or confirm gameplay readiness."));
             const list = createElement("ul", "dd-guided-builder__review-list");
             for (const section of sectionStates.filter(value => value.id !== "review")) {
                 const item = createElement("li", "dd-guided-builder__review-item");
