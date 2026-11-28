@@ -556,6 +556,8 @@ static IResult ToBuildApiResult(CharacterBuildResult result, bool mutating) => r
     CharacterBuildAccessStatus.InvalidUpbringing => Results.BadRequest(new { error = "Choose a selectable Upbringing." }),
     CharacterBuildAccessStatus.UpbringingCatalogUnavailable => Results.Json(
         new { error = "The Upbringing catalog is unavailable." }, statusCode: StatusCodes.Status503ServiceUnavailable),
+    CharacterBuildAccessStatus.LifeExperiencesManaged =>
+        Results.Conflict(new { error = "life_experiences_already_earned" }),
     CharacterBuildAccessStatus.OriginManaged =>
         Results.Json(new { error = "origin_is_managed_by_authorized_profile",
             detail = "Use the Origin builder and validated transition to change Species or Ancestry." },

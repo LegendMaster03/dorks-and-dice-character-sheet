@@ -14,6 +14,7 @@ public enum CharacterBuildAccessStatus
     Unauthenticated,
     SheetNotInitialized,
     OriginManaged,
+    LifeExperiencesManaged,
     ArchivedReadOnly,
     InvalidUpbringing,
     UpbringingCatalogUnavailable
@@ -287,9 +288,16 @@ public sealed class CharacterBuildService(
             return new(CharacterBuildAccessStatus.UpbringingCatalogUnavailable);
         }
 
-        var root = await buildStore.SetFoundationalSelectionAsync(characterId, CharacterFoundationalSelectionCategory.Upbringing,
-            upbringingId, timeProvider.GetUtcNow(), cancellationToken);
-        return root is null ? new(CharacterBuildAccessStatus.SheetNotInitialized) : Ready(root, character);
+        try
+        {
+            var root = await buildStore.SetFoundationalSelectionAsync(characterId, CharacterFoundationalSelectionCategory.Upbringing,
+                upbringingId, timeProvider.GetUtcNow(), cancellationToken);
+            return root is null ? new(CharacterBuildAccessStatus.SheetNotInitialized) : Ready(root, character);
+        }
+        catch (CharacterLifeExperienceManagedException)
+        {
+            return new(CharacterBuildAccessStatus.LifeExperiencesManaged);
+        }
     }
 
     public Task<CharacterBuildResult> ClearUpbringingAsync(
@@ -436,6 +444,10 @@ public sealed class CharacterBuildService(
         catch (CharacterOriginManagedException)
         {
             return new CharacterBuildResult(CharacterBuildAccessStatus.OriginManaged);
+        }
+        catch (CharacterLifeExperienceManagedException)
+        {
+            return new CharacterBuildResult(CharacterBuildAccessStatus.LifeExperiencesManaged);
         }
         if (root is null)
         {

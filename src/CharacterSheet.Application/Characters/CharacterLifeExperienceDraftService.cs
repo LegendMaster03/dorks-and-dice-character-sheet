@@ -20,7 +20,7 @@ public sealed record LifeExperienceDraftView(Guid CharacterId, long Revision, st
 public enum LifeExperienceDraftStatus
 {
     Ready, Unauthorized, NotFound, AccessUnavailable, Uninitialized, ReadOnly,
-    Invalid, Conflict, RulesUnavailable, InventoryVerificationUnavailable
+    Invalid, Conflict, RulesUnavailable, InventoryVerificationUnavailable, AlreadyEarned
 }
 
 public sealed record LifeExperienceDraftResult(LifeExperienceDraftStatus Status, LifeExperienceDraftView? Draft = null);
@@ -64,6 +64,7 @@ public sealed class CharacterLifeExperienceDraftService(
         var root = await store.GetAsync(characterId, cancellationToken);
         if (root is null) return new(LifeExperienceDraftStatus.Uninitialized);
         if (root.MutationRevision != expectedRevision) return new(LifeExperienceDraftStatus.Conflict);
+        if (root.LifeExperienceGrantReceiptJson is not null) return new(LifeExperienceDraftStatus.AlreadyEarned);
 
         try
         {
@@ -135,7 +136,8 @@ public sealed class CharacterLifeExperienceDraftService(
             root.FoundationalSelections.SingleOrDefault(value => value.Category == category)?.RuleConceptKey;
         return new(root.CharacterId, root.MutationRevision, saved?.RulesetId, saved?.Fingerprint,
             new(Source(CharacterFoundationalSelectionCategory.Upbringing), Source(CharacterFoundationalSelectionCategory.Background),
-                saved?.Selections ?? new Dictionary<string, string[]>(), new Dictionary<string, string>()), readOnly);
+                saved?.Selections ?? new Dictionary<string, string[]>(), new Dictionary<string, string>()),
+            readOnly || root.LifeExperienceGrantReceiptJson is not null);
     }
 
     private static LifeExperienceDraftStatus? Denied(SiteCharacterAccessResult result, Guid characterId) =>

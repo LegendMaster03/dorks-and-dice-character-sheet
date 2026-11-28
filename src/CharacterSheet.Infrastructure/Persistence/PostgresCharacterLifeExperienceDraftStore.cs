@@ -21,7 +21,8 @@ public sealed class PostgresCharacterLifeExperienceDraftStore(CharacterSheetDbCo
         var root = await dbContext.CharacterSheets.FromSqlInterpolated(
                 $"""SELECT * FROM character_sheet_roots WHERE "CharacterId" = {characterId} FOR UPDATE""")
             .AsTracking().SingleOrDefaultAsync(cancellationToken);
-        if (root is null || root.MutationRevision != expectedRevision || expectedRevision == long.MaxValue)
+        if (root is null || root.MutationRevision != expectedRevision || expectedRevision == long.MaxValue ||
+            root.LifeExperienceGrantReceiptJson is not null)
             return null;
 
         await dbContext.Entry(root).Collection(value => value.FoundationalSelections).LoadAsync(cancellationToken);

@@ -55,6 +55,7 @@ public sealed class CharacterSheetDbContext(DbContextOptions<CharacterSheetDbCon
         root.Property(character => character.MutationRevision)
             .HasDefaultValue(0L).IsRequired();
         root.Property(character => character.LifeExperienceDraftJson).HasColumnType("jsonb");
+        root.Property(character => character.LifeExperienceGrantReceiptJson).HasColumnType("jsonb");
         root.Property(character => character.CurrentHitPoints);
         root.Property(character => character.AdvancementProgress);
         root.Property(character => character.DeathSaveSuccesses)

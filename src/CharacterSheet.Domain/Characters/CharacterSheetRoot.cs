@@ -56,8 +56,32 @@ public sealed class CharacterSheetRoot
     /// </summary>
     public string? LifeExperienceDraftJson { get; private set; }
 
+    /// <summary>
+    /// Immutable source-only receipt written within whole-character establishment.
+    /// It preserves the verified native grant occurrences and acquisition audit,
+    /// not current inventory balances or an aggregate training projection.
+    /// </summary>
+    public string? LifeExperienceGrantReceiptJson { get; private set; }
+
+    public void RecordLifeExperienceGrantReceipt(string json, DateTimeOffset changedAt)
+    {
+        if (LifeExperienceGrantReceiptJson is not null)
+            throw new CharacterLifeExperienceManagedException();
+        LifeExperienceGrantReceiptJson = CharacterAuthorizedOriginState.ValidateProfileJson(json);
+        Touch(changedAt);
+    }
+
+    private void RequireUnawardedLifeExperiences(CharacterFoundationalSelectionCategory category)
+    {
+        if (LifeExperienceGrantReceiptJson is not null &&
+            category is CharacterFoundationalSelectionCategory.Upbringing or CharacterFoundationalSelectionCategory.Background)
+            throw new CharacterLifeExperienceManagedException();
+    }
+
     public void SetLifeExperienceDraftJson(string json, DateTimeOffset changedAt)
     {
+        if (LifeExperienceGrantReceiptJson is not null)
+            throw new CharacterLifeExperienceManagedException();
         LifeExperienceDraftJson = CharacterOriginDraftState.ValidateProposalJson(json);
         Touch(changedAt);
     }
@@ -333,6 +357,7 @@ public sealed class CharacterSheetRoot
         string ruleConceptKey,
         DateTimeOffset changedAt)
     {
+        RequireUnawardedLifeExperiences(category);
         var normalizedConceptKey = CharacterRuleReference.NormalizeConceptKey(ruleConceptKey);
         var selection = FoundationalSelections.SingleOrDefault(value => value.Category == category);
         if (selection is null)
@@ -358,6 +383,7 @@ public sealed class CharacterSheetRoot
         CharacterFoundationalSelectionCategory category,
         DateTimeOffset changedAt)
     {
+        RequireUnawardedLifeExperiences(category);
         var selection = FoundationalSelections.SingleOrDefault(value => value.Category == category);
         if (selection is null)
         {

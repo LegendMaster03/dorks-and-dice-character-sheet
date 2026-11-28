@@ -11,7 +11,8 @@ namespace CharacterSheet.Application.Characters;
 /// that a grant has been committed. Consumers must recheck under their lock.
 /// </summary>
 public sealed record LifeExperienceNativePlan(bool Ready, string Status,
-    long CharacterRevision, long? OriginRevision, JsonNode? NativeResponse = null);
+    long CharacterRevision, long? OriginRevision, JsonNode? NativeResponse = null,
+    VerifiedLifeExperienceGrantPlan? GrantPlan = null);
 
 /// <summary>
 /// Internal integration boundary for A (training), B (acquisition) and D
@@ -120,6 +121,15 @@ public sealed class CharacterLifeExperienceNativePlans(
                 operation == "check" && !Matches("checkEventId", checkEventId!))
                 return Block("native-plan-identity-mismatch", originRevision, response);
 
+            if (operation == "plan")
+            {
+                var plan = new VerifiedLifeExperienceGrantPlan(characterId, revision, originRevision,
+                    draft.RulesetId, draft.Fingerprint, draft.Proposal,
+                    JsonSerializer.SerializeToElement(nativeResult, JsonOptions));
+                if (!plan.TryReadGrants(out _))
+                    return Block("invalid-native-grant-plan", originRevision);
+                return new(true, "verified-detached-plan", revision, originRevision, response, plan);
+            }
             return new(true, "verified-detached-plan", revision, originRevision, response);
         }
         catch (RulesCoreGatewayException e)

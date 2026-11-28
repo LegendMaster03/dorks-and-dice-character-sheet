@@ -30,6 +30,7 @@ public static class CharacterLifeExperienceDraftEndpoints
         LifeExperienceDraftStatus.ReadOnly => Error(403, "character_archived_read_only"),
         LifeExperienceDraftStatus.Invalid => Error(400, "invalid_life_experience_draft"),
         LifeExperienceDraftStatus.Conflict => Error(409, "life_experience_revision_or_rules_conflict"),
+        LifeExperienceDraftStatus.AlreadyEarned => Error(409, "life_experiences_already_earned"),
         LifeExperienceDraftStatus.InventoryVerificationUnavailable => Error(422, "life_experience_inventory_verification_unavailable"),
         _ => Error(503, "life_experience_rules_unavailable")
     };
