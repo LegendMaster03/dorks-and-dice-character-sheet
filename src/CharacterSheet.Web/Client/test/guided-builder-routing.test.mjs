@@ -400,3 +400,57 @@ test("committed native Origin completes construction without asserting full mech
         "An unresolved legacy Species selection prevents claiming reconciliation.");
 });
 
+
+test("native class readiness requires authoritative configuration evidence", () => {
+    const builder = readyBuilder();
+    builder.build.progressionEntries = [{ ...builder.build.progressionEntries[0], ruleConceptKey: "class.warlock" }];
+    const section = mechanics => getGuidedBuilderSectionStates(builder, mechanics)
+        .find(value => value.id === "class");
+    assert.equal(section({}).status, "incomplete");
+    for (const status of ["incomplete", "invalid", "unavailable"]) {
+        assert.equal(section({ nativeClassConfiguration: {
+            status, requirements: ["advancement.class.warlock.invocations:1"], issues: []
+        }}).status, "incomplete");
+    }
+    assert.match(section({ nativeClassConfiguration: {
+        status: "incomplete", requirements: ["advancement.class.warlock.invocations:1"], issues: []
+    }}).detail, /Invocation points: 1 remaining/);
+    assert.equal(section({ nativeClassConfiguration: {
+        status: "resolved", requirements: [], issues: []
+    }}).status, "resolved");
+    builder.build.progressionEntries = [];
+    assert.equal(section({}).status, "incomplete");
+});
+
+test("guided ability drafts survive refresh and unrelated saves without becoming saved scores", async () => {
+    const { createGuidedAbilityDrafts } = await import("../.test-dist/features/abilities/ability-stats.js");
+    const drafts = createGuidedAbilityDrafts();
+    drafts.write("strength", "10", "14");
+    drafts.write("dexterity", "", "16");
+    assert.deepEqual(drafts.read("strength", "10"), { value: "14", dirty: true, changed: false });
+    assert.deepEqual(drafts.read("dexterity", ""), { value: "16", dirty: true, changed: false });
+    assert.deepEqual(drafts.read("strength", "12"), { value: "14", dirty: true, changed: true });
+    assert.deepEqual(drafts.read("strength", "14"), { value: "14", dirty: false, changed: false });
+    assert.deepEqual(drafts.read("dexterity", ""), { value: "16", dirty: true, changed: false });
+    drafts.discard("dexterity");
+    assert.equal(drafts.read("dexterity", "").dirty, false);
+    assert.equal(createGuidedAbilityDrafts().read("strength", "10").value, "10");
+});
+
+test("establishment review distinguishes historical receipt, missing receipt and unavailable authority", async () => {
+    const { decodeEstablishmentReview } = await import("../.test-dist/features/guided/establishment-review.js");
+    assert.deepEqual(decodeEstablishmentReview({ status: "NotRecorded", receipt: null,
+        issues: ["establishment-not-recorded"], effectiveMechanicsReady: false }),
+        { kind: "not-recorded", issues: ["establishment-not-recorded"] });
+    assert.deepEqual(decodeEstablishmentReview({ status: "AlreadyEstablished",
+        receipt: { requestId: "test-receipt", committedCharacterRevision: 5,
+            committedOriginRevision: 1, deferredContent: ["spell-catalog"], establishedAt: "now" },
+        effectiveMechanicsReady: false }),
+        { kind: "established", deferredContent: ["spell-catalog"], gameplayReady: false });
+    assert.equal(decodeEstablishmentReview({ status: "AlreadyEstablished", receipt: null,
+        effectiveMechanicsReady: false }).kind, "unavailable");
+    assert.equal(decodeEstablishmentReview({ status: "VerificationUnavailable", receipt: null,
+        issues: ["establishment-verifier-unavailable"], effectiveMechanicsReady: false }).kind, "blocked");
+    assert.equal(decodeEstablishmentReview({ status: "NotRecorded", receipt: null,
+        effectiveMechanicsReady: true }).kind, "unavailable");
+});

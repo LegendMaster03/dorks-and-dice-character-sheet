@@ -117,7 +117,8 @@ public sealed record CharacterStateView(
     CharacterProfileView? Profile = null,
     IReadOnlyList<CharacterCurrencyBalanceView>? CurrencyBalances = null,
     IReadOnlyList<CharacterArtAssetView>? ArtAssets = null,
-    int? AdvancementProgress = null);
+    int? AdvancementProgress = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] long? MutationRevision = null);
 
 public sealed record CharacterStateResult(
     CharacterStateAccessStatus Status,
@@ -304,7 +305,8 @@ public sealed class CharacterStateService(
         Guid characterId,
         IReadOnlyList<CharacterInventoryConsumption> consumptions,
         IReadOnlyList<CharacterInventoryAddition> additions,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default,
+        Guid? operationId = null) =>
         MutateAsync(
             characterId,
             (changedAt, token) => stateStore.ApplyInventoryTransactionAsync(
@@ -312,7 +314,8 @@ public sealed class CharacterStateService(
                 consumptions,
                 additions,
                 changedAt,
-                token),
+                token,
+                operationId),
             cancellationToken);
 
     public Task<CharacterStateResult> UpdateInventoryItemOccurrenceAsync(
@@ -711,7 +714,7 @@ public sealed class CharacterStateService(
                     value.CreatedAt,
                     value.UpdatedAt))
                 .ToArray(),
-            root.AdvancementProgress);
+            root.AdvancementProgress, root.MutationRevision);
     private static CharacterRulesInputKind ParseRulesInputKind(string value) =>
         value?.Trim() switch
         {

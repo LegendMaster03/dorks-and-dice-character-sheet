@@ -483,7 +483,7 @@ function renderInventoryChooser(
         return section;
     }
     if (chooser.results.length === 0) {
-        section.append(createElement("p", "dd-routine-empty", "No matching items."));
+        section.append(createElement("p", "dd-routine-empty", "No selectable items matched in the active native catalog. Content may not yet be published; this is not an invalid character selection."));
         return section;
     }
 

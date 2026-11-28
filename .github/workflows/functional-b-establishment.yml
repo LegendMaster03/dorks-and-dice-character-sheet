@@ -1,0 +1,63 @@
+name: Workstream B / Exact authority and persistence acceptance
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  establishment:
+    if: github.event.pull_request.head.ref == 'feature/functional-b-establishment-20261128'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: LegendMaster03/dorks-and-dice-rules-core
+          ref: c1f9e35874ac11a34c749ca0d47e1dd57b7e64c1
+          path: rules-core
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: LegendMaster03/dorks-and-dice-site
+          ref: aa15e85c5edf032275320b20442fe6c09501be5f
+          path: site
+          persist-credentials: false
+      - name: Verify revisions
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          test "$(git -C rules-core rev-parse HEAD)" = "c1f9e35874ac11a34c749ca0d47e1dd57b7e64c1"
+          test "$(git -C site rev-parse HEAD)" = "aa15e85c5edf032275320b20442fe6c09501be5f"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Start disposable PostgreSQL
+        run: |
+          docker run -d --name functional-b-postgres -p 127.0.0.1:55433:5432 \
+            -e POSTGRES_DB=character_sheet_test -e POSTGRES_USER=character_sheet_test \
+            -e POSTGRES_PASSWORD=character_sheet_test postgres:18
+          for i in {1..40}; do
+            if docker exec functional-b-postgres pg_isready -U character_sheet_test -d character_sheet_test; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Test actual native Core and Sheet PostgreSQL establishment
+        env:
+          RULES_CORE_CONTENT_ROOT: ${{ github.workspace }}/rules-core/data/rulesets
+          ConnectionStrings__CharacterSheet: Host=127.0.0.1;Port=55433;Database=character_sheet_test;Username=character_sheet_test;Password=character_sheet_test
+        run: >-
+          dotnet test tests/CharacterSheet.IntegrationTests/CharacterSheet.IntegrationTests.csproj
+          --configuration Release
+          --filter 'FullyQualifiedName~FunctionalB_|FullyQualifiedName~CharacterEstablishmentPersistenceTests|FullyQualifiedName~NativeOriginInitialActivationTests'
+          -p:BuildClient=false
+          -p:RulesCoreCheckout="$GITHUB_WORKSPACE/rules-core"
+          -p:DefineConstants=PILLAR2_PHASE5_ORIGIN%3BPILLAR2_CURRENT_ORIGIN%3BFUNCTIONAL_B_ESTABLISHMENT
+      - name: Cleanup
+        if: always()
+        run: docker rm -f functional-b-postgres 2>/dev/null || true

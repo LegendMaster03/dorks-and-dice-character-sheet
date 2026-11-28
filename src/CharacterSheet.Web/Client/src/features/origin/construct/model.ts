@@ -395,7 +395,7 @@ export function toValidation(issues: readonly NativeIssue[]): ValidationIssue[] 
         if (seen.has(id)) continue; seen.add(id);
         const severity = x.severity === "Incomplete" ? "incomplete" : x.severity === "Unresolved" ? "unavailable"
             : x.severity === "Conflict" ? "conflict" : "invalid";
-        result.push({ id, severity, message: x.detail, decision: { id: "configuration", label: "Review configuration" } });
+        result.push({ id, severity, message: x.path ? x.detail + " Affected requirement: " + x.path + "." : x.detail, decision: { id: "configuration", label: "Review configuration" } });
     }
     return result;
 }

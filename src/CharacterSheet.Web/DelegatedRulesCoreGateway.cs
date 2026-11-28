@@ -48,6 +48,18 @@ public sealed class DelegatedRulesCoreGateway(
         SendJsonAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/characters/project",
             JsonContent.Create(request, options: JsonOptions), cancellationToken);
 
+    public Task<JsonNode> ProjectNativeEffectiveStateBaselineAsync(JsonElement request, CancellationToken cancellationToken = default) =>
+        SendJsonAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/characters/effective-state-baseline",
+            JsonContent.Create(request, options: JsonOptions), cancellationToken);
+
+    public Task<JsonNode> ProjectNativeEffectiveStateAsync(JsonElement request, CancellationToken cancellationToken = default) =>
+        SendJsonAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/characters/effective-state",
+            JsonContent.Create(request, options: JsonOptions), cancellationToken);
+
+    public Task<JsonNode> ResolveNativeCharacterTrainingAsync(JsonElement request, CancellationToken cancellationToken = default) =>
+        SendJsonAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/characters/training/resolve",
+            JsonContent.Create(request, options: JsonOptions), cancellationToken);
+
     /// <summary>
     /// Forward only user-scoped Site delegation, never a browser-provided
     /// upstream token or a synthetic campaign/DM authority.
@@ -90,6 +102,16 @@ public sealed class DelegatedRulesCoreGateway(
         SendJsonAsync<JsonNode>(HttpMethod.Get, "/api/mechanics/v1/origins/construct/components/" + Uri.EscapeDataString(definitionId) + "/configuration?" +
             "fingerprint=" + Uri.EscapeDataString(fingerprint), null, cancellationToken);
 
+    public Task<JsonNode> PreviewVerifiedBiologicalOriginAsync(
+        JsonElement request, CancellationToken cancellationToken = default) =>
+        SendJsonAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/origins/biological/verified-preview",
+            JsonContent.Create(request, options: JsonOptions), cancellationToken);
+
+    public Task<JsonNode> PlanVerifiedConstructOperatingAsync(
+        JsonElement request, CancellationToken cancellationToken = default) =>
+        SendJsonAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/origins/construct/operating/plan",
+            JsonContent.Create(request, options: JsonOptions), cancellationToken);
+
     public Task<JsonNode> PreviewNativeConstructAsync(JsonElement request, CancellationToken cancellationToken = default) =>
         SendJsonAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/origins/construct/preview",
             JsonContent.Create(request, options: JsonOptions), cancellationToken);
@@ -97,6 +119,23 @@ public sealed class DelegatedRulesCoreGateway(
     public Task<JsonNode> PreviewNativeLifeExperiencesAsync(JsonElement request, CancellationToken cancellationToken = default) =>
         SendJsonAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/origins/life-experiences/preview",
             JsonContent.Create(request, options: JsonOptions), cancellationToken);
+
+    // Preserve a structured 422 from verified endpoints for blocked-plan review.
+    // A caller must inspect the response and never apply a rejected plan.
+    public async Task<JsonNode> VerifyNativeLifeExperiencePlanAsync(JsonElement request, CancellationToken cancellationToken = default) =>
+        await SendJsonCoreAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/origins/life-experiences/verified-plan",
+            JsonContent.Create(request, options: JsonOptions), cancellationToken, allowUnprocessable: true)
+        ?? throw new RulesCoreGatewayException("Rules Core returned an empty response.");
+
+    public async Task<JsonNode> ResolveNativeScopedLifeExperienceCheckAsync(JsonElement request, CancellationToken cancellationToken = default) =>
+        await SendJsonCoreAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/origins/life-experiences/scoped-check/resolve",
+            JsonContent.Create(request, options: JsonOptions), cancellationToken, allowUnprocessable: true)
+        ?? throw new RulesCoreGatewayException("Rules Core returned an empty response.");
+
+    public async Task<JsonNode> ResolveNativeCharacterTrainingAsync(JsonElement request, CancellationToken cancellationToken = default) =>
+        await SendJsonCoreAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/characters/training/resolve",
+            JsonContent.Create(request, options: JsonOptions), cancellationToken, allowUnprocessable: true)
+        ?? throw new RulesCoreGatewayException("Rules Core returned an empty response.");
 
     public Task<JsonNode> GetNativeHarvestingCatalogAsync(
         string fingerprint, CancellationToken cancellationToken = default) =>
@@ -213,7 +252,8 @@ public sealed class DelegatedRulesCoreGateway(
         HttpMethod method,
         string targetPath,
         HttpContent? content,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool allowUnprocessable = false)
         where T : class
     {
         var timingContext = httpContextAccessor.HttpContext;
@@ -274,7 +314,7 @@ public sealed class DelegatedRulesCoreGateway(
             {
                 CharacterSheetServerTiming.AppendDownstreamRulesCoreMetrics(timingContext, response);
 
-                if (!response.IsSuccessStatusCode)
+                if (!response.IsSuccessStatusCode && !(allowUnprocessable && (int)response.StatusCode == 422))
                 {
                     timingOutcome = $"http-{(int)response.StatusCode}";
                     logger.LogWarning(
@@ -297,7 +337,11 @@ public sealed class DelegatedRulesCoreGateway(
                         throw new RulesCoreGatewayException("Rules Core returned an empty response.");
                     }
 
-                    timingOutcome = "ok";
+                    timingOutcome = response.IsSuccessStatusCode ? "ok" : "http-422";
+                    // Never return an apparently successful verified plan from a
+                    // rejected HTTP response, even if the upstream body is malformed.
+                    if (!response.IsSuccessStatusCode && value is JsonObject rejected)
+                        rejected["hostRejected"] = true;
                     return value;
                 }
                 catch (Exception exception) when (exception is JsonException

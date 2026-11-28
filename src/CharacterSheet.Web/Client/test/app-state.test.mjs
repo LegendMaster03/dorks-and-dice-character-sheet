@@ -583,3 +583,21 @@ test("presentation state ignores stale out-of-order responses and fails independ
     assert.equal(state.routine.status, "error");
     assert.equal(state.screen.kind, "rich-character");
 });
+test("guided structural save invalidates earlier readiness projection", () => {
+    let state = createInitialState({ kind: "character", characterId });
+    state = reduceAppState(state, { type: "character-loaded", character: rich });
+    state = reduceAppState(state, { type: "builder-loaded", build });
+    state = reduceAppState(state, { type: "guided-builder-opened" });
+    state = reduceAppState(state, { type: "presentation-load-started", requestId: 3, withEquipment: true });
+    state = reduceAppState(state, { type: "selection-saved", build: { ...build } });
+    const projection = { advancement: { occurrences: [] }, mechanics: {
+        nativeClassConfiguration: { status: "resolved", requirements: [], issues: [] }
+    }};
+    state = reduceAppState(state, { type: "presentation-loaded", requestId: 3, presentation: projection });
+    assert.equal(state.presentation.status, "loading");
+    assert.equal(state.presentation.mechanics, null);
+    state = reduceAppState(state, { type: "presentation-load-started", requestId: 4, withEquipment: true });
+    state = reduceAppState(state, { type: "presentation-loaded", requestId: 4, presentation: projection });
+    assert.equal(state.presentation.status, "ready");
+    assert.equal(state.presentation.mechanics.nativeClassConfiguration.status, "resolved");
+});

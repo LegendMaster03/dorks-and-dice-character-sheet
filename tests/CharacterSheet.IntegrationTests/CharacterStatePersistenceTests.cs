@@ -535,4 +535,52 @@ public sealed class CharacterStatePersistenceTests
             Assert.Equal(0, await deletion.CharacterNotes.CountAsync());
         }
     }
+    [Fact]
+    public async Task InventoryTransactionReceiptSurvivesRetryAndRemoval()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = database.CreateOptions();
+        var characterId = Guid.NewGuid();
+        var operationId = Guid.NewGuid();
+        var additions = new[] {
+            new CharacterInventoryAddition(null, "Antenna", 1),
+            new CharacterInventoryAddition(null, "Hide", 2)
+        };
+        await using (var setup = new CharacterSheetDbContext(options))
+        {
+            await setup.Database.MigrateAsync();
+            await new PostgresCharacterSheetStore(setup).GetOrCreateAsync(characterId);
+        }
+
+        async Task Apply()
+        {
+            await using var context = new CharacterSheetDbContext(options);
+            await new PostgresCharacterStateStore(context).ApplyInventoryTransactionAsync(
+                characterId, [], additions, DateTimeOffset.UtcNow, operationId: operationId);
+        }
+
+        // Concurrent identical submissions and a subsequent fresh context
+        // must observe one logical award, not three independent additions.
+        await Task.WhenAll(Apply(), Apply());
+        await Apply();
+        await using (var check = new CharacterSheetDbContext(options))
+        {
+            var state = new PostgresCharacterStateStore(check);
+            var saved = (await state.GetAsync(characterId))!;
+            Assert.Equal(2, saved.InventoryItemOccurrences.Count);
+            var antenna = Assert.Single(saved.InventoryItemOccurrences, x => x.CustomName == "Antenna");
+            Assert.Equal(1, antenna.Quantity);
+            Assert.Equal(2, Assert.Single(saved.InventoryItemOccurrences, x => x.CustomName == "Hide").Quantity);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                state.ApplyInventoryTransactionAsync(characterId, [],
+                    [new CharacterInventoryAddition(null, "Antenna", 2)],
+                    DateTimeOffset.UtcNow, operationId: operationId));
+            await state.RemoveInventoryItemOccurrenceAsync(characterId, antenna.Id, DateTimeOffset.UtcNow);
+        }
+        await Apply();
+        await using var final = new CharacterSheetDbContext(options);
+        var remaining = (await new PostgresCharacterStateStore(final).GetAsync(characterId))!;
+        Assert.Equal("Hide", Assert.Single(remaining.InventoryItemOccurrences).CustomName);
+    }
+
 }

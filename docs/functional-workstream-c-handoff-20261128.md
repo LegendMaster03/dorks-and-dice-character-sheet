@@ -1,0 +1,83 @@
+# Workstream C — Life Experiences handoff (2026-11-28)
+
+## Disposition
+
+Partial implementation, not accepted for merge or deployment. Combined guided drafting, native candidate preview, signed persisted-source verification, and an atomic establishment grant participant are implemented. Native content/identity verification and cross-workstream authority integration still prevent complete production acquisition and gameplay. No invented rules, items, duplicate policies or preview-derived earned grants.
+
+## Exact revisions
+
+| Repository | Pinned starting revision | Implementation revision |
+| --- | --- | --- |
+| Character Sheet | `afe1e3395adef65914817d3fdcf2ffbdddcd5a29` | `d5f72cb07a66a5cc85b4bf06f3412cc8124de997` (code before this documentation commit) |
+| Rules Core | `b1def19cdd83c2014e705f59a1b5fd8b6c5e7cbc` | `dca683bdfa461d0960338747b4b28d56182fd591` |
+| Site | `aa15e85c5edf032275320b20442fe6c09501be5f` | unchanged |
+
+Both implementation repositories use `feature/functional-c-life-experiences-20261128`. Draft [Sheet PR #87](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/pull/87) and [Core PR #222](https://github.com/LegendMaster03/dorks-and-dice-rules-core/pull/222) exist solely for isolated review and CI. No main mutation, merge, deployment or provisioned signing secret.
+
+## Guided drafting and native contracts
+
+- The specialized Life Experiences workspace is mounted in guided and ordinary editing. Upbringing and Background share a source picker, descriptions, cultural parent discovery, recursive choices/benefits, exact native offered Skill/Competency/tool/language paths, candidate provenance and item intentions. Native explicit child relationships supply optional training hierarchy; without them, the UI uses native eligible IDs without inventing hierarchy.
+- GET/PUT `/api/characters/{characterId}/life-experiences/draft` verifies Site ownership, editing lifecycle, source identity/selectability, exact ruleset fingerprint and root mutation revision. Canonical source identities remain foundational selections. JSONB `LifeExperienceDraftJson` stores ruleset/fingerprint and choice paths, not grants. The UI invalidates dependent choices, retains unrelated choices and requires explicit review of stale inactive choices. Unrelated choice preservation is not a claim that a stale choice remains valid.
+- `/origins/life-experiences/preview` remains browser-accessible through the existing authenticated bridge; previews are not earned. Server-only delegated operations reach `/origins/life-experiences/verified-plan`, `/origins/life-experiences/scoped-check/resolve`, and `/characters/training/resolve`. Structured 422 responses are preserved as rejected diagnostic evidence, never as successful plans. No public proxy for the latter three operations.
+
+## Independent source verification
+
+Sheet `SiteLifeExperiencePlanEvidenceIssuer` reloads owner authorization, exact persisted draft and canonical selection rows, and existing authorized Origin or explicit absence of one. It attests the actual actor, character, root revision, Origin revision, ruleset, fingerprint, selected paths and occurrence seed IDs. Core `SignedLifeExperienceAuthorityProvider` validates the signature, purpose, expiry, redeemed actor, request identity and exact proposal. Core derives selected and inherited source occurrences using native source hierarchy and stable hashes of source identity and persisted selection-row GUID. Core adds a character revision to the verified plan contract; revision zero denotes no committed Origin and is only accepted with explicit signed evidence. Sheet rereads the draft and Origin after native evaluation, including rejected responses.
+
+Architecture decision for integration review: use a short-lived (maximum 120 seconds) HMAC-SHA256 attestation from the trusted Sheet server, with a dedicated 32-byte base64-encoded shared secret configured as `CharacterAuthority__LifeExperiencesSigningKey` on both services. Never put the secret in Git, a browser, or a public API. Missing configuration fails closed. This is bounded snapshot authority, not an independent real-time Core database read, asymmetric proof, or distributed transaction. B must retain CAS, authorization recheck and exact revision binding when committing; integration must review cross-service credential and revocation semantics. No configuration was changed on deployed services.
+
+The provider independently verifies persisted source/choice evidence, **not** unpublished ordinary items or unverified open-language identities or contextual eligibility. Those proofs remain denied; actual native resolver reports the affected requirements and withholds the entire earned projection. Do not use an unconditional context predicate, guessed inventory ID or narrative declaration as a substitute for verification.
+
+## Choice and grant persistence
+
+- Drafts are editable only before acquisition. Once an immutable receipt exists, both the draft mutation and legacy source mutation paths fail closed. Root lock checks use actual database state rather than an EF cached entity; stale tracked revisions cannot bypass CAS.
+- `CharacterLifeExperienceNativePlans.VerifyPlanAsync(characterId, expectedCharacterRevision, expectedOriginRevision, cancellationToken)` returns a detached `VerifiedLifeExperienceGrantPlan` only after exact identity, uncommitted result, native earned projection and structural validation. No successful plan can come from a 422 or unresolved result.
+- `PostgresCharacterLifeExperienceGrantStager.StageAsync(db, establishmentRequestId, plan, recordedAt, cancellationToken)` requires B's existing transaction, locks the same root, verifies root revision, exact saved proposal, source occurrences and committed Origin. When plan Origin revision is zero, B must stage the new revision-one Origin first. It stages ordinary inventory items and currency together with immutable JSONB `LifeExperienceGrantReceiptJson`, recording native grant provenance, plan identity, source choices and awarded item occurrence IDs. It does not save changes, start/commit another transaction, or add permanent numerical modifiers. It refuses duplicate staging; B owns overall replay handling, commit and rollback. Its native item/currency persistence fixture is test-only and is not evidence that any native package item has become available.
+- Receipt contains historical source-only native grant information. Item occurrences subsequently behave as ordinary inventory and may be spent or traded. Training/qualification/language/scoped evidence stays source-attributed and is not re-awarded upon advancement. Native proficiency and rank distinctions and native overlap replacements remain unchanged. Current production package cannot issue the successful plan needed for this writer.
+
+## Cross-workstream integration
+
+| Workstream | Interface and outstanding responsibility |
+| --- | --- |
+| A | `ResolveTrainingAsync(characterId, expectedCharacterRevision)`; consume native composed training and receipt source evidence exactly once. The whole-character training authority provider still needs verified Origin/Class/other-source evidence and approved duplicate alternatives, never browser-asserted grants. There is no registered production provider or integrated effective projection yet. |
+| B | Call the explicit-revision `VerifyPlanAsync` before establishing. Adapt successful `GrantPlan` into B's `ICharacterEstablishmentParticipantWriter` and call the stager inside B's shared transaction after staging initial Origin, before root mutation/SaveChanges advances the verified revision. Bind request ID, character/revisions, ruleset/fingerprint and participant payload. B owns aggregate plan verification, owner/lifecycle and catalog rechecks, ordering, all-source overlap composition, idempotent receipt, rollback, replay and final establishment. Adapter registration is pending integration with B's separate branch. Never independently commit a partial acquisition. |
+| D | `ResolveScopedCheckAsync(characterId, expectedCharacterRevision, checkEventId)`; supply authoritative recorded check event, task, ordinary total and proficiency contribution. Production scoped-check provider and actual gameplay event integration remain missing; use native scope resolver rather than permanent training mutation. |
+| E | `renderLifeExperiences(mode?)` and `createExperienceWorkflow`; preserve specialized workspace; expose explicit unverified/content-blocked state in overall readiness. Saved choices and preview are not establishment. Explicit reload after external mutation is still required. |
+
+## Content and implementation blockers
+
+1. The native ordinary item catalog is unpublished. Draft PUT currently rejects supplied startingItemIds with 422 (including fabricated identities), and native verification denies ordinary item proof. Sage requires ink bottle, quill, small knife, scholarly correspondence, common clothes and grants 10 gp. Criminal requires crowbar, dark common clothes with hood, pouch and grants 15 gp. The currencies and otherwise valid grants remain unearned under all-or-nothing verification. Preserve authored item intentions and valid choices. No custom item or placeholder substitution.
+2. Street-Raised formative community language needs independent applicable context; open language identities require independent verified identity even without a constraint. Native language catalog is incomplete. No invented language authority. Unpublished learned spells, feats and other unresolved item references remain unverified when encountered. Sage is approved 2014-derived Arcana/History, one language and Researcher; Criminal is Deception/Stealth, Thieves' Tools and one gaming-set qualification, not a synthetic 2024 version.
+3. Whole-character training and scoped-check authority providers are implementation gaps, not missing native mechanics. Core already provides the composer and scoped resolver. A/B/D must supply complete independently earned sources and actual recorded event inputs. Scoped Stonecunning/Artificer's Lore and Wood Elf/Drow Survival require qualifying activity; location alone is insufficient. No permanent training conversion.
+4. Source-only plan provider requires the agreed secure deployment configuration; no key has been provisioned. B's aggregate verifier and registration of the stager are not included on this independent branch. End-to-end verification, establishment and gameplay remain unaccepted.
+5. Full independent Skill/Competency hierarchy discovery is unavailable when the native character projection lacks relationships. UI falls back to exact native eligible IDs. Browser validation has not reached the Life Experiences workspace because an earlier Biological Origin checkbox fails.
+
+## Shared files and migrations
+
+Sheet shared files: `CharacterSheetRoot.cs`, `CharacterSheetDbContext.cs`, `CharacterSheetDbContextModelSnapshot.cs`, `PostgresCharacterBuildStore.cs`, `CharacterBuildService.cs`, `INativeRulesCoreGateway.cs`, `DelegatedRulesCoreGateway.cs`, `Program.cs`, client `app.ts`, `ui/sheet.ts`, `ui/sheet-contracts.ts`, `package.json`. New migrations `20261128170600_AddLifeExperienceDraft` and `20261128224000_AddLifeExperienceGrantReceipt`. Reconcile snapshot/migration ordering with concurrent A/B/D edits. Feature-specific files include `features/life-experiences`, draft service/store/endpoints, detached native plans, issuer, verified grant plan/stager and domain exception.
+Core shared files: `NativeLifeExperienceEndpoints.cs`, `Program.cs`; new `SignedLifeExperienceAuthorityProvider.cs` and corresponding host tests. Preserve concurrent changes and optional fail-closed DI behavior.
+
+## Validation evidence
+
+| Revision | Workflow | Result |
+| --- | --- | --- |
+| Sheet `c4ba9e136940792bc101a0d41dca32be68e4b2d7` | [Validate](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46196093046), [native smoke](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46196092965), [historical pinned integration](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46196092957) | Passed |
+| Sheet same SHA | [Three-service browser](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46196092993) | Failed earlier Biological Origin checkbox (Constitution; Locator.check timeout after control disabled). B reports same failure on its branch. Not evidence of a C-specific defect or proof of baseline behavior. |
+| Core `43f4a93fd535e5cfea31b1af2ec4794220d953cd` | [Structure](https://github.com/LegendMaster03/dorks-and-dice-rules-core/actions/runs/46197920593), [native API](https://github.com/LegendMaster03/dorks-and-dice-rules-core/actions/runs/46197920636) | Passed |
+| Sheet `4e3bc5fc387691ccb1449e5e9ba0556ef546252a` | [Validate](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46197995479), [native smoke](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46197995456), [historical pinned integration](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46197995493) | Passed |
+| Sheet `6d0576e0f5805d34bb3538b184d807cffc232234` | [Validate](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46198349501), [native smoke](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46198349524), [historical pinned integration](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46198349514) | Passed |
+| Core `dca683bdfa461d0960338747b4b28d56182fd591` | [Structure](https://github.com/LegendMaster03/dorks-and-dice-rules-core/actions/runs/46198394440), [native API](https://github.com/LegendMaster03/dorks-and-dice-rules-core/actions/runs/46198394505) | Passed |
+| Sheet `d5f72cb07a66a5cc85b4bf06f3412cc8124de997` | Stale EF tracked-state regression and strengthened root CAS | New code revision; CI result not yet confirmed at documentation preparation |
+
+Initial frontend parsing failure corrected in prior handoff revision. Existing smoke uses Core main; historical pinned integration uses earlier Core revision. Neither establishes exact new cross-repository signed issuer/provider acceptance. Local checkout DNS and .NET SDK were unavailable; remote CI was used.
+
+### Acceptance coverage
+
+- Real native Core host tests: signed Street-Raised/Sage and Street-Raised/Criminal, candidate benefit/proficiency/competency attribution, actual duplicate Skill/tool alternatives, authored cultural parent chain, exact request matching, expired/tampered/wrong-purpose evidence, blocked item/context requirements and no earned projection. Existing native tests also exercise nested selection and scoped qualifying/nonqualifying cases; production event integration is untested.
+- Sheet frontend model/transport tests: source clearing, nested dependency invalidation, stale revision/response binding, draft/preview separation. Full browser UI interaction remains unaccepted.
+- New PostgreSQL tests: concurrent CAS, reload, source change and unrelated-choice retention, unowned/archived character denial, unauthorized inventory rejection, fingerprint conflict, source-only receipt and item/currency persistence via synthetic verified fixture, stale revision rejection, rollback, duplicate staging, advancement persistence and acquired source immutability. New cached-entity regression awaits its own CI.
+- Remaining acceptance: exact new Sheet/Core/Site integration with independent signed issuer-to-provider path; B aggregate transaction/receipt replay and initial Origin staging; A complete native training and class/other source overlaps; D independently verified scoped check execution; all relevant browser creation, source changes, reload and advancement flows. Verify blocked expected behavior for unpublished item/language/spell content rather than forcing success.
+
+## Integration instructions
+
+Integrate on dedicated shared branch; use exact revisions above, reconcile B root lock/initial Origin ordering and A/D shared gateway contracts. Review the signing approach before provisioning secrets; do not enable an incomplete establishment path. Run `npm run build` in Client, `dotnet test dorks-and-dice-character-sheet.slnx --configuration Release -p:BuildClient=false` against disposable PostgreSQL, full Core native API suite, and exact integrated three-service acceptance. Re-pin existing integration workflows to the agreed candidate revisions or add a dedicated integration workflow. Do not merge/deploy based on this partial handoff.

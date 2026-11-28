@@ -20,6 +20,7 @@ import type { HarvestingCraftingWorkflow } from "../features/harvesting/harvesti
 import type { AdvancementCandidateTarget } from "../features/advancement/advancement-workflow.js";
 
 export interface StructuralCharacterHandlers extends CharacterBuilderHandlers {
+    guidedAbilityDrafts?: import("../features/abilities/ability-stats.js").GuidedAbilityDrafts;
     setAdvancementLevel(occurrenceId: string, level: number): void;
     setBaseAbilityScore(abilityKey: CharacterAbilityKey, score: number): void;
     clearBaseAbilityScore(abilityKey: CharacterAbilityKey): void;
@@ -114,6 +115,9 @@ export interface FeatCharacterHandlers {
 }
 
 export interface CharacterSheetHandlers {
+    renderLifeExperiences?(mode?: "equipment"): HTMLElement;
+    establishmentReview?: import("../features/guided/establishment-review.js").EstablishmentReview;
+    refreshEstablishmentReview?(): void;
     renderExperiencePicker?(kind: ExperienceKind): HTMLElement;
     upbringingLabel?(id: string): string | undefined;
     structural: StructuralCharacterHandlers;

@@ -30,7 +30,9 @@ public sealed record RulesCoreCharacterHitPointGainInput(
 public sealed record RulesCoreCharacterChoiceOptionView(
     string Value,
     string DisplayName,
-    string? ConceptKey);
+    string? ConceptKey,
+    string? EligibilityStatus = null,
+    IReadOnlyList<string>? EligibilityRequirements = null);
 
 public sealed record RulesCoreCharacterChoiceView(
     string ChoiceKey,

@@ -16,7 +16,8 @@ public sealed class CharacterAuthorizedOriginState
 
     public CharacterAuthorizedOriginState(Guid characterId, string rulesetId,
         string fingerprint, string profileJson, long? sourceDraftRevision,
-        DateTimeOffset recordedAt, string? evaluatedProjectionJson = null)
+        DateTimeOffset recordedAt, string? evaluatedProjectionJson = null,
+        string? constructionEvidenceJson = null)
     {
         if (characterId == Guid.Empty)
             throw new ArgumentException("Site Character ID is required.", nameof(characterId));
@@ -26,6 +27,7 @@ public sealed class CharacterAuthorizedOriginState
             ?? throw new ArgumentException("A native catalog fingerprint is required.", nameof(fingerprint));
         ProfileJson = ValidateProfileJson(profileJson);
         EvaluatedProjectionJson = ValidateProjectionJson(evaluatedProjectionJson);
+        ConstructionEvidenceJson = constructionEvidenceJson is null ? null : ValidateProfileJson(constructionEvidenceJson);
         if (sourceDraftRevision is < 1)
             throw new ArgumentOutOfRangeException(nameof(sourceDraftRevision));
         SourceDraftRevision = sourceDraftRevision;
@@ -44,6 +46,8 @@ public sealed class CharacterAuthorizedOriginState
     /// a stored projection by itself is not an effective entitlement.
     /// </summary>
     public string? EvaluatedProjectionJson { get; private set; }
+    // Exact verified custom creation input/result; never a live power/fuel claim.
+    public string? ConstructionEvidenceJson { get; private set; }
     public long Revision { get; private set; }
     public long? SourceDraftRevision { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }

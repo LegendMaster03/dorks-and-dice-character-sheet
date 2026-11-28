@@ -386,6 +386,7 @@ partial class CharacterSheetDbContextModelSnapshot : ModelSnapshot
                 .HasMaxLength(200).HasColumnType("character varying(200)");
             b.Property<string>("ProfileJson").IsRequired().HasColumnType("jsonb");
             b.Property<string>("EvaluatedProjectionJson").HasColumnType("jsonb");
+            b.Property<string>("ConstructionEvidenceJson").HasColumnType("jsonb");
             b.Property<long>("Revision").HasColumnType("bigint");
             b.Property<string>("RulesetId").IsRequired()
                 .HasMaxLength(160).HasColumnType("character varying(160)");
@@ -434,6 +435,38 @@ partial class CharacterSheetDbContextModelSnapshot : ModelSnapshot
             b.HasIndex("CharacterId", "CommittedRevision").IsUnique()
                 .HasDatabaseName("UX_character_innate_spell_ledger_receipts_Revision");
             b.ToTable("character_innate_spell_ledger_receipts");
+        });
+
+        modelBuilder.Entity("CharacterSheet.Domain.Characters.CharacterConstructOperatingEvent", b =>
+        {
+            b.Property<Guid>("CharacterId").HasColumnType("uuid");
+            b.Property<Guid>("EventId").HasColumnType("uuid");
+            b.Property<long>("OriginRevision").HasColumnType("bigint");
+            b.Property<long>("OperatingRevision").HasColumnType("bigint");
+            b.Property<long>("ReviewedCharacterRevision").HasColumnType("bigint");
+            b.Property<string>("RulesetId").IsRequired().HasMaxLength(160).HasColumnType("character varying(160)");
+            b.Property<string>("Fingerprint").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)");
+            b.Property<string>("SourceEvidenceId").IsRequired().HasMaxLength(320).HasColumnType("character varying(320)");
+            b.Property<string>("PresetJson").IsRequired().HasColumnType("jsonb");
+            b.Property<string>("PlanJson").IsRequired().HasColumnType("jsonb");
+            b.Property<DateTimeOffset>("RecordedAt").HasColumnType("timestamp with time zone");
+            b.HasKey("CharacterId", "EventId");
+            b.HasIndex("CharacterId", "OperatingRevision").IsUnique();
+            b.ToTable("character_construct_operating_events");
+        });
+
+        modelBuilder.Entity("CharacterSheet.Domain.Characters.CharacterEstablishmentReceipt", b =>
+        {
+            b.Property<Guid>("CharacterId").HasColumnType("uuid");
+            b.Property<long>("CommittedCharacterRevision").HasColumnType("bigint");
+            b.Property<long>("CommittedOriginRevision").HasColumnType("bigint");
+            b.Property<string>("DeferredContentJson").IsRequired().HasColumnType("jsonb");
+            b.Property<string>("ParticipantEvidenceJson").IsRequired().HasColumnType("jsonb");
+            b.Property<DateTimeOffset>("RecordedAt").HasColumnType("timestamp with time zone");
+            b.Property<Guid>("RequestId").HasColumnType("uuid");
+            b.Property<string>("RequestJson").IsRequired().HasColumnType("jsonb");
+            b.HasKey("CharacterId");
+            b.ToTable("character_establishment_receipts");
         });
 
         modelBuilder.Entity("CharacterSheet.Domain.Characters.CharacterOriginEventReceipt", b =>
@@ -615,6 +648,8 @@ partial class CharacterSheetDbContextModelSnapshot : ModelSnapshot
                 .HasMaxLength(64)
                 .HasColumnType("character varying(64)");
 
+            b.Property<bool>("CreationCandidate").HasColumnType("boolean");
+
             b.Property<DateTimeOffset>("CreatedAt")
                 .HasColumnType("timestamp with time zone");
 
@@ -630,6 +665,12 @@ partial class CharacterSheetDbContextModelSnapshot : ModelSnapshot
                 .ValueGeneratedOnAdd()
                 .HasColumnType("integer")
                 .HasDefaultValue(0);
+
+            b.Property<string>("LifeExperienceDraftJson")
+                .HasColumnType("jsonb");
+
+            b.Property<string>("LifeExperienceGrantReceiptJson")
+                .HasColumnType("jsonb");
 
             b.Property<long>("MutationRevision")
                 .ValueGeneratedOnAdd()
@@ -776,6 +817,22 @@ partial class CharacterSheetDbContextModelSnapshot : ModelSnapshot
             b.HasOne("CharacterSheet.Domain.Characters.CharacterInnateSpellLedgerState", null)
                 .WithMany()
                 .HasForeignKey("CharacterId").OnDelete(DeleteBehavior.Cascade).IsRequired();
+        });
+
+        modelBuilder.Entity("CharacterSheet.Domain.Characters.CharacterConstructOperatingEvent", b =>
+        {
+            b.HasOne("CharacterSheet.Domain.Characters.CharacterSheetRoot", null)
+                .WithMany()
+                .HasForeignKey("CharacterId").OnDelete(DeleteBehavior.Cascade).IsRequired();
+        });
+
+        modelBuilder.Entity("CharacterSheet.Domain.Characters.CharacterEstablishmentReceipt", b =>
+        {
+            b.HasOne("CharacterSheet.Domain.Characters.CharacterSheetRoot", null)
+                .WithOne()
+                .HasForeignKey("CharacterSheet.Domain.Characters.CharacterEstablishmentReceipt", "CharacterId")
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired();
         });
 
         modelBuilder.Entity("CharacterSheet.Domain.Characters.CharacterOriginEventReceipt", b =>

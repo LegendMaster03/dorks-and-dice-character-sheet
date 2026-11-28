@@ -90,7 +90,7 @@ export function renderCharacterAdvancementPanel(
         body.append(renderCandidateChooser(state, handlers));
     } else if (state.plan !== null) {
         body.append(renderPlan(state.plan, state, handlers));
-    } else {
+    } else if (state.status !== "previewing") {
         body.append(renderProgressionSelection(builder, advancement, state, handlers));
     }
 
@@ -360,6 +360,7 @@ function renderRequiredChoice(
         return card;
     }
 
+    if (choice.state === "invalid") card.append(createInlineState("Review or replace the current selection.", "warning"));
     const controls = createElement("div", "dd-character-advancement__choice-controls");
     const select = createElement("select", "dd-rule-chooser__input");
     select.setAttribute("aria-label", choice.displayName);
@@ -370,22 +371,44 @@ function renderRequiredChoice(
     for (const option of choice.options) {
         const element = createElement("option");
         element.value = option.value;
-        element.textContent = option.displayName;
+        const unavailable = option.eligibilityStatus != null && option.eligibilityStatus !== "eligible";
+        element.textContent = option.displayName + (unavailable ? " — " +
+            (option.eligibilityStatus === "ineligible" ? "Ineligible" : "Eligibility unavailable") : "");
+        element.disabled = unavailable;
         if (choice.selectedValue === option.value) element.selected = true;
         select.append(element);
     }
+    if (choice.selectedValue && !choice.options.some(option => option.value === choice.selectedValue)) {
+        const missing = createElement("option", undefined, "Saved selection unavailable: " + choice.selectedValue);
+        missing.value = choice.selectedValue;
+        missing.disabled = true;
+        select.append(missing);
+    }
     select.value = choice.selectedValue ?? "";
+    const eligibility = createElement("div", "dd-character-advancement__requirements");
+    // Native option detail is shown even for disabled entries, which are not
+    // reliably inspectable through a browser's select element.
+    const details = createElement("details");
+    details.append(createElement("summary", undefined, "Native option requirements"));
+    for (const option of choice.options) {
+        if (!option.eligibilityStatus) continue;
+        const name = createElement("strong", undefined, option.displayName + " — " + option.eligibilityStatus);
+        const row = createElement("p");
+        row.append(name, document.createTextNode(" " + (option.eligibilityRequirements?.join(" ") || "No additional requirements reported.")));
+        details.append(row);
+    }
+    if (choice.options.some(option => option.eligibilityStatus)) eligibility.append(details);
     controls.append(
         select,
         createButton(
             choice.selectedValue ? "Replace" : "Choose",
             "dd-button dd-button--secondary",
             () => {
-                if (select.value.length > 0) {
+                if (select.value.length > 0 && !Array.from(select.options).find(option => option.value === select.value)?.disabled) {
                     handlers.resolveChoice(choice.choiceKey, select.value);
                 }
             }));
-    card.append(controls);
+    card.append(controls, eligibility);
     return card;
 }
 

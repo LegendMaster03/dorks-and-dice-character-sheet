@@ -14,6 +14,7 @@ public enum CharacterBuildAccessStatus
     Unauthenticated,
     SheetNotInitialized,
     OriginManaged,
+    LifeExperiencesManaged,
     ArchivedReadOnly,
     InvalidUpbringing,
     UpbringingCatalogUnavailable
@@ -66,7 +67,8 @@ public sealed record CharacterBuildView(
     IReadOnlyList<FoundationalRuleSelectionView> FoundationalSelections,
     IReadOnlyList<BaseAbilityScoreInputView> BaseAbilityScoreInputs,
     IReadOnlyList<CharacterAdvancementEntryView> ProgressionEntries,
-    string? UpbringingId = null);
+    string? UpbringingId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] long? MutationRevision = null);
 
 public sealed record CharacterBuildResult(
     CharacterBuildAccessStatus Status,
@@ -287,9 +289,16 @@ public sealed class CharacterBuildService(
             return new(CharacterBuildAccessStatus.UpbringingCatalogUnavailable);
         }
 
-        var root = await buildStore.SetFoundationalSelectionAsync(characterId, CharacterFoundationalSelectionCategory.Upbringing,
-            upbringingId, timeProvider.GetUtcNow(), cancellationToken);
-        return root is null ? new(CharacterBuildAccessStatus.SheetNotInitialized) : Ready(root, character);
+        try
+        {
+            var root = await buildStore.SetFoundationalSelectionAsync(characterId, CharacterFoundationalSelectionCategory.Upbringing,
+                upbringingId, timeProvider.GetUtcNow(), cancellationToken);
+            return root is null ? new(CharacterBuildAccessStatus.SheetNotInitialized) : Ready(root, character);
+        }
+        catch (CharacterLifeExperienceManagedException)
+        {
+            return new(CharacterBuildAccessStatus.LifeExperiencesManaged);
+        }
     }
 
     public Task<CharacterBuildResult> ClearUpbringingAsync(
@@ -437,6 +446,10 @@ public sealed class CharacterBuildService(
         {
             return new CharacterBuildResult(CharacterBuildAccessStatus.OriginManaged);
         }
+        catch (CharacterLifeExperienceManagedException)
+        {
+            return new CharacterBuildResult(CharacterBuildAccessStatus.LifeExperiencesManaged);
+        }
         if (root is null)
         {
             return new CharacterBuildResult(CharacterBuildAccessStatus.SheetNotInitialized);
@@ -507,7 +520,8 @@ public sealed class CharacterBuildService(
                     value.Level))
                 .ToArray(),
             root.FoundationalSelections.SingleOrDefault(value =>
-                value.Category == CharacterFoundationalSelectionCategory.Upbringing)?.RuleConceptKey);
+                value.Category == CharacterFoundationalSelectionCategory.Upbringing)?.RuleConceptKey,
+            root.MutationRevision);
     }
 
     private static string MapCategory(CharacterFoundationalSelectionCategory category) => category switch

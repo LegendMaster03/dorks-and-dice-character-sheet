@@ -365,7 +365,7 @@ public sealed class CharacterAdvancementService(
             }
             if (classId == "class.warlock")
                 displayChoices.AddRange(await LoadWarlockChoicesAsync(
-                    state, rulesetId, fingerprint, requiredNames, cancellationToken));
+                    state, rulesetId, fingerprint, requiredNames, proposedInput, cancellationToken));
             // A class-level eligibility result alone does not validate selected
             // option prerequisites. Evaluate each option as a prospective choice
             // against the proposed level and the other already-selected options.
@@ -392,7 +392,10 @@ public sealed class CharacterAdvancementService(
                     optionEligibility["eligible"]?.GetValue<bool>() != true)
                     blockers.Add(new RulesCoreCharacterProjectionConflictView(
                         selectedOption, "native-option",
-                        "Native option prerequisites are unresolved or not satisfied.",
+                        string.Join(" ", (optionEligibility["requirements"] as JsonArray ?? new JsonArray())
+                                .Where(requirement => Text(requirement, "status") != "satisfied")
+                                .Select(requirement => Text(requirement, "detail") ??
+                                    "Native option prerequisite is unresolved.")),
                         [], [selectedOption]));
             }
         }
@@ -435,7 +438,7 @@ public sealed class CharacterAdvancementService(
 
     private async Task<IReadOnlyList<RulesCoreCharacterChoiceView>> LoadWarlockChoicesAsync(
         CharacterStateView? state, string rulesetId, string fingerprint,
-        IReadOnlyList<string> required, CancellationToken cancellationToken)
+        IReadOnlyList<string> required, JsonElement proposedInput, CancellationToken cancellationToken)
     {
         const string prefix = "native-option.class.warlock.";
         var saved = (state?.RulesInputs ?? [])
@@ -498,11 +501,32 @@ public sealed class CharacterAdvancementService(
                 .ToArray();
         }
         var unverifiedProvenance = new RulesCoreCharacterMechanicProvenanceView([], [], []);
-        return slots.Select(slot => new RulesCoreCharacterChoiceView(
-            slot.Key, "class.warlock", slot.Label, slot.Kind,
-            saved.GetValueOrDefault(slot.Key) is null ? "required" : "resolved",
-            options[slot.Kind], saved.GetValueOrDefault(slot.Key), "class.warlock",
-            unverifiedProvenance)).ToArray();
+        // Empty slots share the same prospective state. Cache within this exact
+        // preview, never across character changes or ruleset revisions.
+        var eligibility = new Dictionary<(string Candidate, string? Replaced), NativeCharacterOptionSelections.Eligibility>();
+        var choices = new List<RulesCoreCharacterChoiceView>();
+        foreach (var slot in slots)
+        {
+            var selected = saved.GetValueOrDefault(slot.Key);
+            var annotated = new List<RulesCoreCharacterChoiceOptionView>();
+            foreach (var option in options[slot.Kind])
+            {
+                var key = (option.Value, selected);
+                if (!eligibility.TryGetValue(key, out var result))
+                {
+                    result = await NativeCharacterOptionSelections.EvaluateAsync(native,
+                        proposedInput, option.Value, selected, cancellationToken);
+                    eligibility.Add(key, result);
+                }
+                annotated.Add(option with { EligibilityStatus = result.Status,
+                    EligibilityRequirements = result.Requirements });
+            }
+            var chosen = annotated.FirstOrDefault(option => option.Value == selected);
+            choices.Add(new(slot.Key, "class.warlock", slot.Label, slot.Kind,
+                selected is null ? "required" : chosen?.EligibilityStatus == "eligible" ? "resolved" : "invalid",
+                annotated, selected, "class.warlock", unverifiedProvenance));
+        }
+        return choices;
     }
 
     private static bool IsSupportedOptionSlot(string key, string? value)

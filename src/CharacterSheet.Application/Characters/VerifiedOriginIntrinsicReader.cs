@@ -27,7 +27,8 @@ public sealed record VerifiedOriginIntrinsics(
 public sealed record VerifiedOriginProjectionContext(
     string RulesetId, string Fingerprint, VerifiedOriginIntrinsics Intrinsics,
     VerifiedOriginLowLightVision? LowLightVision = null,
-    long? CommittedRevision = null);
+    long? CommittedRevision = null,
+    VerifiedOriginNumericCoverage? NumericCoverage = null);
 
 public static class VerifiedOriginIntrinsicReader
 {
@@ -137,5 +138,35 @@ public static class VerifiedOriginIntrinsicReader
             string.IsNullOrWhiteSpace(text = value.GetString()))
             return false;
         return true;
+    }
+}
+
+/// <summary>
+/// Coverage of the Origin contribution layer only, from a fresh, authenticated
+/// native review. A false field means that its effective value is not established.
+/// </summary>
+public sealed record VerifiedOriginNumericCoverage(
+    bool AbilityScores, bool SavingThrows, bool Initiative,
+    bool MaximumHitPoints, bool TrainingTotals, bool Defenses)
+{
+    public static VerifiedOriginNumericCoverage? Read(JsonElement? evaluated)
+    {
+        if (evaluated is not { ValueKind: JsonValueKind.Object } value ||
+            !value.TryGetProperty("status", out var status) ||
+            status.ValueKind != JsonValueKind.String || status.GetString() != "resolved" ||
+            !value.TryGetProperty("previewOnly", out var preview) ||
+            preview.ValueKind != JsonValueKind.True)
+            return null;
+        string[] names = ["abilityScores", "savingThrows", "initiative",
+            "maximumHitPoints", "trainingTotals", "defenses"];
+        var flags = new bool[names.Length];
+        for (var i = 0; i < names.Length; i++)
+        {
+            if (!value.TryGetProperty(names[i], out var flag) ||
+                flag.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                return null;
+            flags[i] = flag.GetBoolean();
+        }
+        return new(flags[0], flags[1], flags[2], flags[3], flags[4], flags[5]);
     }
 }

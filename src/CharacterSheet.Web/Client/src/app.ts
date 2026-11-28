@@ -18,7 +18,9 @@ import { createApplication } from "./render-lifecycle.js";
 import { parseCharacterSheetRoute } from "./routes.js";
 import { createButton, createElement, createInlineState, createStateCard } from "./ui/components.js";
 import { renderCharacterHeader, renderCharacterWorkspace } from "./ui/sheet.js";
-import type { SheetSection } from "./ui/sheet-model.js";
+import { GUIDED_BUILDER_SECTIONS, type SheetSection, type GuidedBuilderSection } from "./ui/sheet-model.js";
+import { createGuidedAbilityDrafts } from "./features/abilities/ability-stats.js";
+import { createEstablishmentReviewReader } from "./features/guided/establishment-review.js";
 import { createPresentationWorkflow } from "./core/application/presentation-workflow.js";
 import { createRoutineStateWorkflow } from "./core/application/routine-state-workflow.js";
 import { createRulesInputWorkflow } from "./core/application/rules-input-workflow.js";
@@ -37,6 +39,7 @@ import { createNotesWorkflow } from "./features/notes/notes-workflow.js";
 import { createConditionsWorkflow } from "./features/conditions/conditions-workflow.js";
 import { createKnownSpellWorkflow } from "./features/spells/known-spell-workflow.js";
 import { createHarvestingCraftingWorkflow } from "./features/harvesting/harvesting-workflow.js";
+import { createExperienceWorkflow } from "./features/life-experiences/workflow.js";
 import { createExperienceSourcePicker } from "./features/life-experiences/source-picker.js";
 import { createConventionalWorkspace } from "./features/origin/conventional/workspace.js";
 import { createOriginWorkflow } from "./features/origin/origin-workflow.js";
@@ -178,6 +181,28 @@ function renderBasicCharacter(character: CharacterSheetBootstrapResponse): HTMLE
     return shell;
 }
 
+// Only navigation is retained across reload. Typed ability drafts are in-memory
+// and never serialized as character state or shared with another character.
+let abilityDraftScope: { characterId: string; drafts: ReturnType<typeof createGuidedAbilityDrafts> } | undefined;
+function guidedDrafts(characterId: string) {
+    if (abilityDraftScope?.characterId !== characterId)
+        abilityDraftScope = { characterId, drafts: createGuidedAbilityDrafts() };
+    return abilityDraftScope.drafts;
+}
+function guidedSectionKey(characterId: string): string {
+    return "dd-character-sheet:guided-section:" + characterId;
+}
+function readGuidedSection(characterId: string): GuidedBuilderSection | undefined {
+    try {
+        const saved = window.sessionStorage.getItem(guidedSectionKey(characterId));
+        return GUIDED_BUILDER_SECTIONS.find(section => section.id === saved)?.id;
+    } catch { return undefined; }
+}
+function rememberGuidedSection(characterId: string, section: GuidedBuilderSection): void {
+    try { window.sessionStorage.setItem(guidedSectionKey(characterId), section); }
+    catch { /* Storage may be disabled; navigation still works. */ }
+}
+
 function renderWorkspace(
     character: CharacterSheetBootstrapResponse,
     forceReadOnly: boolean,
@@ -195,12 +220,19 @@ function renderWorkspace(
         state.presentation.status === "ready" ? state.presentation.advancement : null,
         state.presentation.status === "ready" ? state.presentation.mechanics : null,
         {
+            renderLifeExperiences: mode => guidedExperiences(character.characterId).render(
+                forceReadOnly || character.lifecycle === "Archived" || state.builder.build?.readOnly !== false,
+                () => application.dispatch({ type: "guided-builder-section-selected", section: "equipment" }), mode,
+                state.presentation.status === "ready" ? state.presentation.mechanics?.competencies : undefined),
             renderExperiencePicker: kind => experiencePickers[kind].render(character.characterId, state.builder, {
                 save: id => void advancementWorkflow.save(character.characterId, kind, id),
                 clear: () => void advancementWorkflow.clear(character.characterId, kind)
             }),
             upbringingLabel: experiencePickers.upbringing.label,
+            establishmentReview: establishmentReader.current(character.characterId),
+            refreshEstablishmentReview: () => void establishmentReader.load(character.characterId),
             structural: {
+                guidedAbilityDrafts: state.guidedBuilder.open ? guidedDrafts(character.characterId) : undefined,
                 openChooser: target => advancementWorkflow.openChooser(target),
                 clearChoice: target => void advancementWorkflow.clear(character.characterId, target),
                 submitChooserSearch: (target, query) => void advancementWorkflow.search(target, query),
@@ -346,14 +378,21 @@ function renderWorkspace(
                 dispatchAndFocus(
                     { type: "guided-builder-opened" },
                     '[data-sheet-mode-control="guided-close"]');
+                const section = readGuidedSection(character.characterId);
+                if (section) application.dispatch({ type: "guided-builder-section-selected", section });
+                if (application.getState().guidedBuilder.activeSection === "review")
+                    void establishmentReader.load(character.characterId);
                 void presentationWorkflow.load(character.characterId);
             },
             closeGuidedBuilder: () => dispatchAndFocus(
                 { type: "guided-builder-closed" },
                 "[data-sheet-mode-control]"),
-            selectGuidedBuilderSection: section => dispatchAndFocus(
-                { type: "guided-builder-section-selected", section },
-                `[data-guided-builder-section="${section}"]`)
+            selectGuidedBuilderSection: section => {
+                rememberGuidedSection(character.characterId, section);
+                dispatchAndFocus({ type: "guided-builder-section-selected", section },
+                    `[data-guided-builder-section="${section}"]`);
+                if (section === "review") void establishmentReader.load(character.characterId);
+            }
         },
         state.harvestingCrafting,
         state.presentation.status === "ready"
@@ -480,11 +519,20 @@ async function initializeExistingCharacter(character: CharacterSheetBootstrapRes
 }
 
 const application = createApplication(initialState, render);
+const establishmentReader = createEstablishmentReviewReader(environment, () => application.render());
 const originWorkflow = createOriginWorkflow(environment, () => application.render());
 const experiencePickers = {
     upbringing: createExperienceSourcePicker(environment, () => application.render(), "upbringing"),
     background: createExperienceSourcePicker(environment, () => application.render(), "background")
 };
+let experienceWorkspace: { characterId: string; workspace: ReturnType<typeof createExperienceWorkflow> } | undefined;
+function guidedExperiences(characterId: string) {
+    if (experienceWorkspace?.characterId === characterId) return experienceWorkspace.workspace;
+    const workspace = createExperienceWorkflow(environment, characterId, () => application.render(),
+        async () => { await Promise.all([buildStateWorkflow.load(characterId), presentationWorkflow.load(characterId)]); });
+    experienceWorkspace = { characterId, workspace };
+    return workspace;
+}
 let originWorkspace: { characterId: string; workspace: ReturnType<typeof createConventionalWorkspace<CustomOriginContext>> } | undefined;
 function guidedOrigins(characterId: string) {
     if (originWorkspace?.characterId === characterId) return originWorkspace.workspace;

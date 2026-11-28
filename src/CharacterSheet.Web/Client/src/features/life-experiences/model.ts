@@ -115,10 +115,10 @@ export interface SourceChange {
 }
 /** Preserve both the independent source and common cultural parents. No
  * inferred ancestry or default upbringing is ever added. */
-export function changeExperienceSource(draft: ExperienceDraft, kind: ExperienceKind, id: string,
+export function changeExperienceSource(draft: ExperienceDraft, kind: ExperienceKind, id: string | null,
     catalog: ExperienceCatalog): SourceChange {
     const node = catalog.nodes.find(n => n.id === id && n.kind === kind);
-    if (!node?.selectable) throw new Error("This source is not selectable.");
+    if (id !== null && !node?.selectable) throw new Error("This source is not selectable.");
     const field = kind === "upbringing" ? "upbringingId" : "backgroundId";
     if (draft[field] === id) return { draft, retained: Object.keys(draft.selections), reconsider: [] };
     const next = { ...draft, [field]: id };
@@ -151,7 +151,9 @@ export function changeExperienceChoice(draft: ExperienceDraft, choice: NativeCho
         key !== choice.key && !removed.some(option => key.startsWith(choice.key + "/" + option + "/") ||
             key === choice.key + "/" + option)));
     if (next.length) selections[choice.key] = next;
-    return { ...draft, selections };
+    const startingItemIds = Object.fromEntries(Object.entries(draft.startingItemIds).filter(([key]) =>
+        !removed.some(option => key.startsWith(choice.key + "/" + option + "/") || key === choice.key + "/" + option)));
+    return { ...draft, selections, startingItemIds };
 }
 /** A partial source pair is a legitimate draft but never a native request. */
 export function toNativeProposal(draft: ExperienceDraft): NativeLifeExperienceProposal | null {
@@ -195,7 +197,7 @@ export function reconsiderChoices(draft: ExperienceDraft, preview: ExperiencePre
 }
 export function removeReviewedChoice(draft: ExperienceDraft, key: string): ExperienceDraft {
     const selections = Object.fromEntries(Object.entries(draft.selections).filter(([k]) => k !== key && !k.startsWith(key + "/")));
-    const startingItemIds = Object.fromEntries(Object.entries(draft.startingItemIds).filter(([k]) => k !== key));
+    const startingItemIds = Object.fromEntries(Object.entries(draft.startingItemIds).filter(([k]) => k !== key && !k.startsWith(key + "/")));
     return { ...draft, selections, startingItemIds };
 }
 export function choiceTree(choices: readonly NativeChoice[], draft: ExperienceDraft, catalog: ExperienceCatalog): ChoiceRequirement[] {

@@ -211,7 +211,10 @@ def run_browser():
             else:
                 route.continue_()
         page.route("**/origin/draft", abort_save)
-        constitution.check()
+        # The request is deliberately aborted. A single click is the action;
+        # checked state is not committed until retry succeeds. Locator.check()
+        # retries against the disabled, rerendered persisted control.
+        constitution.click()
         expect(page.get_by_role("button", name="Retry draft save", exact=True)).to_be_enabled()
         event("finite-choice-save-failure-retained", len(failed_requests) == 1)
         event("failed-save-did-not-change-server-draft", request(page, "failed-save-read", url("drow-mixed"))["draft"]["proposal"] ==

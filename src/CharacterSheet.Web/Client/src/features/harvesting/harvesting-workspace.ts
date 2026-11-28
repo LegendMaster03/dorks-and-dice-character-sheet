@@ -536,19 +536,26 @@ function renderHarvestOrder(
         quantity.placeholder = "Set quantity";
         quantity.disabled = readOnly;
 
-        const apply = async (): Promise<void> => {
-            const parsedDc = Number.parseInt(dc.value, 10);
+        const apply = async (validate: boolean): Promise<void> => {
+            const parsedDc = dc.value.trim() === "" ? NaN : Number(dc.value);
             const normalizedQuantity = quantity.value.trim();
             const parsedQuantity = normalizedQuantity.length === 0
                 ? null
-                : Number.parseInt(normalizedQuantity, 10);
+                : Number(normalizedQuantity);
+            // Persist valid drafts before a different control replaces the
+            // workspace. Defer invalid intermediate keystrokes until change.
+            if (!validate && (!Number.isInteger(parsedDc) || parsedDc <= 0
+                || (parsedQuantity !== null &&
+                    (!Number.isInteger(parsedQuantity) || parsedQuantity <= 0)))) return;
             await handlers.editHarvestComponent(
                 component.key,
                 parsedDc,
                 parsedQuantity);
         };
-        dc.addEventListener("change", () => void apply());
-        quantity.addEventListener("change", () => void apply());
+        dc.addEventListener("input", () => void apply(false));
+        quantity.addEventListener("input", () => void apply(false));
+        dc.addEventListener("change", () => void apply(true));
+        quantity.addEventListener("change", () => void apply(true));
 
         const dcLabel = createElement("label", "dd-harvesting-field");
         dcLabel.append(
@@ -592,8 +599,9 @@ function renderHarvestOrder(
     name.placeholder = "Component name";
     name.value = state.harvestManualComponentName;
     name.disabled = readOnly;
-    name.addEventListener("change", () =>
-        handlers.setHarvestManualComponentName(name.value));
+    const commitName = (): void => handlers.setHarvestManualComponentName(name.value);
+    name.addEventListener("input", commitName);
+    name.addEventListener("change", commitName);
 
     const dc = createElement("input", "dd-harvesting-field__control");
     dc.type = "number";
@@ -604,11 +612,10 @@ function renderHarvestOrder(
         ? ""
         : String(state.harvestManualComponentDc);
     dc.disabled = readOnly;
-    dc.addEventListener("change", () =>
-        handlers.setHarvestManualComponentDc(
-            dc.value.trim().length === 0
-                ? null
-                : Number.parseInt(dc.value, 10)));
+    const commitDc = (): void => handlers.setHarvestManualComponentDc(
+        dc.value.trim().length === 0 ? null : Number(dc.value));
+    dc.addEventListener("input", commitDc);
+    dc.addEventListener("change", commitDc);
 
     const quantity = createElement("input", "dd-harvesting-field__control");
     quantity.type = "number";
@@ -619,11 +626,10 @@ function renderHarvestOrder(
         ? ""
         : String(state.harvestManualComponentQuantity);
     quantity.disabled = readOnly;
-    quantity.addEventListener("change", () =>
-        handlers.setHarvestManualComponentQuantity(
-            quantity.value.trim().length === 0
-                ? null
-                : Number.parseInt(quantity.value, 10)));
+    const commitQuantity = (): void => handlers.setHarvestManualComponentQuantity(
+        quantity.value.trim().length === 0 ? null : Number(quantity.value));
+    quantity.addEventListener("input", commitQuantity);
+    quantity.addEventListener("change", commitQuantity);
 
     add.append(
         name,
@@ -697,7 +703,11 @@ function renderOutcome(
             createElement(
                 "span",
                 "",
-                component.awarded ? "Harvested" : "Not harvested"));
+                component.awarded
+                    ? component.quantity === null
+                        ? "Harvested · quantity required"
+                        : `Harvested · quantity ${component.quantity}`
+                    : "Not harvested"));
         list.append(item);
     }
     card.append(list);
@@ -962,9 +972,9 @@ function renderCraftingStage(
             "Use Entered Roll",
             "dd-button dd-button--secondary",
             () => void handlers.submitCraftingRoll(character.characterId),
-            readOnly
-                || state.craftingSelectedRoll === null
-                || state.craftingStatus === "loading"),
+            // Scalar edits intentionally do not rerender; the workflow
+            // validates the current entered result, not this rendered snapshot.
+            readOnly || state.craftingStatus === "loading"),
         createButton(
             state.craftingStatus === "loading"
                 ? "Calculating…"
@@ -1496,8 +1506,9 @@ function renderCraftingCompletion(
                 : "Finish & Update Inventory",
         "dd-button dd-button--primary",
         () => void handlers.completeCrafting(character.characterId),
+        // The workflow validates every requirement using the latest draft.
+        // Disabling from a stale rendered snapshot strands valid input edits.
         readOnly
-            || !readyToFinalize
             || state.craftingCompletionStatus === "loading"
             || state.craftingCompleted));
     return card;
@@ -1539,7 +1550,9 @@ function textField(
     input.type = "text";
     input.value = value;
     input.disabled = readOnly;
-    input.addEventListener("change", () => onChange(input.value));
+    const commit = (): void => onChange(input.value);
+    input.addEventListener("input", commit);
+    input.addEventListener("change", commit);
     label.append(input);
     return label;
 }
@@ -1559,15 +1572,17 @@ function decimalField(
     if (minimum !== undefined) input.min = String(minimum);
     input.value = value === null ? "" : String(value);
     input.disabled = readOnly;
-    input.addEventListener("change", () => {
+    const commit = (): void => {
         const normalized = input.value.trim();
         if (normalized.length === 0) {
             onChange(null);
             return;
         }
-        const parsed = Number.parseFloat(normalized);
+        const parsed = Number(normalized);
         onChange(Number.isFinite(parsed) ? parsed : null);
-    });
+    };
+    input.addEventListener("input", commit);
+    input.addEventListener("change", commit);
     label.append(input);
     return label;
 }

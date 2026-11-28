@@ -1,0 +1,124 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using CharacterSheet.Application.RulesCore;
+
+namespace CharacterSheet.Application.Characters;
+
+/// <summary>
+/// Read the independently verified primary-training result, not a proposal or
+/// a second grant source. The host provider authenticates all source inputs;
+/// Sheet checks the exact character, mutation/Origin revisions, native catalog,
+/// and primary snapshot before consuming the already-composed training maps.
+/// </summary>
+internal static class NativeVerifiedTrainingReader
+{
+    private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
+    internal sealed record Outcome(VerifiedPrimaryProjectionInputs? Inputs, string? Diagnostic);
+
+    public static async Task<Outcome> ResolveAsync(INativeRulesCoreGateway gateway,
+        CharacterBuildView build, CharacterStateView state, string rulesetId, string fingerprint,
+        long originRevision, IReadOnlyDictionary<string, int> scores,
+        IReadOnlyList<CharacterAdvancementEntryView> advancements,
+        IReadOnlyList<string> selectedOptions, CancellationToken cancellationToken)
+    {
+        if (build.CharacterId != state.CharacterId || build.MutationRevision is not >= 0 ||
+            state.MutationRevision != build.MutationRevision || originRevision < 1)
+            return new(null, "unverified-authority:training-snapshot");
+        try
+        {
+            var json = await gateway.ResolveNativeCharacterTrainingAsync(
+                JsonSerializer.SerializeToElement(new
+                {
+                    characterId = build.CharacterId,
+                    originRevision,
+                    characterRevision = build.MutationRevision.Value,
+                    rulesetId, fingerprint
+                }, Wire), cancellationToken);
+            if (json is not JsonObject envelope ||
+                envelope["hostRejected"]?.GetValue<bool>() == true ||
+                envelope["error"] is not null)
+                return new(null, "unverified-authority:training");
+            if (envelope["contractVersion"]?.GetValue<int>() != 1 ||
+                !Guid.TryParse(envelope["characterId"]?.GetValue<string>(), out var characterId) ||
+                characterId != build.CharacterId ||
+                envelope["originRevision"]?.GetValue<long>() != originRevision ||
+                envelope["characterRevision"]?.GetValue<long>() != build.MutationRevision ||
+                envelope["rulesetId"]?.GetValue<string>() != rulesetId ||
+                envelope["fingerprint"]?.GetValue<string>() != fingerprint ||
+                envelope["committed"]?.GetValue<bool>() != false ||
+                envelope["effectiveMechanicsReady"]?.GetValue<bool>() != false ||
+                envelope["supportedScope"]?.GetValue<string>() != "verified-primary-training" ||
+                envelope["lifeExperiences"] is not JsonObject ||
+                envelope["result"] is not JsonObject result ||
+                result["status"]?.GetValue<string>() != "resolved" ||
+                result["composedPrimary"] is not JsonObject primary ||
+                result["projection"] is not JsonObject projection ||
+                primary["rulesetId"]?.GetValue<string>() != rulesetId ||
+                primary["fingerprint"]?.GetValue<string>() != fingerprint ||
+                projection["rulesetId"]?.GetValue<string>() != rulesetId ||
+                projection["fingerprint"]?.GetValue<string>() != fingerprint ||
+                projection["contractVersion"]?.GetValue<int>() != 1 ||
+                projection["status"]?.GetValue<string>() is not ("resolved" or "partial"))
+                return new(null, "invalid-native-response:training");
+
+            var nativeScores = primary["abilityScores"]?.Deserialize<Dictionary<string, int>>(Wire);
+            var nativeAdvancements = primary["advancements"]?.Deserialize<Advancement[]>(Wire);
+            var nativeChoices = primary["selectedOptions"]?.Deserialize<string[]>(Wire) ?? [];
+            var expectedAdvancements = advancements.Select(entry =>
+                new Advancement(entry.RuleConceptKey, entry.Level!.Value, entry.Id.ToString("D")));
+            // A verified training composition may not silently replace our
+            // other numeric inputs. Effective score composition needs its own
+            // authority scope, rather than accepting an arbitrary difference.
+            if (nativeScores is null || nativeScores.Count != scores.Count ||
+                nativeScores.Any(e => !scores.TryGetValue(e.Key, out var score) || score != e.Value) ||
+                nativeAdvancements is null || !nativeAdvancements.SequenceEqual(expectedAdvancements) ||
+                !nativeChoices.Order(StringComparer.Ordinal).SequenceEqual(selectedOptions.Order(StringComparer.Ordinal)))
+                return new(null, "unverified-authority:training-primary-mismatch");
+            var skills = ReadMap(primary["skills"]);
+            var competencies = ReadMap(primary["competencies"]);
+            if (skills is null || competencies is null)
+                return new(null, "invalid-native-response:training-map");
+
+            return new(new(build, state, rulesetId, fingerprint, originRevision, skills, competencies), null);
+        }
+        catch (RulesCoreGatewayException error)
+        {
+            return new(null, error.StatusCode switch
+            {
+                409 or 412 => "ruleset-fingerprint-mismatch:training",
+                401 or 403 or 422 => "unverified-authority:training",
+                404 => "missing-native-content:training",
+                >= 500 => "transport-failure:training",
+                _ when error.InnerException is HttpRequestException or TaskCanceledException => "transport-failure:training",
+                _ => "unverified-authority:training"
+            });
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException or FormatException)
+        {
+            return new(null, "invalid-native-response:training");
+        }
+    }
+
+    private static Dictionary<string, VerifiedPrimaryTrainingInput>? ReadMap(JsonNode? node)
+    {
+        if (node is not JsonObject obj || obj.Count > 500) return null;
+        var map = new Dictionary<string, VerifiedPrimaryTrainingInput>(StringComparer.Ordinal);
+        foreach (var (id, item) in obj)
+        {
+            if (id.Length is < 1 or > 160 || item is not JsonObject value ||
+                value["ranks"] is not JsonValue rank || !rank.TryGetValue<int>(out var ranks) ||
+                ranks is < 0 or > 1_000_000 ||
+                value["proficient"] is not JsonValue proficiency || !proficiency.TryGetValue<bool>(out var proficient) ||
+                value["miscModifier"] is not JsonValue misc || !misc.TryGetValue<int>(out var modifier) ||
+                modifier is < -1_000_000 or > 1_000_000)
+                return null;
+            var ability = value["ability"]?.GetValue<string>();
+            if (ability is not null && ability is not ("strength" or "dexterity" or "constitution" or "intelligence" or "wisdom" or "charisma"))
+                return null;
+            map.Add(id, new(ranks, proficient, modifier, ability));
+        }
+        return map;
+    }
+
+    private sealed record Advancement(string ClassId, int Level, string OccurrenceId);
+}

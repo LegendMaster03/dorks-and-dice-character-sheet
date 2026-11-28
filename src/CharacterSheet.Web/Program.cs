@@ -90,10 +90,19 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<ICharacterArtStorage>(new FileSystemCharacterArtStorage(characterArtStoragePath));
 builder.Services.AddScoped<ICharacterSheetStore, PostgresCharacterSheetStore>();
 builder.Services.AddScoped<ICharacterBuildStore, PostgresCharacterBuildStore>();
+builder.Services.AddScoped<ICharacterLifeExperienceDraftStore, PostgresCharacterLifeExperienceDraftStore>();
+builder.Services.AddScoped<CharacterLifeExperienceDraftService>();
+builder.Services.AddScoped<CharacterLifeExperienceNativePlans>();
+builder.Services.AddScoped<ILifeExperiencePlanEvidenceIssuer, SiteLifeExperiencePlanEvidenceIssuer>();
 builder.Services.AddScoped<ICharacterOriginDraftStore, PostgresCharacterOriginDraftStore>();
 // Internal-only authorized Origin storage; there is deliberately no direct
 // controller or browser endpoint capable of calling CommitVerifiedAsync.
 builder.Services.AddScoped<ICharacterAuthorizedOriginStore, PostgresCharacterAuthorizedOriginStore>();
+// Establishment verifies the native build and fails closed until required
+// Life Experiences verification and transactional writers are integrated.
+builder.Services.AddScoped<ICharacterEstablishmentStore, PostgresCharacterEstablishmentStore>();
+builder.Services.AddScoped<CharacterEstablishmentService>();
+builder.Services.AddScoped<ICharacterEstablishmentPlanProvider, NativeCharacterEstablishmentPlanProvider>();
 // No public write endpoint: a later trusted character application operation
  // must verify native entitlement and actor authority before using this store.
 builder.Services.AddScoped<ICharacterInnateSpellLedgerStore, PostgresCharacterInnateSpellLedgerStore>();
@@ -119,6 +128,10 @@ builder.Services.AddScoped<CharacterOriginParentSnapshotService>();
 builder.Services.AddScoped<CharacterOriginParentNativeReviewService>();
 builder.Services.AddScoped<CharacterOriginParentSourceAlignmentService>();
 builder.Services.AddScoped<CharacterOriginInitialActivationService>();
+builder.Services.AddScoped<CustomOriginEstablishmentService>();
+builder.Services.AddScoped<IConstructOperatingStore, PostgresConstructOperatingStore>();
+builder.Services.AddScoped<CharacterConstructOperatingService>();
+builder.Services.AddScoped<IBiologicalCreationEvidenceIssuer, BiologicalCreationEvidenceIssuer>();
 builder.Services.AddScoped<CharacterAdvancementService>();
 builder.Services.AddScoped<CharacterStateService>();
 builder.Services.AddScoped<CharacterStartingEquipmentService>();
@@ -192,6 +205,9 @@ app.MapCharacterPresentationEndpoints();
 app.MapCharacterCraftingEndpoints();
 app.MapNativeRulesCoreEndpoints();
 app.MapCharacterOriginDraftEndpoints();
+app.MapCharacterEstablishmentEndpoints();
+app.MapCustomOriginEstablishmentEndpoints();
+app.MapCharacterLifeExperienceDraftEndpoints();
 app.MapNativeCharacterResourceEndpoints();
 
 app.MapGet("/api/characters/{characterId:guid}/sheet", async (
@@ -551,6 +567,8 @@ static IResult ToBuildApiResult(CharacterBuildResult result, bool mutating) => r
     CharacterBuildAccessStatus.InvalidUpbringing => Results.BadRequest(new { error = "Choose a selectable Upbringing." }),
     CharacterBuildAccessStatus.UpbringingCatalogUnavailable => Results.Json(
         new { error = "The Upbringing catalog is unavailable." }, statusCode: StatusCodes.Status503ServiceUnavailable),
+    CharacterBuildAccessStatus.LifeExperiencesManaged =>
+        Results.Conflict(new { error = "life_experiences_already_earned" }),
     CharacterBuildAccessStatus.OriginManaged =>
         Results.Json(new { error = "origin_is_managed_by_authorized_profile",
             detail = "Use the Origin builder and validated transition to change Species or Ancestry." },
