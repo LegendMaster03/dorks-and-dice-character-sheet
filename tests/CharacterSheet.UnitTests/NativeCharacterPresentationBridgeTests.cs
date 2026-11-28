@@ -770,6 +770,10 @@ public sealed class NativeCharacterPresentationBridgeTests
 
         public Task<JsonNode> EvaluateNativeAdvancementAsync(
             JsonElement request, CancellationToken token) =>
-            throw new InvalidOperationException("Not needed for projection.");
+            Task.FromResult<JsonNode>(JsonSerializer.SerializeToNode(new {
+                contractVersion = 1, rulesetId = "first-party-001", fingerprint = Fingerprint,
+                candidateId = request.GetProperty("candidateId").GetString(),
+                status = "eligible", eligible = true, requirements = Array.Empty<object>()
+            })!);
     }
 }
