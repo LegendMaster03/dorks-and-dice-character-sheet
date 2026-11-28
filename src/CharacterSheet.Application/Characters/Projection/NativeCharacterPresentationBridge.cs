@@ -12,6 +12,35 @@ namespace CharacterSheet.Application.Characters;
 /// </summary>
 public static class NativeCharacterPresentationBridge
 {
+    private static NativeClassConfigurationPresentationView ReadNativeClassConfiguration(
+        JsonNode projection, bool unmappedChoices)
+    {
+        if (projection["requiredChoices"] is not JsonArray required ||
+            projection["issues"] is not JsonArray issues ||
+            unmappedChoices)
+            return new("unavailable", [], ["Saved class choices could not be verified."]);
+
+        var requirements = required.Select(item =>
+            item is JsonValue value && value.TryGetValue<string>(out var key) ? key : null).ToArray();
+        if (requirements.Any(string.IsNullOrWhiteSpace))
+            return new("unavailable", [], ["Native class requirements could not be read."]);
+
+        var classIssues = issues.Where(issue =>
+            NativeCharacterOptionSelections.BlocksNativeOptionMechanics(ReadText(issue, "code")) ||
+            ReadText(issue, "code") is "class-derived-results-withheld" or "grant-definition-unavailable")
+            .ToArray();
+        var unavailable = classIssues.Any(issue => ReadText(issue, "code") is
+            "class-derived-results-withheld" or "grant-definition-unavailable" or
+            "option-evaluation-unavailable" or "option-advancement-unresolved" or
+            "invocation-cost-unresolved" or "option-not-native");
+        var messages = classIssues.Select(issue =>
+            (ReadText(issue, "path") is { Length: > 0 } path ? path + ": " : "") +
+            (ReadText(issue, "detail") ?? "Native class configuration could not be verified.")).ToArray();
+        return new(unavailable ? "unavailable" : classIssues.Length > 0 ? "invalid" :
+            requirements.Length > 0 ? "incomplete" : "resolved",
+            requirements.Select(key => key!).ToArray(), messages);
+    }
+
     private static readonly string[] Abilities =
         ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"];
     private static readonly string[] Saves =
@@ -313,6 +342,9 @@ public static class NativeCharacterPresentationBridge
                     item.Id, item.ComponentIds!, Composition: item.Composition)).ToArray());
         var resolvedWalkingSpeed = originIntrinsics is null
             ? null : Numeric(values, "movement.walk");
+        // Native class configuration is independent of unrelated partial mechanics.
+        // Forward the evaluator's requirements, not the presence of a class ID.
+        var configuration = ReadNativeClassConfiguration(projection, nativeChoices.HasUnmappedChoices);
         var mechanics = new CharacterMechanicsPresentationView(
             AbilityValues: abilityValues.Count == 0 ? null : abilityValues,
             Training: training,
@@ -336,7 +368,8 @@ public static class NativeCharacterPresentationBridge
                     "movement.walk", "Walking Speed", walk, Unit: "ft")]
                 : null,
             CharacterMetadata: originIntrinsics is null
-                ? null : IntrinsicMetadata(originIntrinsics));
+                ? null : IntrinsicMetadata(originIntrinsics),
+            NativeClassConfiguration: configuration);
         var partial = unmodeledSelections || unknownTraining ||
             invalidHitPointHistory ||
             ReadText(projection, "status") != "resolved" ||
