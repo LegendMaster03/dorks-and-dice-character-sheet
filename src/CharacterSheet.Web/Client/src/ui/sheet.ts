@@ -490,6 +490,8 @@ function renderGuidedBuilder(
 
     switch (guidedBuilder.activeSection) {
         case "class": {
+            const classSection = sectionStates.find(section => section.id === "class");
+            if (classSection) panel.append(createInlineState(classSection.detail, "neutral"));
             panel.append(renderCharacterBuilder(
                 characterId,
                 builder,
