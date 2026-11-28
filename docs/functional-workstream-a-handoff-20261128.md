@@ -63,7 +63,7 @@ Rules Core:
 
 ## Validation
 
-Local .NET SDK and direct Git remote access were unavailable in the execution environment. Repository changes were made through the authenticated GitHub API. No locally executed automated test result is claimed. Character Sheet Validate Character Sheet workflow for implementation candidate: https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46195690371 (pending at initial inspection). Rules Core draft PR #221 triggers applicable PR validation; verify exact head results before acceptance.
+Local .NET SDK and direct Git remote access were unavailable in the execution environment. Repository changes were made through the authenticated GitHub API. No locally executed automated test result is claimed. Character Sheet Validate Character Sheet workflow for implementation candidate: https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46195690371 (**passed** for implementation commit `150e1d2d8ac3a86e9e731ca582f6f325a6c9b6e3`). Rules Core structure validation passed for `9fc7a870cf4265e3de63a691807a6fd93d076e55`: https://github.com/LegendMaster03/dorks-and-dice-rules-core/actions/runs/46195880687. Native API CI was in progress for that revision: https://github.com/LegendMaster03/dorks-and-dice-rules-core/actions/runs/46195880665. The subsequent documentation-only Sheet revision has its own validation run. Verify exact head results before acceptance.
 
 Test commands to run in checked-out candidate repositories:
 
