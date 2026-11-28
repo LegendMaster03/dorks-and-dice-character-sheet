@@ -127,7 +127,7 @@ public sealed class CharacterLifeExperienceDraftService(
     private static bool ValidPath(string key) => ValidIdentifier(key, 1000) &&
         (key.StartsWith("upbringing.", StringComparison.Ordinal) || key.StartsWith("background.", StringComparison.Ordinal));
 
-    private static LifeExperienceDraftView View(CharacterSheetRoot root, bool readOnly)
+    public static LifeExperienceDraftView View(CharacterSheetRoot root, bool readOnly)
     {
         var saved = root.LifeExperienceDraftJson is null ? null :
             JsonSerializer.Deserialize<LifeExperienceChoiceEvidence>(root.LifeExperienceDraftJson, JsonOptions);

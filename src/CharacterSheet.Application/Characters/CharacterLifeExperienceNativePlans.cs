@@ -20,7 +20,7 @@ public sealed record LifeExperienceNativePlan(bool Ready, string Status,
 /// </summary>
 public sealed class CharacterLifeExperienceNativePlans(
     CharacterLifeExperienceDraftService drafts, ICharacterAuthorizedOriginStore origins,
-    INativeRulesCoreGateway rules)
+    INativeRulesCoreGateway rules, ILifeExperiencePlanEvidenceIssuer evidenceIssuer)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -59,11 +59,18 @@ public sealed class CharacterLifeExperienceNativePlans(
         {
             JsonNode response;
             if (operation == "plan")
+            {
+                var evidence = await evidenceIssuer.IssueAsync(characterId, revision, origin.Revision,
+                    draft.RulesetId, draft.Fingerprint, draft.Proposal, cancellationToken);
+                if (evidence is null)
+                    return Block("life-experience-source-authority-unavailable", origin.Revision);
                 response = await rules.VerifyNativeLifeExperiencePlanAsync(JsonSerializer.SerializeToElement(new
                 {
-                    characterId, originRevision = origin.Revision, draft.RulesetId, draft.Fingerprint,
-                    proposal = draft.Proposal
+                    characterId, originRevision = origin.Revision, characterRevision = revision,
+                    draft.RulesetId, draft.Fingerprint, proposal = draft.Proposal,
+                    authorityEvidence = evidence
                 }, JsonOptions), cancellationToken);
+            }
             else if (operation == "training")
                 response = await rules.ResolveNativeCharacterTrainingAsync(JsonSerializer.SerializeToElement(new
                 {
@@ -87,7 +94,8 @@ public sealed class CharacterLifeExperienceNativePlans(
                 result["result"] is not JsonObject nativeResult ||
                 nativeResult["status"]?.ToJsonString() != "\"resolved\"")
                 return Block("native-plan-unresolved", origin.Revision, response);
-            if (operation == "plan" && (!Matches("previewOnly", true) || nativeResult["earnedProjection"] is not JsonObject) ||
+            if (operation == "plan" && (!Matches("previewOnly", true) || !Matches("characterRevision", revision) ||
+                nativeResult["earnedProjection"] is not JsonObject) ||
                 operation == "training" && (!Matches("characterRevision", revision) || result["lifeExperiences"] is not JsonObject ||
                     !Matches("supportedScope", "verified-primary-training")) ||
                 operation == "check" && !Matches("checkEventId", checkEventId!))

@@ -93,6 +93,7 @@ builder.Services.AddScoped<ICharacterBuildStore, PostgresCharacterBuildStore>();
 builder.Services.AddScoped<ICharacterLifeExperienceDraftStore, PostgresCharacterLifeExperienceDraftStore>();
 builder.Services.AddScoped<CharacterLifeExperienceDraftService>();
 builder.Services.AddScoped<CharacterLifeExperienceNativePlans>();
+builder.Services.AddScoped<ILifeExperiencePlanEvidenceIssuer, SiteLifeExperiencePlanEvidenceIssuer>();
 builder.Services.AddScoped<ICharacterOriginDraftStore, PostgresCharacterOriginDraftStore>();
 // Internal-only authorized Origin storage; there is deliberately no direct
 // controller or browser endpoint capable of calling CommitVerifiedAsync.
