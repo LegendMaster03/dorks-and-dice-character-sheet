@@ -1,88 +1,81 @@
-# Functional Workstream A — effective character projection handoff
+# Workstream A — Effective Character Projection
+**Date:** 2026-11-28  
+**Disposition:** Tested implementation increment; F-02 remains open. Do not merge or deploy as a completed acceptance candidate.
 
-Date: 2026-11-28
-
-**Status: partial implementation; not accepted for merge or deployment.** F-02 remains open.
-
-## Repository revisions
-
-| Repository | Pinned baseline | Implementation candidate |
+## Exact revisions
+| Repository | Pinned starting revision | Implementation candidate |
 |---|---|---|
-| Character Sheet | `afe1e3395adef65914817d3fdcf2ffbdddcd5a29` | `150e1d2d8ac3a86e9e731ca582f6f325a6c9b6e3` (this handoff is a subsequent documentation commit) |
-| Rules Core | `b1def19cdd83c2014e705f59a1b5fd8b6c5e7cbc` | `9fc7a870cf4265e3de63a691807a6fd93d076e55` |
-| Site | `aa15e85c5edf032275320b20442fe6c09501be5f` | Unchanged; pinned reference only |
+| Character Sheet | `afe1e3395adef65914817d3fdcf2ffbdddcd5a29` | `a6d667c83d9fe1bae29db1dc10c1154bbfebe362` |
+| Rules Core | `b1def19cdd83c2014e705f59a1b5fd8b6c5e7cbc` | `e31bd9823df3e1e968574c05cbd7ca4d8032aa5e` |
+| Site | `aa15e85c5edf032275320b20442fe6c09501be5f` | Unchanged |
 
-Both implementation branches are `feature/functional-a-projection-20261128`. Core draft PR #221 was opened solely to enable PR-triggered CI; no merge or deployment authorized.
+Both development branches are `feature/functional-a-projection-20261128`. This handoff is a subsequent documentation-only commit on the Sheet branch. Core draft PR #221 is for CI; no merge or deployment was performed.
 
-## Changes
+## Implemented changes
+- Direct Origin review supplies native primary projection coverage. The Sheet binds verified Origin evidence to the character, committed revision and ruleset fingerprint rather than treating the presence of an Origin as a reason to suppress all mechanics.
+- Projection separates independent primary inputs from incomplete training, class ability allocation, conditions, hit-point history, equipment and defense contributions. Unknown effects are not interpreted as zero.
+- Native class metadata supplies hit die faces. Saved HP gains are checked for the correct class occurrence, level, completeness and valid die range before passing to the native projector; current HP is not inferred from maximum HP.
+- Native training is consumed in the production presentation path when verified Origin and aggregate revision and both Life Experience selections are present. `NativeVerifiedTrainingReader` validates the identity, revision, fingerprint, response scope, primary scores/advancements/choices and composed training maps. It rejects stale, rejected, malformed or inconsistent results. Native composition is consumed once; it is not added again locally. A failed training read does not erase unrelated statistics.
+- Internal build/state views carry the aggregate mutation revision. The service checks the revision and committed Origin snapshot again before publishing calculated presentation. Revision changes fail closed.
+- The Core request distinguishes raw creation ability inputs from already composed primary scores. An earned but unallocated native ASI-or-feat entitlement invalidates dependent effective scores, modifiers, saves, initiative, maximum HP, AC and training totals. Independent level, proficiency, movement and resource information remains available. No ASI choice is manufactured. The Sheet accepts a verified, complete effective score map through its typed integration boundary.
+- Native conditions retain independently resolved values; Blinded does not suppress initiative merely by existing. Tests now assert the approved dependency behavior. Supported typed training and defense contributions flow to the native kernel, including all four AC profiles.
+- Diagnostics distinguish missing inputs, unsupported mechanics, unverified authority, stale fingerprints, transport failures and invalid responses where encountered. The bridge outcome exposes `VerifiedTotalLevel` and `NativeFingerprint` for D.
 
-- Character Sheet consumes a request-local Origin numeric-coverage result from the existing direct Origin re-evaluation. The entire saved profile, source draft, event and committed revision must match. Recheck the catalog fingerprint at projection time. An older Core or absent coverage fails closed.
-- Separate ability, save, initiative, HP, training and defense dependency gates replace the unconditional committed-Origin blocker. Independent class proficiency is retained. Unestablished native Life Experience choices are not interpreted as grants. Unknown equipped or attuned effects still withhold values that may depend on them.
-- Validate each stored hit die against the exact class occurrence, level and current native die faces; require complete nonduplicated history before sending gains. Preserve separately stored current HP.
-- Introduce request-local `VerifiedPrimaryProjectionInputs` for authoritative composed training and typed defense contributions. The bridge checks exact build/state instances, character ID, Origin revision and fingerprint. Do not add independently persisted grants a second time. Native AC profiles are rendered only with complete typed contributions including dexterity and size. No producer is registered yet; the fixture is not a production authority.
-- Core exposes `primaryProjectionCoverage` on direct Origin review and `hitDieFaces` on native class option summaries. Coverage uses existing native source-occurrence/passive verification and bounded characteristic shapes; it does not authorize other grants, interpret arbitrary traits or calculate numbers locally.
-- Core requires a Dexterity contribution to project defenses, invalidates extended saves and AC with unresolved governing ability effects, and isolates initiative from conditions that do not affect it.
-- Diagnostics distinguish missing inputs, unverified authority, stale fingerprint, and categorized gateway failures. Native issue codes are retained. Complete player-facing per-value diagnostic presentation is not implemented.
+## Native contracts and integration
+- `/characters/project`: production kernel; native calculation is retained.
+- `/characters/training/resolve`: production consumer now implemented; the Core's independently authorized production provider remains absent. Do not substitute fixture authority.
+- `/characters/effective-state-baseline`: inspected and gateway surface available; primary-only result is not evidence of an authorized manifestation ledger. Do not invent an empty ledger to claim effective-state completeness.
+- `/characters/effective-state`: full integration remains dependent on authoritative current manifestation and character state providers.
+- Direct Origin review coverage and native catalog class metadata are additive native surfaces; older or incomplete responses must not certify unsupported values.
 
-## Native contracts
+### Workstreams B, C and D
+- B supplies established, revision-pinned authoritative Origin profiles and the evidence for custom Biological/Construct origins. A consumes those results; it does not persist establishment.
+- C supplies verified training/grants and a production authority provider. A's reader accepts the native composed primary response and checks the saved revision; the C branch's detached training plan and A's gateway methods need reconciliation during integration. Do not add grants twice.
+- The typed `VerifiedPrimaryProjectionInputs` boundary accepts independently verified training, effective ability scores and defense contributions, only when character/revision/fingerprint/primary inputs match. These fixture paths are tested; production providers for all such evidence are not complete.
+- D uses the bridge's verified total level/fingerprint; preserve D's separate innate spell presentation. Reconcile shared bridge, review and presentation service changes. No resource, grant, or gameplay persistence workflows were implemented here.
 
-- `/characters/project`: numerical kernel remains in production use; no retired API or parallel local calculation.
-- `/origins/preview`: new coverage is used only following full server-side committed direct Origin verification; a preview itself is not authority.
-- `/catalog/options`: revision-matched class hit-die metadata.
-- `/characters/effective-state-baseline`: gateway operation added. Evaluated but not used for production presentation. It accepts only a primary-only state and explicitly empty revision-zero manifestation ledger, then calls the existing native projector. It reports `effectiveMechanicsReady: false`; it does not certify source inputs. Do not fabricate an empty ledger to bypass authority.
-- `/characters/effective-state` and `/characters/training/resolve`: delegated gateway operations added, not invoked in production. At the pinned Core revision their production authority providers are not configured. These routes require verified source state and revision evidence; fixture inputs cannot substitute for them.
-
-## Integration boundaries for B, C and D
-
-B: provide committed, verified Origin state and current-profile applicability, including exact revision and native fingerprint. Direct Origin uses existing full-profile review; mixed, biological custom and Construct composition need their own native authority adapter. No establishment or grant persistence changes in A.
-
-C: supply authoritative earned Life Experience, Class and other training results, composed exactly once and scoped to the same snapshots. `VerifiedPrimaryProjectionInputs.Skills` and `.Competencies` are complete final input maps, not previews. Null means unresolved; an empty verified map is not the same as null. Production wiring of the authority provider and application of native training response remain outstanding.
-
-D: provide complete typed AC contributions from verified equipped items and applicable Origin/Class effects, including Dexterity and size. Missing contributions remain unresolved. No equipment catalog reconciliation or new combat rules were added. Additional independently verified equipment-effect coverage is needed to avoid withholding unrelated totals when equipped effects are unknown.
-
-## Shared files changed
-
+## Changed files / integration conflicts
 Character Sheet:
+- `src/CharacterSheet.Application/Characters/CharacterBuildService.cs`
+- `src/CharacterSheet.Application/Characters/CharacterStateService.cs`
 - `src/CharacterSheet.Application/Characters/CharacterPresentationService.cs`
 - `src/CharacterSheet.Application/Characters/CharacterOriginParentNativeReviewService.cs`
 - `src/CharacterSheet.Application/Characters/VerifiedOriginIntrinsicReader.cs`
 - `src/CharacterSheet.Application/Characters/Projection/NativeCharacterPresentationBridge.cs`
-- `src/CharacterSheet.Application/Characters/Projection/VerifiedPrimaryProjectionInputs.cs` (new)
+- `src/CharacterSheet.Application/Characters/Projection/VerifiedPrimaryProjectionInputs.cs`
+- `src/CharacterSheet.Application/Characters/Projection/NativeVerifiedTrainingReader.cs`
 - `src/CharacterSheet.Application/RulesCore/INativeRulesCoreGateway.cs`
 - `src/CharacterSheet.Web/DelegatedRulesCoreGateway.cs`
 - `tests/CharacterSheet.UnitTests/NativeCharacterPresentationBridgeTests.cs`
+- `tests/NativeCoreContractProbe/Program.cs`
+- `.github/workflows/functional-a-projection-contract.yml`
 
-Rules Core:
-- `src/RulesCore.Mechanics/NativeOriginPrimaryProjectionCoverage.cs` (new)
-- `src/RulesCore.Mechanics/NativeCharacterProjector.cs`
-- `src/RulesCore.Mechanics/NativeConditionEffects.cs`
-- `src/RulesCore.Host/NativeOriginApiEndpoints.cs`
-- `src/RulesCore.Host/NativeMechanicsEndpoints.cs`
-- `tests/RulesCore.Mechanics.Tests/NativeOriginPassiveEntitlementProjectorTests.cs`
-- `docs/native-mechanics-api.md`
+Rules Core changes encompass `NativeOriginPrimaryProjectionCoverage.cs`, `NativeMechanicsContracts.cs`, `NativeCharacterProjector.cs`, `NativeConditionEffects.cs`, `NativeOriginApiEndpoints.cs`, `NativeMechanicsEndpoints.cs`, `docs/native-mechanics-api.md` and the mechanics tests `NativeMechanicsTests.cs`, `NativeOriginInnateSpellProgressionTests.cs`, `NativeOriginPassiveEntitlementProjectorTests.cs`.
 
 ## Validation
+Local .NET execution was unavailable; builds/tests were run in GitHub Actions. Latest Core implementation candidate:
+- [Structure validation](https://github.com/LegendMaster03/dorks-and-dice-rules-core/actions/runs/46198209915): passed.
+- [Full native API CI](https://github.com/LegendMaster03/dorks-and-dice-rules-core/actions/runs/46198209903): passed.
 
-Local .NET SDK and direct Git remote access were unavailable in the execution environment. Repository changes were made through the authenticated GitHub API. No locally executed automated test result is claimed. Character Sheet Validate Character Sheet workflow for implementation candidate: https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46195690371 (**passed** for implementation commit `150e1d2d8ac3a86e9e731ca582f6f325a6c9b6e3`). Rules Core structure validation passed for `9fc7a870cf4265e3de63a691807a6fd93d076e55`: https://github.com/LegendMaster03/dorks-and-dice-rules-core/actions/runs/46195880687. Native API CI was in progress for that revision: https://github.com/LegendMaster03/dorks-and-dice-rules-core/actions/runs/46195880665. The subsequent documentation-only Sheet revision has its own validation run. Verify exact head results before acceptance.
+Latest Sheet implementation candidate:
+- [Exact cross-repository native projection contract](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46198278374): passed against Core `e31bd9823df3e1e968574c05cbd7ca4d8032aa5e`.
+- [Full Sheet validation](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46198278397): in progress when this handoff was prepared. The previous implementation candidate `b5ff7ed44c07f55aebad95367721ddeb987565c0` passed [full Sheet validation](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46197923874), including database/container smoke.
 
-Test commands to run in checked-out candidate repositories:
-
+Commands for local reproduction with the exact checked-out repositories:
 ```sh
 dotnet test tests/CharacterSheet.UnitTests/CharacterSheet.UnitTests.csproj -c Release
-dotnet test tests/RulesCore.Mechanics.Tests/RulesCore.Mechanics.Tests.csproj -c Release
+dotnet run --project tests/NativeCoreContractProbe/NativeCoreContractProbe.csproj -p:RulesCoreCheckout=/path/to/rules-core -p:DefineConstants=FUNCTIONAL_A_PROJECTION -- /path/to/rules-core/data/rulesets
 ```
+Core mechanics tests and complete native API workflow are also required. See workflow run logs for the complete invoked commands.
 
-Run repository-wide CI and integration tests as well. Tests added for verified direct-Origin coverage, forged manifestations, class occurrence and hit-die history, verified training and four AC profiles, stale fingerprint. Fixture projection values are not a real Orc/Tiefling end-to-end calculation. Real level 1/5 Orc Warlock and level 1 Infernal Tiefling Rogue acceptance, supported/unsupported conditions, incomplete Life Experience, missing equipment, valid training, reload and advancement must still be executed. Do not treat fixture case names as acceptance evidence.
+The real-catalog probe uses native authorized Origin construction and the actual native projector through the Sheet bridge, with explicitly verified source fixtures for the authority-dependent paths. It covers Orc Warlock levels 1 and 5 and Infernal Tiefling Rogue level 1; incomplete Life Experiences; valid/invalid HP history; supported/unsupported conditions; missing equipment; typed skill/competency and defense inputs; stale fingerprint; different class levels and verified versus raw ability inputs. The level-five fixture supplies an already verified +2 Charisma allocation to exercise effective score composition; raw unallocated scores correctly remain unresolved. This is not proof of production grant persistence, actual browser acceptance, or database advancement/reload behavior.
 
-## Remaining limitations and risks
+## Remaining work and limitations
+- Production authority providers for verified training, effective state, custom Origin establishment and Construct operating state are missing at the pinned/parallel candidates. Integrate rather than fabricate the authority or duplicate persistence.
+- Production typed defense contributions and complete equipment effects remain unwired. Unknown equipped/attuned effects are still conservatively invalidated; more granular dependency isolation requires authoritative contributions. The four-profile fixture passes but live AC is not certified.
+- Broader verified passive characteristics, other movement modes, custom-origin mechanics and active manifestation consumption are not complete.
+- Native Rogue proficiency and Warlock extended saving-throw progression are not authored in the pinned native ruleset; leave them unresolved. Class ASI allocation needs authoritative input; an earned feature is not an applied allocation.
+- The required persisted advancement/reload and live browser acceptance scenarios have not been completed.
+- Parallel branches changed shared files, especially the review/presentation bridge and gateway. Resolve conflicts and rerun the exact-pinned probe, full suite and independent functional acceptance after integration. Do not report F-02 closed on the basis of fixtures alone.
 
-- No production verified training or defense provider is wired. Native training totals and AC remain unresolved for committed Origins without those producers.
-- Coverage is conservative, bounded to direct first-party Origin traits; biological and Construct state, active manifestations, HP bonuses and broader passive entitlements are not yet composed. Unknown characteristic shapes fail closed. Passive senses already supported remain.
-- Class feature effects, including unestablished ability-score increases, may require further source composition. Base-score-only projection must not be mistaken for fully composed effective mechanics. Audit actual level-5 Warlock grant coverage before playtest acceptance.
-- Warlock lacks executable extended-save progression in the pinned catalog; Rogue lacks explicit proficiency progression in its native rows. Do not synthesize either. Native Core still needs to handle missing class training, unsupported effects and form applicability explicitly.
-- Unknown equipped/attuned effects are not yet isolated by dependency. This is an incomplete part of requirement B, not a reason to invent a verified zero.
-- Verify coverage of actual direct Orc and Infernal Tiefling characteristics and hit-die option metadata through native integration. No real browser test or persisted advancement/reload acceptance was performed.
-- Check the shared-file changes for conflicts with other parallel workstreams. Consume new Core and Sheet together; do not merge either independently as a claim of F-02 closure.
-- Static self-review is not a substitute for compilation, automated regression testing, or independent live acceptance.
-
-No main branch modifications, merges or deployment performed.
+No main branch changes, merges or deployments were performed.
