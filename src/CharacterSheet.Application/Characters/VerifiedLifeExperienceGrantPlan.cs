@@ -66,7 +66,7 @@ public sealed record VerifiedLifeExperienceGrantPlan(Guid CharacterId, long Char
             var id = Text(item, "verifiedItemId");
             if (string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(id) ||
                 !sources.ContainsKey(key.Split('/')[0]) || !itemKeys.Add(key) ||
-                !item.TryGetProperty("quantity", out var count) || !count.TryGetInt32(out var quantity) ||
+                !item.TryGetProperty("quantity", out var count) || count.ValueKind != JsonValueKind.Number || !count.TryGetInt32(out var quantity) ||
                 quantity is < 1 or > 10000 || (Proposal.StartingItemIds.TryGetValue(key, out var selected) && selected != id))
                 return false;
             itemGrants.Add(new(key, id, quantity));
@@ -81,7 +81,7 @@ public sealed record VerifiedLifeExperienceGrantPlan(Guid CharacterId, long Char
             if (sourceId is null || !sources.TryGetValue(sourceId, out var occurrence) ||
                 Text(entry, "occurrenceId") != occurrence || string.IsNullOrWhiteSpace(key) ||
                 !currencyKeys.Add((sourceId, key)) ||
-                !entry.TryGetProperty("quantity", out var amount) || !amount.TryGetInt64(out var quantity) || quantity < 0)
+                !entry.TryGetProperty("quantity", out var amount) || amount.ValueKind != JsonValueKind.Number || !amount.TryGetInt64(out var quantity) || quantity < 0)
                 return false;
             currencies.Add(new(sourceId, occurrence, key, quantity));
         }

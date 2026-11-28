@@ -114,9 +114,9 @@ public sealed class CharacterLifeExperienceDraftService(
         ValidSource(proposal.BackgroundId, "background.") &&
         proposal.Selections is { Count: <= 100 } && proposal.StartingItemIds is { Count: <= 100 } &&
         proposal.Selections.All(pair => ValidPath(pair.Key) && pair.Value is { Length: <= 32 } &&
-            pair.Value.All(value => ValidIdentifier(value, 200)) &&
+            pair.Value.All(value => ValidIdentifier(value, 160)) &&
             pair.Value.Distinct(StringComparer.Ordinal).Count() == pair.Value.Length) &&
-        proposal.StartingItemIds.All(pair => ValidPath(pair.Key) && ValidIdentifier(pair.Value, 200));
+        proposal.StartingItemIds.All(pair => ValidPath(pair.Key) && ValidIdentifier(pair.Value, 160));
 
     private static bool ValidSource(string? id, string prefix) =>
         id is null || (id.StartsWith(prefix, StringComparison.Ordinal) && id.Length > prefix.Length &&
@@ -125,7 +125,7 @@ public sealed class CharacterLifeExperienceDraftService(
     private static bool ValidIdentifier(string? id, int length) =>
         !string.IsNullOrWhiteSpace(id) && id.Length <= length && !id.Any(char.IsControl) && id.Trim() == id;
 
-    private static bool ValidPath(string key) => ValidIdentifier(key, 1000) &&
+    private static bool ValidPath(string key) => ValidIdentifier(key, 500) &&
         (key.StartsWith("upbringing.", StringComparison.Ordinal) || key.StartsWith("background.", StringComparison.Ordinal));
 
     public static LifeExperienceDraftView View(CharacterSheetRoot root, bool readOnly)
