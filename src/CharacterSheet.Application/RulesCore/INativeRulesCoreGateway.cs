@@ -24,8 +24,6 @@ public interface INativeRulesCoreGateway
         Task.FromException<JsonNode>(new RulesCoreGatewayException("Native verified-state operation is unsupported by this gateway."));
     Task<JsonNode> ProjectNativeEffectiveStateAsync(JsonElement request, CancellationToken cancellationToken) =>
         Task.FromException<JsonNode>(new RulesCoreGatewayException("Native verified-state operation is unsupported by this gateway."));
-    Task<JsonNode> ResolveNativeCharacterTrainingAsync(JsonElement request, CancellationToken cancellationToken) =>
-        Task.FromException<JsonNode>(new RulesCoreGatewayException("Native verified-state operation is unsupported by this gateway."));
 
     /// <summary>
     /// Stateless origin construction preview. This does not authorize a DM ruling
