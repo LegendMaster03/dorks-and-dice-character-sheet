@@ -304,7 +304,8 @@ public sealed class CharacterStateService(
         Guid characterId,
         IReadOnlyList<CharacterInventoryConsumption> consumptions,
         IReadOnlyList<CharacterInventoryAddition> additions,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default,
+        Guid? operationId = null) =>
         MutateAsync(
             characterId,
             (changedAt, token) => stateStore.ApplyInventoryTransactionAsync(
@@ -312,7 +313,8 @@ public sealed class CharacterStateService(
                 consumptions,
                 additions,
                 changedAt,
-                token),
+                token,
+                operationId),
             cancellationToken);
 
     public Task<CharacterStateResult> UpdateInventoryItemOccurrenceAsync(

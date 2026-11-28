@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using CharacterSheet.Application.Persistence;
 using CharacterSheet.Domain.Characters;
 using Microsoft.EntityFrameworkCore;
@@ -265,16 +267,51 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         IReadOnlyList<CharacterInventoryConsumption> consumptions,
         IReadOnlyList<CharacterInventoryAddition> additions,
         DateTimeOffset changedAt,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Guid? operationId = null)
     {
-        var root = await GetTrackedAsync(characterId, cancellationToken);
-        if (root is null)
+        if (operationId == Guid.Empty)
+            throw new ArgumentException("Inventory operation ID can not be empty.", nameof(operationId));
+
+        // All keyed submissions serialize at the character root. The receipt
+        // and inventory mutations commit together; a retry never consumes or
+        // adds inventory twice, even when the original HTTP response was lost.
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var locked = await dbContext.CharacterSheets.FromSqlInterpolated(
+            $"""SELECT * FROM character_sheet_roots WHERE "CharacterId" = {characterId} FOR UPDATE""")
+            .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        if (locked is null) return null;
+
+        string? digest = null;
+        if (operationId is Guid id)
         {
-            return null;
+            // Bind an ID to the exact request, not only to the character.
+            // Ordering is significant: a retry must resubmit its saved payload.
+            digest = Convert.ToHexString(SHA256.HashData(
+                JsonSerializer.SerializeToUtf8Bytes(new { consumptions, additions })));
+            var prior = await dbContext.Database.SqlQuery<string>(
+                $"""SELECT "PayloadHash" AS "Value" FROM character_inventory_transaction_receipts WHERE "CharacterId" = {characterId} AND "OperationId" = {id}""")
+                .SingleOrDefaultAsync(cancellationToken);
+            if (prior is not null)
+            {
+                if (!string.Equals(prior, digest, StringComparison.Ordinal))
+                    throw new InvalidOperationException("Inventory operation ID was already used for a different request.");
+                await transaction.CommitAsync(cancellationToken);
+                return await GetAsync(characterId, cancellationToken);
+            }
         }
 
+        var root = await GetTrackedAsync(characterId, cancellationToken);
+        if (root is null) return null;
         root.ApplyInventoryTransaction(consumptions, additions, changedAt);
         await dbContext.SaveChangesAsync(cancellationToken);
+        if (operationId is Guid receiptId)
+        {
+            await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"""INSERT INTO character_inventory_transaction_receipts ("CharacterId", "OperationId", "PayloadHash", "CreatedAt") VALUES ({characterId}, {receiptId}, {digest!}, {changedAt})""",
+                cancellationToken);
+        }
+        await transaction.CommitAsync(cancellationToken);
         return root;
     }
 
