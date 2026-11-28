@@ -51,9 +51,9 @@ public sealed class SiteLifeExperiencePlanEvidenceIssuer(
         var origin = await origins.GetAsync(characterId, cancellationToken);
         if (root is null || root.CharacterId != characterId ||
             root.MutationRevision != expectedCharacterRevision ||
-            origin is null || origin.CharacterId != characterId ||
-            origin.Revision != expectedOriginRevision || origin.Revision < 1 ||
-            origin.RulesetId != rulesetId || origin.Fingerprint != fingerprint)
+            expectedOriginRevision < 0 || (origin?.Revision ?? 0) != expectedOriginRevision ||
+            (origin is not null && (origin.CharacterId != characterId ||
+                origin.Revision < 1 || origin.RulesetId != rulesetId || origin.Fingerprint != fingerprint)))
             return null;
         var saved = CharacterLifeExperienceDraftService.View(root, false);
         if (saved.RulesetId != rulesetId || saved.Fingerprint != fingerprint ||
