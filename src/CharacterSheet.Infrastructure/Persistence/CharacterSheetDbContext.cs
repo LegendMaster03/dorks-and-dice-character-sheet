@@ -23,6 +23,7 @@ public sealed class CharacterSheetDbContext(DbContextOptions<CharacterSheetDbCon
     public DbSet<CharacterOriginDraftState> CharacterOriginDrafts => Set<CharacterOriginDraftState>();
     public DbSet<CharacterAuthorizedOriginState> AuthorizedOrigins => Set<CharacterAuthorizedOriginState>();
     public DbSet<CharacterOriginEventReceipt> OriginEventReceipts => Set<CharacterOriginEventReceipt>();
+    public DbSet<CharacterEstablishmentReceipt> EstablishmentReceipts => Set<CharacterEstablishmentReceipt>();
     public DbSet<CharacterInnateSpellLedgerState> InnateSpellLedgers => Set<CharacterInnateSpellLedgerState>();
     public DbSet<CharacterInnateSpellLedgerReceipt> InnateSpellLedgerReceipts => Set<CharacterInnateSpellLedgerReceipt>();
     public DbSet<CharacterCurrencyBalance> CharacterCurrencyBalances => Set<CharacterCurrencyBalance>();
@@ -62,6 +63,16 @@ public sealed class CharacterSheetDbContext(DbContextOptions<CharacterSheetDbCon
         root.Property(character => character.DeathSaveFailures)
             .HasDefaultValue(0)
             .IsRequired();
+
+        var establishment = modelBuilder.Entity<CharacterEstablishmentReceipt>();
+        establishment.ToTable("character_establishment_receipts");
+        establishment.HasKey(value => value.CharacterId);
+        establishment.Property(value => value.CharacterId).ValueGeneratedNever();
+        establishment.Property(value => value.RequestJson).HasColumnType("jsonb").IsRequired();
+        establishment.Property(value => value.DeferredContentJson).HasColumnType("jsonb").IsRequired();
+        establishment.HasOne<CharacterSheetRoot>().WithOne()
+            .HasForeignKey<CharacterEstablishmentReceipt>(value => value.CharacterId)
+            .OnDelete(DeleteBehavior.Cascade);
 
         var foundationalSelection = modelBuilder.Entity<CharacterFoundationalRuleSelection>();
         foundationalSelection.ToTable("character_foundational_rule_selections");

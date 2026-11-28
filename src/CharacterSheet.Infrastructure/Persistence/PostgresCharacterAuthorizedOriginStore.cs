@@ -29,6 +29,20 @@ public sealed class PostgresCharacterAuthorizedOriginStore(CharacterSheetDbConte
         VerifiedOriginPersistenceCommand command,
         CancellationToken cancellationToken = default)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var result = await ApplyWithinTransactionAsync(command, cancellationToken);
+        if (result.Status == AuthorizedOriginStoreStatus.Applied)
+            await transaction.CommitAsync(cancellationToken);
+        return result;
+    }
+
+    // Reuse the same verified Origin writer inside the establishment transaction.
+    // The caller owns commit/rollback. Never begin or commit a nested transaction.
+    internal async Task<AuthorizedOriginStoreResult> ApplyWithinTransactionAsync(
+        VerifiedOriginPersistenceCommand command, CancellationToken cancellationToken)
+    {
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("An active character transaction is required.");
         ArgumentNullException.ThrowIfNull(command);
         if (command.CharacterId == Guid.Empty ||
             command.ExpectedOriginRevision < 0 ||
@@ -49,7 +63,6 @@ public sealed class PostgresCharacterAuthorizedOriginStore(CharacterSheetDbConte
             command.ApprovalActorUserId, command.ApprovalCampaignId,
             command.ApprovedDecisionsJson);
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         // Acquire the canonical character lock before any draft, snapshot, or
         // event locks. Species/Subspecies legacy writes take this same lock.
         // This also prevents a new initial Origin from being installed during
@@ -149,7 +162,6 @@ public sealed class PostgresCharacterAuthorizedOriginStore(CharacterSheetDbConte
         try
         {
             await db.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
             return new(AuthorizedOriginStoreStatus.Applied, nextRevision);
         }
         catch (DbUpdateException error) when (

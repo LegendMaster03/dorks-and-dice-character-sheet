@@ -436,6 +436,19 @@ partial class CharacterSheetDbContextModelSnapshot : ModelSnapshot
             b.ToTable("character_innate_spell_ledger_receipts");
         });
 
+        modelBuilder.Entity("CharacterSheet.Domain.Characters.CharacterEstablishmentReceipt", b =>
+        {
+            b.Property<Guid>("CharacterId").HasColumnType("uuid");
+            b.Property<long>("CommittedCharacterRevision").HasColumnType("bigint");
+            b.Property<long>("CommittedOriginRevision").HasColumnType("bigint");
+            b.Property<string>("DeferredContentJson").IsRequired().HasColumnType("jsonb");
+            b.Property<DateTimeOffset>("RecordedAt").HasColumnType("timestamp with time zone");
+            b.Property<Guid>("RequestId").HasColumnType("uuid");
+            b.Property<string>("RequestJson").IsRequired().HasColumnType("jsonb");
+            b.HasKey("CharacterId");
+            b.ToTable("character_establishment_receipts");
+        });
+
         modelBuilder.Entity("CharacterSheet.Domain.Characters.CharacterOriginEventReceipt", b =>
         {
             b.Property<Guid>("CharacterId").HasColumnType("uuid");
@@ -776,6 +789,15 @@ partial class CharacterSheetDbContextModelSnapshot : ModelSnapshot
             b.HasOne("CharacterSheet.Domain.Characters.CharacterInnateSpellLedgerState", null)
                 .WithMany()
                 .HasForeignKey("CharacterId").OnDelete(DeleteBehavior.Cascade).IsRequired();
+        });
+
+        modelBuilder.Entity("CharacterSheet.Domain.Characters.CharacterEstablishmentReceipt", b =>
+        {
+            b.HasOne("CharacterSheet.Domain.Characters.CharacterSheetRoot", null)
+                .WithOne()
+                .HasForeignKey("CharacterSheet.Domain.Characters.CharacterEstablishmentReceipt", "CharacterId")
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired();
         });
 
         modelBuilder.Entity("CharacterSheet.Domain.Characters.CharacterOriginEventReceipt", b =>
