@@ -98,11 +98,13 @@ builder.Services.AddScoped<ICharacterOriginDraftStore, PostgresCharacterOriginDr
 // Internal-only authorized Origin storage; there is deliberately no direct
 // controller or browser endpoint capable of calling CommitVerifiedAsync.
 builder.Services.AddScoped<ICharacterAuthorizedOriginStore, PostgresCharacterAuthorizedOriginStore>();
-// Establishment verifies the native build and fails closed until required
-// Life Experiences verification and transactional writers are integrated.
+// Establishment composes independently verified source plans; unresolved
+// prospective whole-character training continues to fail closed.
 builder.Services.AddScoped<ICharacterEstablishmentStore, PostgresCharacterEstablishmentStore>();
 builder.Services.AddScoped<CharacterEstablishmentService>();
 builder.Services.AddScoped<ICharacterEstablishmentPlanProvider, NativeCharacterEstablishmentPlanProvider>();
+builder.Services.AddScoped<IEstablishmentLifeExperienceVerifier, NativeLifeExperienceEstablishmentVerifier>();
+builder.Services.AddScoped<ICharacterEstablishmentParticipantWriter, PostgresLifeExperienceEstablishmentWriter>();
 // No public write endpoint: a later trusted character application operation
  // must verify native entitlement and actor authority before using this store.
 builder.Services.AddScoped<ICharacterInnateSpellLedgerStore, PostgresCharacterInnateSpellLedgerStore>();

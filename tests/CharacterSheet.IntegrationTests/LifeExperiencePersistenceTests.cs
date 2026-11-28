@@ -222,11 +222,23 @@ public sealed class LifeExperiencePersistenceTests
         }
         await using (var transactionDb = new CharacterSheetDbContext(options))
         {
-            await using var transaction = await transactionDb.Database.BeginTransactionAsync();
-            Assert.True(await PostgresCharacterLifeExperienceGrantStager.StageAsync(transactionDb, requestId, plan, now));
-            Assert.False(await PostgresCharacterLifeExperienceGrantStager.StageAsync(transactionDb, requestId, plan, now));
-            await transactionDb.SaveChangesAsync();
-            await transaction.CommitAsync();
+            // Exercise the actual B/C adapter in the aggregate transaction,
+            // still using a controlled verified-plan fixture, not a production grant.
+            var request = new CharacterEstablishmentRequest(requestId, plan.CharacterRevision,
+                plan.OriginRevision, null, Ruleset, Fingerprint);
+            var participant = NativeLifeExperienceEstablishmentVerifier.CreateParticipant(plan);
+            var aggregate = new VerifiedCharacterEstablishmentPlan(id, request, null, [participant], []);
+            var store = new PostgresCharacterEstablishmentStore(transactionDb,
+                [new PostgresLifeExperienceEstablishmentWriter(TimeProvider.System)]);
+            Assert.Equal(CharacterEstablishmentStatus.Conflict,
+                (await store.CommitVerifiedAsync(aggregate with
+                {
+                    Participants = [participant with { SourceRevision = "stale" }]
+                }, now)).Status);
+            Assert.Equal(CharacterEstablishmentStatus.Applied,
+                (await store.CommitVerifiedAsync(aggregate, now)).Status);
+            Assert.Equal(CharacterEstablishmentStatus.AlreadyApplied,
+                (await store.CommitVerifiedAsync(aggregate, now.AddSeconds(1))).Status);
         }
         await using (var verify = new CharacterSheetDbContext(options))
         {
