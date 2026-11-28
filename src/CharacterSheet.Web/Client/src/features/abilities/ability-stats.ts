@@ -148,6 +148,8 @@ export function renderAbilityScoreCard(
                     return;
                 }
                 input.setCustomValidity("");
+                // Normalize equivalent integer text before the server acknowledgement.
+                drafts?.write(definition.key, saved, String(parsed.score));
                 handlers.setBaseAbilityScore(definition.key, parsed.score);
             },
             !policy.canSave));
