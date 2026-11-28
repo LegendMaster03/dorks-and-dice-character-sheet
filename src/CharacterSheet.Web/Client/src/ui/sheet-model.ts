@@ -206,8 +206,14 @@ export function getGuidedBuilderSectionStates(
         && choice.state !== "resolved"
         && (choice.sourceConceptKey === undefined || !ownedSourceKeys.has(choice.sourceConceptKey)));
 
+    const nativeClass = mechanics?.nativeClassConfiguration;
+    // A partial native mechanics view is not evidence that class choices are complete.
+    // Legacy choice projections explicitly provide their own ruleChoices collection.
+    const classVerificationAvailable = nativeClass?.status === "resolved" ||
+        (nativeClass === undefined && mechanics?.ruleChoices !== undefined &&
+            !getStartingClassEntry(builder.build)?.ruleConceptKey.startsWith("class."));
     const classResolved = startingClassSelected
-        && rulesVerificationAvailable
+        && classVerificationAvailable
         && pendingClassChoices.length === 0
         && !classHasConflict;
     const backgroundResolved = backgroundSelected
@@ -226,12 +232,22 @@ export function getGuidedBuilderSectionStates(
         && rulesVerificationAvailable
         && pendingAbilityChoices.length === 0;
 
-    const classDetail = guidedSelectionDetail(
+    const nativeRequirements = nativeClass?.requirements.map(key => {
+        const leaf = key.split(".").at(-1) ?? key;
+        const [name, count] = leaf.split(":");
+        return count ? `${name}: ${count} remaining` : name.replaceAll("-", " ");
+    }) ?? [];
+    const classDetail = startingClassSelected && nativeClass && nativeClass.status !== "resolved"
+        ? [nativeClass.status === "unavailable" ? "Native class configuration is unavailable." :
+            nativeClass.status === "invalid" ? "Review ineligible or conflicting class choices." :
+                "Complete the mandatory class configuration.",
+            ...nativeRequirements, ...nativeClass.issues].join(" ")
+        : guidedSelectionDetail(
         "Starting Class",
         startingClassSelected,
         pendingClassChoices.length,
         "Class",
-        rulesVerificationAvailable,
+        classVerificationAvailable,
         classHasConflict);
     const backgroundDetail = guidedSelectionDetail(
         "Background",
