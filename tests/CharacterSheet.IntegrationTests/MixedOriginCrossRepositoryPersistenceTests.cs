@@ -1285,6 +1285,15 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
         Assert.Equal("fire", grant.GetProperty("parameters").GetProperty("damageType").GetString());
         Assert.Equal("cone", grant.GetProperty("parameters").GetProperty("area").GetProperty("shape").GetString());
         Assert.Equal(2, grant.GetProperty("sourceCandidateIds").GetArrayLength());
+        var projection = await CharacterPresentationService.ReevaluateCommittedBiologicalAsync(
+            native, id, stored.RulesetId, stored.Revision, stored.ProfileJson,
+            evidence.RootElement.GetProperty("proposal"), default);
+        Assert.NotNull(projection);
+        Assert.Equal(catalog.Fingerprint, projection.Fingerprint);
+        Assert.Equal(stored.Revision, projection.CommittedRevision);
+        Assert.True(projection.NumericCoverage?.AbilityScores);
+        Assert.True(projection.NumericCoverage?.TrainingTotals);
+        Assert.True(projection.NumericCoverage?.Defenses);
         Assert.Single(await reloaded.OriginEventReceipts.ToArrayAsync());
         Assert.Empty(await reloaded.EstablishmentReceipts.ToArrayAsync());
     }
