@@ -105,3 +105,47 @@ The workflow successes establish the existing automated acceptance and regressio
 Hold both draft PRs. Complete unified native training composition, historical failure capture and compatibility, custom numerical projection, and targeted diagnostics and resource validation. Re-run exact candidate validation and targeted acceptance after further changes. If approved for deployment after acceptance, coordinate Core and Sheet revisions; Site remains unchanged. No database schema migration is introduced by this partial candidate.
 
 The defense result is a native calculation correction, not merely a display-label change. However, the continued incomplete mechanics elsewhere mean the assignment's overall completion criteria are not met.
+
+
+## 8. Continuation — 2026-11-29
+
+This section supersedes the preceding disposition where explicitly stated. Both development branches and draft pull requests remain unmerged. No deployment or live character mutation was performed.
+
+### Implemented since the initial report
+
+- Core 05270a6: optional earned Competency occurrence input and explicit proficiency suppression, with one native reduction followed by allocated ranks; valid Class Skill choices reserve targets before cross-source duplicate replacements. Invalid/overflow composition remains unresolved rather than producing a fabricated value.
+- Sheet bd95272: ordinary native projection now submits raw earned Competency occurrences separately from manual allocations. No local sum of the source aggregate. Manual routine/condition records and missing Origin Skill coverage do not automatically qualify independent persistent Competency ranks; genuine source/choice dependencies remain. The existing capability negotiation prevents an old Core from silently accepting unsupported composition.
+- Sheet c32282a: historical uninitialized innate ledger bootstrap uses the active catalog and unchanged saved proposal/profile. Core must reconstruct and match the entire committed profile. The ledger calculation fingerprint is separate from the immutable Origin fingerprint; the latter remains a CAS guard alongside revision and profile identity. An initialized ledger is not automatically rebased/reset when its calculation catalog changes. PostgreSQL regression with a synthetic native gateway covers the changed fingerprint, unchanged Origin, rejected mismatch, and balance preservation. The actual failing saved Infernal character remains inaccessible.
+- Core 7731735: the native-only mixed Biological endpoint now evaluates primary numeric coverage from freshly authorized mixed construction rather than the direct-only coverage check. Recognized scoped attack fields do not suppress independent primary totals, and the endpoint returns supported Skill proficiency evidence.
+- Sheet fcc2a7e: committed native-only Biological constructions are freshly evaluated against the active catalog from their immutable saved proposal. The response must match ruleset, catalog, character, contract, preview status, parent scope and the complete established profile. Only then are current numeric coverage and intrinsic/vision/Skill evidence consumed. The real Red/Bronze PostgreSQL establishment test now also asserts fresh primary ability, training and defense coverage. Historical descriptive features remain independent of current numeric verification.
+
+### Current disposition
+
+| ID | Status after continuation |
+| --- | --- |
+| EC-01 | Partial: removed further blanket training dependencies and automatic committed-Origin partial classification; genuine unknown sources and other unsupported contributions remain. |
+| EC-02 | Partial: native Competency occurrence composition and Class Skill reservation implemented and regression-tested. Complete cross-source/feature matrix and all Origin Skill bonus paths are not established. |
+| EC-03 | Prior ordinary typed defense correction remains validated; native equipment interpretation and complete live matrix remain unverified. |
+| EC-04 | Prior historical foundational selection correction remains validated; actual historical Conventional Warlock not inspected. |
+| EC-05 | Partial: real Red/Bronze fresh numerical coverage now passes exact-pair integration. Construct descriptive characteristics remain readable; static numerical coverage and operating movement integration remain incomplete. |
+| EC-06 | Partial: one verified historical bootstrap failure condition corrected with CAS and balance protections. Actual historical Infernal failure not reproduced; initialized-ledger catalog reconciliation remains unresolved rather than resetting balances. |
+| EC-07 | Open: fresh level-one initialization remains covered; expanded level-three/five Infernal Warlock end-to-end test was not committed because the tool rejected the attempted write. Existing Core ledger tests do not replace that acceptance case. |
+| EC-08 | Partial: additional specific historical ledger/projection diagnostics; complete dependency-level UI and error classification not validated. |
+
+### Exact code candidates and validation
+
+Core `7731735e28f16d3c03427b7865461a730d9010ed`; Sheet `fcc2a7ec618f6352c47e12d18cf597c9249ac40a`; Site unchanged `aa15e85c5edf032275320b20442fe6c09501be5f`. The integrated workflow is pinned to this exact Core and Site. The following seven applicable workflows completed successfully on the respective code candidates; other workflows retain their own historical pins.
+
+| Workflow | Run |
+| --- | --- |
+| Core rewrite structure | [46242412333](https://github.com/LegendMaster03/dorks-and-dice-rules-core/actions/runs/46242412333) |
+| Core public native API CI | [46242412331](https://github.com/LegendMaster03/dorks-and-dice-rules-core/actions/runs/46242412331) |
+| Sheet validation | [46242696954](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46242696954) |
+| Native contract smoke | [46242696941](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46242696941) |
+| Pinned Pillar 2 integration | [46242696906](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46242696906) |
+| Isolated Pillar 2 browser | [46242696878](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46242696878) |
+| Integrated exact candidate validation | [46242696944](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46242696944) |
+
+Intermediate ledger candidate c32282a passed all five applicable Sheet workflows, including exact-pair integrated run 46242057677. No local .NET or authenticated development browser execution; the remote CI results and disposable fixtures are not evidence about the actual historical records. This documentation-only follow-up is distinct from the validated source revision.
+
+**Recommendation:** hold both drafts. Remaining scope includes Construct static/operating projection, complete training-source acceptance, initialized ledger reconciliation if necessary, targeted limited-use Infernal Warlock end-to-end validation, and live historical character acceptance. No schema migration or new game-mechanical formula introduced.
