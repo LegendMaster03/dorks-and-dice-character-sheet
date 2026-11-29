@@ -155,17 +155,18 @@ export function changeExperienceChoice(draft: ExperienceDraft, choice: NativeCho
         !removed.some(option => key.startsWith(choice.key + "/" + option + "/") || key === choice.key + "/" + option)));
     return { ...draft, selections, startingItemIds };
 }
-/** A partial source pair is a legitimate draft but never a native request. */
+/** A single selected source can discover its own benefits and choices.
+ * Empty identifiers are used only for the missing source in a native preview. */
 export function toNativeProposal(draft: ExperienceDraft): NativeLifeExperienceProposal | null {
-    if (!draft.upbringingId || !draft.backgroundId) return null;
-    return { upbringingId: draft.upbringingId, backgroundId: draft.backgroundId, selections: {}, startingItemIds: {} };
+    if (!draft.upbringingId && !draft.backgroundId) return null;
+    return { upbringingId: draft.upbringingId ?? "", backgroundId: draft.backgroundId ?? "", selections: {}, startingItemIds: {} };
 }
 /** Project only complete choices whose exact current path and membership Core
  * has just offered. The durable draft is never mutated by preview discovery.
  * Replaying from a blank proposal also handles partial counted selections after reload. */
 export function replayExperienceProposal(draft: ExperienceDraft, preview: ExperiencePreview): NativeLifeExperienceProposal {
     const proposal = toNativeProposal(draft);
-    if (!proposal) throw new Error("Both sources are required.");
+    if (!proposal) throw new Error("Select at least one Life Experience source.");
     const selections = Object.fromEntries(preview.choices.flatMap(choice => {
         const ids = draft.selections[choice.key];
         return ids && ids.length === choice.count && new Set(ids).size === ids.length &&
