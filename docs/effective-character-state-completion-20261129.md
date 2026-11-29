@@ -149,3 +149,48 @@ Core `7731735e28f16d3c03427b7865461a730d9010ed`; Sheet `fcc2a7ec618f6352c47e12d1
 Intermediate ledger candidate c32282a passed all five applicable Sheet workflows, including exact-pair integrated run 46242057677. No local .NET or authenticated development browser execution; the remote CI results and disposable fixtures are not evidence about the actual historical records. This documentation-only follow-up is distinct from the validated source revision.
 
 **Recommendation:** hold both drafts. Remaining scope includes Construct static/operating projection, complete training-source acceptance, initialized ledger reconciliation if necessary, targeted limited-use Infernal Warlock end-to-end validation, and live historical character acceptance. No schema migration or new game-mechanical formula introduced.
+
+
+## 9. Continuation — Construct, limited-use ledger, and fixed Skill modifiers
+
+### Implementation
+
+- Core 5cfb17b and Sheet 5e423bd: static Construct type, size, and primary numerical coverage are projected from the freshly evaluated, matched committed assembly. Known installation traits no longer require operating certification to establish independent numerical coverage. The native reference Medium Construct passes ability, training, HP, and defense coverage checks. Movement remains unavailable pending actual operating state; the nominal installed locomotion speed is not an effective walking speed. Protective surfaces without an applicable native defense calculation remain a genuine unresolved contribution. Real PostgreSQL establishment/reload checks exercise the static projection path.
+- Core fc10dc0 and Sheet 44708ad: native innate-resource failures retain a bounded reason code through the host, Sheet operation, and user-visible ledger error. No failed operation is treated as a committed result.
+- The real Infernal Warlock PostgreSQL integration case now establishes a level-two character, exercises a historical committed catalog fingerprint, initializes under the current native catalog without altering the immutable profile, advances to levels three and five, spends Hellish Rebuke and Darkness, rejects an exhausted use without revision change, preserves expended uses on Short Rest and advancement, restores both pools on Long Rest, reloads the balances, and confirms Pact Magic remains independent. The fixture supplies Class history through the real store, not through the player advancement UI. The actual historical live Infernal record was not accessible.
+- Core 4ff7516 / f9c7ce6 and Sheet 8234b21: fixed numerical Skill modifiers from the native passive Origin projection enter the ordinary effective calculation as distinct earned occurrences. Core validates source occurrence identity and target, composes a supported fixed modifier before leaf and composite Skill evaluation, and reports a specific unsupported dependency for unresolved overlaps rather than inventing a stacking rule. Elf rest/sleep traits do not suppress unrelated numerical coverage. The Sheet consumes native typed modifiers from the matched profile, preserves source attribution, and does not add the same modifier to separately supplied complete verified inputs. Native tests exercise fixed bonuses, composites, duplicate rejection, overlap rejection, and genuine Elf coverage; the Sheet test exercises the typed request boundary.
+
+### Current disposition
+
+| ID | Status |
+| --- | --- |
+| EC-01 | Partial: ordinary numeric inputs and several independent source paths corrected. Remaining broad coverage/unavailable-source conditions need review, including genuinely pending choices versus current-state inputs. |
+| EC-02 | Partial: Competency grants, Class Skill reservation, and fixed Origin Skill modifiers are natively composed. Full ordinary source/configuration matrix and other supported feature-grant/choice paths are not exhaustively accepted. An early empty-build shortcut also warrants review for Upbringing-only and manual-training-only state. |
+| EC-03 | Ordinary typed defense correction implemented and regression-tested. Unpublished/unsupported equipment and protective-surface effects remain unresolved; live historical matrix unverified. |
+| EC-04 | Historical foundational-selection compatibility correction implemented and tested with fixtures; original affected live record unavailable. |
+| EC-05 | Biological and Construct static projection implemented and exact-pair tested. Operating movement and mechanically unresolved physical protection are not fabricated. Independent live acceptance remains outstanding. |
+| EC-06 | Historical uninitialized Infernal ledger correction now verified with real Core HTTP and PostgreSQL. Original affected record unavailable. Initialized historical ledger reconciliation still requires appropriate historical evidence rather than automatic reset. |
+| EC-07 | Real positive limited-use ledger expenditure, exhaustion rejection, advancement, recovery and reload integration passed. Actual player-UI level-three/five end-to-end interaction has not been independently exercised. |
+| EC-08 | Partial: bounded ledger failure reasons, modifier overlap/duplicate and Construct movement diagnostics added; broader dependency-level UI review remains. |
+
+### Exact candidate validation
+
+Core `f9c7ce6d33ab7f2739ddee217f6d2b1f4c3d32c4`; Sheet `8234b216bf7a5781b6374b693ef022cdf9ec68bd`; Site unchanged `aa15e85c5edf032275320b20442fe6c09501be5f`.
+
+| Workflow | Run | Result |
+| --- | --- | --- |
+| Core structure | [46244846122](https://github.com/LegendMaster03/dorks-and-dice-rules-core/actions/runs/46244846122) | Success |
+| Core native API CI | [46244846115](https://github.com/LegendMaster03/dorks-and-dice-rules-core/actions/runs/46244846115) | Success |
+| Sheet validation | [46244918321](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46244918321) | Success |
+| Native contract smoke | [46244918219](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46244918219) | Success |
+| Pinned Pillar 2 integration | [46244918234](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46244918234) | Success |
+| Isolated Pillar 2 browser | [46244918270](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46244918270) | Success |
+| Integrated exact candidate validation | [46244918240](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46244918240) | Success |
+
+All seven applicable workflows completed successfully on the code candidates; three specialized Sheet workflows skipped. Only the integrated workflow is represented as the exact new-pair and Site validation; other workflows retain their respective pins.
+
+Intermediate static Construct exact-pair run [46244191108](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46244191108) passed. Intermediate ledger exact-pair run [46244476813](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46244476813) passed native projection and establishment, including the new real Infernal ledger case, but failed guided browser acceptance on the Wisdom ability-save Replace-button wait (45-second timeout). The failure did not recur on the latest exact candidate. Its cause was not independently established; do not describe the intermediate workflow as a pass.
+
+### Remaining work and disposition
+
+The changes materially extend the native data path, rather than simply suppressing presentation labels. The complete training-source configuration matrix, remaining collection-wide dependency logic, live historical character acceptance, and full UI resource/diagnostic acceptance remain outstanding. No authenticated development browser or production database was used. GitHub Actions executed tests on disposable fixtures. No main merge, deployment, schema migration, or new Construct power/fuel rule was performed. Both PRs remain drafts. Hold merge pending remaining implementation and acceptance; the documentation-only report commit is distinct from the tested code candidate.
