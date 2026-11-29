@@ -235,7 +235,9 @@ public sealed record CompetencyPresentationView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? PresentationCategory = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? RankInputKey = null);
+    string? RankInputKey = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    int? AllocatedRanks = null);
 
 public sealed record CompetencyRelationshipPresentationView(
     string ParentKey,
