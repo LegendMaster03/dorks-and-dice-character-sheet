@@ -172,7 +172,8 @@ public sealed class CharacterPresentationService(
                             reviewed.Review.LatestNativeFingerprint, scalars, lowLight,
                             saved.Revision, VerifiedOriginNumericCoverage.Read(
                                 reviewed.EvaluatedPrimaryProjectionCoverage),
-                            VerifiedOriginSkillProficiency.Read(reviewed.EvaluatedSkillProficiencies));
+                            VerifiedOriginSkillProficiency.Read(reviewed.EvaluatedSkillProficiencies),
+                            VerifiedOriginSkillModifier.Read(reviewed.EvaluatedPassiveEntitlements));
                     }
                 }
                 if (verifiedOrigin is null)
@@ -336,7 +337,9 @@ public sealed class CharacterPresentationService(
             revision, VerifiedOriginNumericCoverage.Read(
                 root.TryGetProperty("primaryProjectionCoverage", out var coverage) ? coverage : null),
             VerifiedOriginSkillProficiency.Read(
-                root.TryGetProperty("skillProficiencies", out var skills) ? skills : null));
+                root.TryGetProperty("skillProficiencies", out var skills) ? skills : null),
+            VerifiedOriginSkillModifier.Read(
+                root.TryGetProperty("passiveEntitlements", out var passives) ? passives : null));
     }
 
     /// <summary>

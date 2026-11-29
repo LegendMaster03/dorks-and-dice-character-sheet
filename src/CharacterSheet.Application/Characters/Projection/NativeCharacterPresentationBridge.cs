@@ -315,6 +315,18 @@ public static class NativeCharacterPresentationBridge
         static string GrantOccurrence(string kind, params string?[] identity) =>
             kind + ":" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
                 JsonSerializer.SerializeToUtf8Bytes(identity))).ToLowerInvariant();
+        var originSkillModifiers = originIntrinsics is not null
+            ? originProjection?.SkillModifiers?.Where(grant => skillIds.Contains(grant.SkillId)).ToArray() ?? []
+            : [];
+        var composeSkillModifiers = !verifiedTraining &&
+            metadata["capabilities"]?["nativeSkillModifierComposition"] is JsonValue modifierCapability &&
+            modifierCapability.TryGetValue<bool>(out var supportsModifiers) && supportsModifiers;
+        var earnedSkillModifiers = composeSkillModifiers ? originSkillModifiers.Select(grant => new
+        {
+            sourceId = grant.SourceId,
+            occurrenceId = GrantOccurrence("origin-modifier", grant.GrantId, grant.SourceId, grant.OccurrencePath, grant.SkillId),
+            skillId = grant.SkillId, amount = grant.Amount
+        }).ToArray() : null;
         var earnedSkillProficiencies = composeSourceSkills
             ? originSkillGrants.Select(grant => new
                 {
@@ -590,6 +602,7 @@ public static class NativeCharacterPresentationBridge
             classSkillSelections,
             suppressedSkillProficiencies,
             earnedSkillProficiencies,
+            earnedSkillModifiers,
             skillDuplicateSelections,
             earnedCompetencyTraining,
             suppressedCompetencyProficiencies,
@@ -726,6 +739,8 @@ public static class NativeCharacterPresentationBridge
                     return "An unresolved Life Experience training choice can affect this value.";
                 // The existing Origin training coverage describes Skill
                 // modifiers, not the independent persistent Competency level.
+                if (!isCompetency && !composeSkillModifiers && originSkillModifiers.Any(grant => grant.SkillId == item.Id))
+                    return "The active native rules do not support ordinary earned Skill modifier composition; update Rules Core.";
                 if (!isCompetency && hasCommittedOrigin && coverage?.TrainingTotals != true)
                     return "An established Origin contribution to this Skill value is not fully projected.";
                 if (isCompetency && !composeSourceCompetencies &&
@@ -806,6 +821,11 @@ public static class NativeCharacterPresentationBridge
                             .Select(grant => new SourceAttributionPresentationView(
                                 "origin-grant:" + grant.GrantId, grant.SourceId,
                                 Detail: "Origin Skill proficiency; " + grant.OccurrencePath,
+                                PresentationRequired: true)))
+                        .Concat(originSkillModifiers.Where(grant => grant.SkillId == item.Id && composeSkillModifiers)
+                            .Select(grant => new SourceAttributionPresentationView(
+                                "origin-modifier:" + grant.GrantId + ":" + grant.SkillId, grant.SourceId,
+                                Detail: "Native Origin fixed Skill modifier: +" + grant.Amount,
                                 PresentationRequired: true)))
                         .Concat((effectiveSourceSkills ?? new JsonArray()).OfType<JsonObject>()
                             .Where(grant => ReadText(grant, "skillId") == item.Id)

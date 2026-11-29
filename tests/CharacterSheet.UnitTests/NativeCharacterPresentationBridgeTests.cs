@@ -919,8 +919,30 @@ public sealed class NativeCharacterPresentationBridgeTests
         Assert.Equal(0, gateway.TrainingCalls);
     }
 
+    [Fact]
+    public async Task OrdinaryProjectionSendsDistinctNativeOriginModifiersWithoutChangingAllocatedRanks()
+    {
+        var gateway = new FixtureGateway { IncludeHierarchy = true, IncludeSkillModifierComposition = true };
+        var build = Build(new CharacterAdvancementEntryView(Guid.NewGuid(), 0, "class", "class.warlock", null, Now, Now, 1));
+        var state = new CharacterStateView(build.CharacterId, false, null, new CharacterDeathSavesView(0, 0), [], [], []);
+        var origin = new VerifiedOriginProjectionContext("first-party-001", Fingerprint,
+            new VerifiedOriginIntrinsics("fey", "medium", 30), CommittedRevision: 1,
+            NumericCoverage: new(true, true, true, true, true, true),
+            SkillModifiers: [new("skill.listen", 2, "grant:keen", "species.elf", "/traits/1"),
+                new("skill.spot", 2, "grant:keen", "species.elf", "/traits/1")]);
+        await NativeCharacterPresentationBridge.ProjectAsync(gateway, build, state,
+            CancellationToken.None, true, origin, 1);
+        var grants = gateway.LastSkillModifiers.EnumerateArray().ToArray();
+        Assert.Equal(2, grants.Length);
+        Assert.Equal(2, grants.Select(grant => grant.GetProperty("occurrenceId").GetString()).Distinct().Count());
+        Assert.All(grants, grant => Assert.Equal(2, grant.GetProperty("amount").GetInt32()));
+        Assert.Equal(0, gateway.TrainingCalls);
+    }
+
     private sealed class FixtureGateway : INativeRulesCoreGateway
     {
+        public bool IncludeSkillModifierComposition { get; init; }
+        public JsonElement LastSkillModifiers { get; private set; }
         public bool IncludeCompetencyComposition { get; init; }
         public int LastCompetencyAllocatedRanks { get; private set; }
         public bool LastCompetencyAllocatedProficiency { get; private set; }
@@ -954,7 +976,8 @@ public sealed class NativeCharacterPresentationBridgeTests
             return Task.FromResult<JsonNode>(JsonNode.Parse(JsonSerializer.Serialize(new {
                 contractVersion = 1, rulesetId = "first-party-001", fingerprint = Fingerprint,
                 capabilities = new { characterProjection = true, conditionValueIsolation = IncludeConditionValueIsolation,
-                    nativeCompetencySourceComposition = IncludeCompetencyComposition }
+                    nativeCompetencySourceComposition = IncludeCompetencyComposition,
+                    nativeSkillModifierComposition = IncludeSkillModifierComposition }
             }))!);
         }
 
@@ -1033,6 +1056,7 @@ public sealed class NativeCharacterPresentationBridgeTests
             LastCompetencyAllocatedRanks = alchemy.GetProperty("ranks").GetInt32();
             LastCompetencyAllocatedProficiency = alchemy.GetProperty("proficient").GetBoolean();
             LastCompetencyGrants = request.GetProperty("earnedCompetencyTraining").Clone();
+            LastSkillModifiers = request.GetProperty("earnedSkillModifiers").Clone();
             var arcana = request.GetProperty("skills").GetProperty("skill.arcana");
             LastSkillRanks = arcana.GetProperty("ranks").GetInt32();
             LastSkillProficient = arcana.GetProperty("proficient").GetBoolean();

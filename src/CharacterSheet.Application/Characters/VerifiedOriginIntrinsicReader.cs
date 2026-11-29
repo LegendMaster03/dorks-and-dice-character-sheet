@@ -29,7 +29,51 @@ public sealed record VerifiedOriginProjectionContext(
     VerifiedOriginLowLightVision? LowLightVision = null,
     long? CommittedRevision = null,
     VerifiedOriginNumericCoverage? NumericCoverage = null,
-    IReadOnlyList<VerifiedOriginSkillProficiency>? SkillProficiencies = null);
+    IReadOnlyList<VerifiedOriginSkillProficiency>? SkillProficiencies = null,
+    IReadOnlyList<VerifiedOriginSkillModifier>? SkillModifiers = null);
+
+/// <summary>Read only typed fixed bonuses from a fresh matched Origin evaluation.</summary>
+public sealed record VerifiedOriginSkillModifier(
+    string SkillId, int Amount, string GrantId, string SourceId, string OccurrencePath)
+{
+    public static IReadOnlyList<VerifiedOriginSkillModifier>? Read(JsonElement? passiveEntitlements)
+    {
+        if (passiveEntitlements is not { ValueKind: JsonValueKind.Object } view ||
+            Text(view, "status") is not ("resolved" or "none") ||
+            !view.TryGetProperty("previewOnly", out var preview) || preview.ValueKind != JsonValueKind.True ||
+            !view.TryGetProperty("traits", out var traits) || traits.ValueKind != JsonValueKind.Array ||
+            traits.GetArrayLength() > 500)
+            return null;
+        var result = new List<VerifiedOriginSkillModifier>();
+        var occurrences = new HashSet<(string Grant, string Skill)>();
+        var traitIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var trait in traits.EnumerateArray())
+        {
+            var grant = Text(trait, "grantId");
+            var source = Text(trait, "sourceId");
+            var path = Text(trait, "occurrencePath");
+            if (string.IsNullOrWhiteSpace(grant) || !traitIds.Add(grant) ||
+                string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(path) ||
+                !trait.TryGetProperty("skillBonuses", out var bonuses) || bonuses.ValueKind != JsonValueKind.Array)
+                return null;
+            foreach (var bonus in bonuses.EnumerateArray())
+            {
+                var id = Text(bonus, "skillId");
+                if (string.IsNullOrWhiteSpace(id) || !id.StartsWith("skill.", StringComparison.Ordinal) ||
+                    !occurrences.Add((grant, id)) || !bonus.TryGetProperty("amount", out var raw) ||
+                    raw.ValueKind != JsonValueKind.Number || !raw.TryGetInt32(out var amount) ||
+                    amount is <= 0 or > 1_000_000 || result.Count >= 500)
+                    return null;
+                result.Add(new(id, amount, grant, source, path));
+            }
+        }
+        return Text(view, "status") == "none" && traits.GetArrayLength() != 0 ? null : result;
+    }
+
+    private static string? Text(JsonElement node, string field) =>
+        node.ValueKind == JsonValueKind.Object && node.TryGetProperty(field, out var value) &&
+        value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+}
 
 public sealed record VerifiedOriginSkillProficiency(
     string SkillId, string GrantId, string SourceId, string OccurrencePath)
