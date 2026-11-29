@@ -75,6 +75,24 @@ public sealed class CharacterAdvancementWorkflowTests
     }
 
     [Fact]
+    public async Task CurrentLevelConfigurationDoesNotRequireNextLevelEligibility()
+    {
+        using var factory = new Factory { Native = new FakeNativeGateway { IsEligible = false } };
+        var id = Guid.NewGuid();
+        factory.Context = Context(new ToolHostCharacterContext(id, "Configuration Tester", "Active", null, []));
+        var entry = await InitializeClassAsync(factory, id);
+        using var preview = await factory.SendHostedAsync(HttpMethod.Post,
+            $"/api/characters/{id:D}/advancement/preview",
+            new { classAdvancementEntryId = entry.Id, configureCurrentLevel = true, expectedClassLevel = 1 });
+        Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+        var plan = await preview.Content.ReadFromJsonAsync<CharacterAdvancementPlanView>();
+        Assert.True(plan!.CanApply);
+        Assert.Equal(1, plan.TargetClassLevel);
+        Assert.False(plan.HitPointGainRequired);
+        Assert.Equal(0, factory.Native.EligibilityCalls);
+    }
+
+    [Fact]
     public async Task NativeClassAdvancementRequiresHitPointGainAndPersistsApprovedLevel()
     {
         using var factory = new Factory();
