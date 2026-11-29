@@ -26,6 +26,7 @@ import {
     type CraftingCompetencyInput
 } from "../../crafting-api.js";
 import { applyInventoryTransaction } from "../../character-state-api.js";
+import { readHarvestAward, storeHarvestAward, clearCompletedHarvestAward, type HarvestAwardRecord } from "./harvesting-award-receipt.js";
 import { loadCharacterPresentation } from "../../character-presentation-api.js";
 import { loadHostedCampaignContext } from "../../campaign-context-api.js";
 import type { RoutineStateWorkflow } from "../../core/application/routine-state-workflow.js";
@@ -63,6 +64,8 @@ export interface HarvestingCraftingWorkflow {
     moveComponent(key: string, direction: -1 | 1): void;
     evaluate(): Promise<void>;
     awardHarvest(characterId: string): Promise<void>;
+    retryHarvestAward(characterId: string): Promise<void>;
+    beginNewHarvest(characterId: string): void;
     setCraftingProcedure(value: "manufacturing" | "enchanting"): void;
     setCraftingCompetencyMode(value: "resolved" | "manual"): void;
     setCraftingCompetencyKey(value: string): void;
@@ -130,12 +133,25 @@ export function createHarvestingCraftingWorkflow(
         };
     }
 
+    const awardsInFlight = new Set<string>();
+
+    function loadHarvestAward(characterId: string): HarvestAwardRecord | null {
+        try {
+            const record = readHarvestAward(window.localStorage, characterId);
+            update(state => ({ ...state, harvestAwardRecord: record ?? undefined, harvestAwardRecordError: undefined }));
+            return record;
+        } catch (error) {
+            update(state => ({ ...state, harvestAwardRecordError: requestErrorMessage(error), harvestInventoryStatus: "error" }));
+            throw error;
+        }
+    }
+
     // An outcome preview never changes inventory. Awarding requires a reviewed,
     // current outcome and a successful character inventory transaction.
     async function awardHarvest(characterId: string): Promise<void> {
         const state = application.getState().harvestingCrafting;
         if (state.harvestInventoryAwarded || state.outcomeStatus === "loading"
-            || state.harvestInventoryStatus === "loading") return;
+            || state.harvestInventoryStatus === "loading" || awardsInFlight.has(characterId)) return;
         if (state.outcome === null) {
             // Draft edits deliberately preserve the clicked DOM control. Its
             // previous award button may still be visible after inputs invalidate
@@ -168,43 +184,115 @@ export function createHarvestingCraftingWorkflow(
             return;
         }
 
-        update(current => ({
-            ...current,
-            harvestInventoryStatus: "loading",
-            message: undefined
-        }));
-        const changed = await routine.mutate(
-            "inventory-add",
-            () => applyInventoryTransaction(
-                environment,
-                characterId,
-                {
-                    additions: awarded.map(component => ({
-                        customName: component.displayName,
-                        quantity: component.quantity!
-                    }))
-                }),
-            undefined,
-            { render: false });
-        if (!changed) {
+        // Store before issuing the request. An uncertain result must be retried
+        // with the exact original payload and operation ID, not the current draft.
+        let record: HarvestAwardRecord;
+        try {
+            if (loadHarvestAward(characterId) !== null) return;
+            record = {
+                operationId: window.crypto.randomUUID(),
+                additions: awarded.map(component => ({
+                    customName: component.displayName,
+                    quantity: component.quantity!
+                })),
+                status: "pending"
+            };
+            storeHarvestAward(window.localStorage, characterId, record);
+        } catch (error) {
             update(current => ({
                 ...current,
                 harvestInventoryStatus: "error",
-                message: routine.current().mutationError
-                    ?? "Harvested components could not be added to Inventory."
+                harvestAwardRecordError: requestErrorMessage(error)
             }));
             return;
         }
+        await submitHarvestAward(characterId, record);
+    }
 
-        // Inventory committed successfully. Mark the attempt before an
-        // asynchronous presentation refresh can expose the award again.
-        update(current => ({
-            ...current,
-            harvestInventoryStatus: "ready",
-            harvestInventoryAwarded: true,
-            message: `Added ${awarded.length} harvested component type${awarded.length === 1 ? "" : "s"} to Inventory.`
-        }));
-        await presentation.load(characterId);
+    async function submitHarvestAward(characterId: string, record: HarvestAwardRecord): Promise<void> {
+        if (record.status !== "pending" || awardsInFlight.has(characterId)) return;
+        awardsInFlight.add(characterId);
+        try {
+            update(current => ({
+                ...current,
+                harvestAwardRecord: record,
+                harvestInventoryStatus: "loading",
+                message: undefined
+            }));
+            const changed = await routine.mutate(
+                "inventory-add",
+                () => applyInventoryTransaction(environment, characterId, {
+                    operationId: record.operationId,
+                    additions: record.additions
+                }),
+                undefined,
+                { render: false });
+            if (!changed) {
+                update(current => ({
+                    ...current,
+                    harvestInventoryStatus: "error",
+                    message: routine.current().mutationError
+                        ?? "Inventory award was not confirmed. Retry the saved award rather than starting another."
+                }));
+                return;
+            }
+
+            // The server acknowledged this exact receipt. Keep a completion
+            // marker through reload until a new attempt is explicitly started.
+            const completed: HarvestAwardRecord = { ...record, status: "completed" };
+            try {
+                storeHarvestAward(window.localStorage, characterId, completed);
+            } catch (error) {
+                // The saved pending record is still safe to replay. Do not
+                // advertise a new attempt while the acknowledgement is unsaved.
+                update(current => ({
+                    ...current,
+                    harvestInventoryStatus: "error",
+                    message: "Inventory was updated, but the local acknowledgement could not be saved. Retry the same award to confirm it."
+                }));
+                await presentation.load(characterId);
+                return;
+            }
+            update(current => ({
+                ...current,
+                harvestAwardRecord: completed,
+                harvestInventoryStatus: "ready",
+                harvestInventoryAwarded: true,
+                message: `Added ${record.additions.length} harvested component type${record.additions.length === 1 ? "" : "s"} to Inventory.`
+            }));
+            await presentation.load(characterId);
+        } finally {
+            awardsInFlight.delete(characterId);
+        }
+    }
+
+    async function retryHarvestAward(characterId: string): Promise<void> {
+        if (awardsInFlight.has(characterId)) return;
+        let record: HarvestAwardRecord | null;
+        try { record = loadHarvestAward(characterId); }
+        catch { return; }
+        if (record?.status === "pending") await submitHarvestAward(characterId, record);
+    }
+
+    function beginNewHarvest(characterId: string): void {
+        if (awardsInFlight.has(characterId)) return;
+        try {
+            clearCompletedHarvestAward(window.localStorage, characterId);
+            update(state => ({
+                ...state,
+                harvestAwardRecord: undefined,
+                harvestAwardRecordError: undefined,
+                harvestInventoryStatus: "idle",
+                harvestInventoryAwarded: false,
+                assessmentResult: null,
+                carvingResult: null,
+                outcome: null,
+                outcomeStatus: "idle",
+                message: undefined
+            }));
+        } catch (error) {
+            update(state => ({ ...state, harvestAwardRecordError: requestErrorMessage(error) }));
+        }
     }
 
     function clearCraftingResult(
@@ -1175,6 +1263,11 @@ export function createHarvestingCraftingWorkflow(
                 scopeCampaignId: campaignId,
                 message: undefined
             }));
+            const screen = application.getState().screen;
+            if (screen.kind === "rich-character" || screen.kind === "archived") {
+                try { loadHarvestAward(screen.character.characterId); }
+                catch { /* The workspace displays the retry storage error. */ }
+            }
             void ensureCatalog();
             void ensureCampaignContext(campaignId);
         },
@@ -1378,6 +1471,8 @@ export function createHarvestingCraftingWorkflow(
 
         evaluate,
         awardHarvest,
+        retryHarvestAward,
+        beginNewHarvest,
 
         setCraftingProcedure(value): void {
             update(state => {
