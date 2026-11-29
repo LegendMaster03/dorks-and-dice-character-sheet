@@ -7,7 +7,7 @@ namespace CharacterSheet.Application.Characters;
 /// The caller validates committed state and catalog identity before calling.
 /// Never read drafts/candidate offers or derive executable effects here.
 /// </summary>
-internal static class EstablishedOriginFeatureReader
+public static class EstablishedOriginFeatureReader
 {
     public static IReadOnlyList<CharacterFeaturePresentationView> Read(JsonElement profile)
     {
