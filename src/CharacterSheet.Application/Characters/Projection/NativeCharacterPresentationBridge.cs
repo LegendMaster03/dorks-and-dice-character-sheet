@@ -373,6 +373,7 @@ public static class NativeCharacterPresentationBridge
             fingerprint,
             abilityScores = effectiveScores ?? abilities,
             abilityScoresAreBaseInputs = effectiveScores is null,
+            includeProvisionalAbilityValues = true,
             abilityImprovements,
             advancements = classEntries.Select(entry => new
             {
@@ -413,20 +414,25 @@ public static class NativeCharacterPresentationBridge
                 feature is JsonValue value && value.TryGetValue<string>(out var id) &&
                 (id == "class-feature.warlock.ability-score-improvement" ||
                     id.Contains(".ability-score-improvement-level-", StringComparison.Ordinal))));
-        abilityUnresolved |= classAbilityAllocationUnresolved;
-        savesUnresolved |= classAbilityAllocationUnresolved;
-        initiativeUnresolved |= classAbilityAllocationUnresolved;
-        hpUnresolved |= classAbilityAllocationUnresolved;
-        trainingUnresolved |= classAbilityAllocationUnresolved;
+        // A newer Core labels already calculated pre-allocation numbers
+        // explicitly. Older Core responses retain the conservative gate.
+        var provisionalAbilityValues = classAbilityAllocationUnresolved &&
+            values.Any(pair => ReadText(pair.Value, "status") == "provisional");
+        var allocationWithholdsValues = classAbilityAllocationUnresolved && !provisionalAbilityValues;
+        abilityUnresolved |= allocationWithholdsValues;
+        savesUnresolved |= allocationWithholdsValues;
+        initiativeUnresolved |= allocationWithholdsValues;
+        hpUnresolved |= allocationWithholdsValues;
+        trainingUnresolved |= allocationWithholdsValues;
         var abilityValues = new List<CalculatedMechanicalValuePresentationView>();
         var savingThrows = new List<SavingThrowPresentationView>();
         if (!abilityUnresolved)
         {
             foreach (var ability in Abilities)
             {
-                var score = Numeric(values, "ability." + ability + ".score");
+                var score = Numeric(values, "ability." + ability + ".score", provisionalAbilityValues);
                 if (score is not int number) continue;
-                var modifier = Numeric(values, "ability." + ability + ".modifier");
+                var modifier = Numeric(values, "ability." + ability + ".modifier", provisionalAbilityValues);
                 abilityValues.Add(new CalculatedMechanicalValuePresentationView(
                     ability, Display(ability), number,
                     RelatedValues: modifier is int mod
@@ -439,7 +445,7 @@ public static class NativeCharacterPresentationBridge
         {
             foreach (var save in Saves)
             {
-                if (Numeric(values, "save." + save) is not int number) continue;
+                if (Numeric(values, "save." + save, provisionalAbilityValues) is not int number) continue;
                 savingThrows.Add(new SavingThrowPresentationView(
                     "save." + save, Display(save) + " Save", number,
                     GoverningAbility: Abilities.Contains(save, StringComparer.Ordinal) ? save : null));
@@ -455,12 +461,12 @@ public static class NativeCharacterPresentationBridge
                 "proficiency.bonus", "Proficiency Bonus", prof) }
             : null;
         var initiative = initiativeUnresolved
-            ? null : Numeric(values, "initiative");
+            ? null : Numeric(values, "initiative", provisionalAbilityValues);
         var combat = initiative is int init
             ? new[] { new CalculatedMechanicalValuePresentationView("initiative", "Initiative", init) }
             : null;
         var maximumHp = hpUnresolved || invalidHitPointHistory
-            ? null : Numeric(values, "hit-points.maximum");
+            ? null : Numeric(values, "hit-points.maximum", provisionalAbilityValues);
         // Current HP is persisted Character Sheet state and does not require a
         // resolved Rules Core maximum in order to remain visible.
         var health = maximumHp is not null || state?.CurrentHitPoints is not null
@@ -476,7 +482,7 @@ public static class NativeCharacterPresentationBridge
                 // Unknown training identities can influence training totals, not
                 // the independently resolved class proficiency or base abilities.
                 var total = trainingUnresolved
-                    ? null : Numeric(values, item.Id + ".total");
+                    ? null : Numeric(values, item.Id + ".total", provisionalAbilityValues);
                 return new CompetencyPresentationView(
                     item.Id, item.Name, (object?)total ?? "—",
                     FormattedValue: total is null ? "Unresolved" : null,
@@ -509,10 +515,10 @@ public static class NativeCharacterPresentationBridge
             unmodeledNativeConditions || unmodeledEquipment
             ? null : Numeric(values, "movement.walk");
         var defenses = new List<DefensePresentationView>();
-        if (defenseContributions is not null && !classAbilityAllocationUnresolved)
+        if (defenseContributions is not null && !allocationWithholdsValues)
             foreach (var (key, label) in new[] { ("ac.normal", "Armor Class"), ("ac.touch", "Touch AC"),
                 ("ac.flat-footed", "Flat-Footed AC"), ("ac.touch-flat-footed", "Touch Flat-Footed AC") })
-                if (Numeric(values, key) is int number)
+                if (Numeric(values, key, provisionalAbilityValues) is int number)
                     defenses.Add(new(key, label, number));
         // Native class configuration is independent of unrelated partial mechanics.
         // Forward the evaluator's requirements, not the presence of a class ID.
@@ -588,7 +594,8 @@ public static class NativeCharacterPresentationBridge
             : "unverified-authority:life-experiences");
         if (defenseContributions is null) diagnosticCodes.Add("missing-input:verified-defense-contributions");
         if (verifiedInputs is not null && verified is null) diagnosticCodes.Add("unverified-authority:primary-input-snapshot");
-        if (classAbilityAllocationUnresolved) diagnosticCodes.Add("unverified-authority:class-ability-allocation");
+        if (classAbilityAllocationUnresolved) diagnosticCodes.Add(provisionalAbilityValues
+            ? "provisional:class-ability-allocation" : "unverified-authority:class-ability-allocation");
         if (trainingDiagnostic is not null) diagnosticCodes.Add(trainingDiagnostic);
         if (trainingUnresolved) diagnosticCodes.Add("unverified-authority:training");
         if (projection["issues"] is JsonArray nativeIssues)
@@ -613,7 +620,9 @@ public static class NativeCharacterPresentationBridge
                             : coverage is null
                                 ? "Verified base Species/Ancestry characteristics, supported passive senses and any resolved native movement are shown. Other Origin traits and dependent mechanics remain unresolved."
                                 : classAbilityAllocationUnresolved
-                                    ? "Class ability improvement allocation is unresolved. Class progression and independently verified values remain available."
+                                    ? provisionalAbilityValues
+                                        ? "Ability-dependent numbers are provisional until outstanding class ability improvements are applied."
+                                        : "Class ability improvement allocation is unresolved. Class progression and independently verified values remain available."
                                     : "Verified native values are shown. Complete unresolved character inputs and grant verification before relying on missing totals."
                     : "Native Rules Core calculated only supported values. Unmapped selections, missing inputs, or rule effects remain unresolved."
                 : null,
@@ -792,12 +801,13 @@ public static class NativeCharacterPresentationBridge
         catch (InvalidOperationException) { return null; }
     }
 
-    private static int? Numeric(JsonObject values, string key)
+    private static int? Numeric(JsonObject values, string key, bool allowProvisional = false)
     {
         try
         {
             var entry = values[key];
-            return ReadText(entry, "status") == "resolved"
+            var status = ReadText(entry, "status");
+            return status == "resolved" || (allowProvisional && status == "provisional")
                 ? entry?["value"]?.GetValue<int>()
                 : null;
         }
