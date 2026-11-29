@@ -838,7 +838,7 @@ public static class NativeCharacterPresentationBridge
                 .Select(item => new CompetencyRelationshipPresentationView(
                     item.Id, item.ComponentIds!, Composition: item.Composition)).ToArray());
         trainingBaseline = calculatedTraining.Entries.Any(entry => entry.TrainingDependency is not null);
-        var resolvedWalkingSpeed = originIntrinsics is null || routineStateUnavailable ||
+        var resolvedWalkingSpeed = originIntrinsics?.BaseWalkingSpeedFeet is null || routineStateUnavailable ||
             unmodeledNativeConditions
             ? null : Numeric(values, "movement.walk");
         var defenses = new List<DefensePresentationView>();
@@ -954,6 +954,8 @@ public static class NativeCharacterPresentationBridge
         var diagnosticCodes = new List<string>();
         if (originCatalogChanged) diagnosticCodes.Add("ruleset-fingerprint-mismatch:origin");
         if (hasCommittedOrigin && coverage is null) diagnosticCodes.Add("unverified-authority:origin-coverage");
+        if (originIntrinsics is { BaseWalkingSpeedFeet: null })
+            diagnosticCodes.Add("construct:operating-movement-unresolved");
         if (routineStateUnavailable) diagnosticCodes.Add("missing-input:routine-state");
         if (manualEquipment) diagnosticCodes.Add("manual-adjudication:equipment");
         if (manualConditions) diagnosticCodes.Add("manual-adjudication:conditions");
@@ -980,7 +982,8 @@ public static class NativeCharacterPresentationBridge
             foreach (var issue in nativeIssues)
                 if (ReadText(issue, "code") is { Length: > 0 } code)
                     diagnosticCodes.Add("native-projection:" + code);
-        var partial = hasCommittedOrigin && (coverage is null || !coverage.AbilityScores ||
+        var partial = originIntrinsics is { BaseWalkingSpeedFeet: null } ||
+            hasCommittedOrigin && (coverage is null || !coverage.AbilityScores ||
             !coverage.SavingThrows || !coverage.Initiative || !coverage.MaximumHitPoints ||
             !coverage.TrainingTotals || !coverage.Defenses) ||
             unmodeledSelections || manualRuleBaseline || manualEquipment ||
@@ -1021,9 +1024,11 @@ public static class NativeCharacterPresentationBridge
                 SourceAttributions: IntrinsicGrantSource(intrinsics.CreatureTypeGrant)),
             new("origin.base-size", "Base Size", intrinsics.Size,
                 SourceAttributions: IntrinsicGrantSource(intrinsics.SizeGrant)),
-            new("origin.base-walk-speed", "Base Walking Speed",
-                intrinsics.BaseWalkingSpeedFeet, Unit: "ft",
-                SourceAttributions: IntrinsicGrantSource(intrinsics.WalkingSpeedGrant))
+            .. (intrinsics.BaseWalkingSpeedFeet is int walk
+                ? new CalculatedMechanicalValuePresentationView[] {
+                    new("origin.base-walk-speed", "Base Walking Speed", walk, Unit: "ft",
+                        SourceAttributions: IntrinsicGrantSource(intrinsics.WalkingSpeedGrant)) }
+                : [])
         ];
 
     // Attribution describes the Origin baseline, not effective movement.

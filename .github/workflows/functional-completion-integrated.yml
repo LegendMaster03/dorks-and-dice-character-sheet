@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: LegendMaster03/dorks-and-dice-rules-core
-          ref: 7731735e28f16d3c03427b7865461a730d9010ed
+          ref: 5cfb17b92adc647b2d985634300fba9ad0fa9614
           path: rules-core
           persist-credentials: false
       - uses: actions/setup-dotnet@v4
@@ -31,7 +31,7 @@ jobs:
         run: |
           echo "SHEET=$(git rev-parse HEAD)"
           echo "CORE=$(git -C rules-core rev-parse HEAD)"
-          test "$(git -C rules-core rev-parse HEAD)" = "7731735e28f16d3c03427b7865461a730d9010ed"
+          test "$(git -C rules-core rev-parse HEAD)" = "5cfb17b92adc647b2d985634300fba9ad0fa9614"
       - name: Actual native kernel through Sheet projection bridge
         run: >-
           dotnet run
@@ -52,7 +52,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: LegendMaster03/dorks-and-dice-rules-core
-          ref: 7731735e28f16d3c03427b7865461a730d9010ed
+          ref: 5cfb17b92adc647b2d985634300fba9ad0fa9614
           path: rules-core
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -64,7 +64,7 @@ jobs:
       - name: Verify revisions
         run: |
           test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
-          test "$(git -C rules-core rev-parse HEAD)" = "7731735e28f16d3c03427b7865461a730d9010ed"
+          test "$(git -C rules-core rev-parse HEAD)" = "5cfb17b92adc647b2d985634300fba9ad0fa9614"
           test "$(git -C site rev-parse HEAD)" = "aa15e85c5edf032275320b20442fe6c09501be5f"
       - uses: actions/setup-dotnet@v4
         with:
@@ -119,7 +119,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: LegendMaster03/dorks-and-dice-rules-core
-          ref: 7731735e28f16d3c03427b7865461a730d9010ed
+          ref: 5cfb17b92adc647b2d985634300fba9ad0fa9614
           path: rules-core
           persist-credentials: false
       - name: Check out compatible Site main for Tool Host authentication
@@ -136,7 +136,7 @@ jobs:
           echo "SHEET_SOURCE_SHA=$(git rev-parse HEAD)"
           echo "CORE_SOURCE_SHA=$(git -C rules-core rev-parse HEAD)"
           echo "SITE_SOURCE_SHA=$(git -C site rev-parse HEAD)"
-          test "$(git -C rules-core rev-parse HEAD)" = "7731735e28f16d3c03427b7865461a730d9010ed"
+          test "$(git -C rules-core rev-parse HEAD)" = "5cfb17b92adc647b2d985634300fba9ad0fa9614"
           test "$(git -C site rev-parse HEAD)" = "aa15e85c5edf032275320b20442fe6c09501be5f"
       - uses: actions/setup-dotnet@v4
         with:

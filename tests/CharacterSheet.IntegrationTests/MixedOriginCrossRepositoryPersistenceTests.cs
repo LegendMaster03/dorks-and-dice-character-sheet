@@ -1352,6 +1352,16 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
         Assert.Equal("medium", evaluated.GetProperty("derivedCreatureSize").GetString());
         Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(assembly, Wire),
             evidence.RootElement.GetProperty("proposal").GetProperty("constructAssembly")));
+        var staticProjection = await CharacterPresentationService.ReevaluateCommittedConstructAsync(
+            native, stored.RulesetId, stored.Revision, stored.ProfileJson,
+            evidence.RootElement.GetProperty("proposal"), default);
+        Assert.NotNull(staticProjection);
+        Assert.Equal("construct", staticProjection.Intrinsics.CreatureType);
+        Assert.Equal("medium", staticProjection.Intrinsics.Size);
+        Assert.Null(staticProjection.Intrinsics.BaseWalkingSpeedFeet);
+        Assert.True(staticProjection.NumericCoverage?.AbilityScores);
+        Assert.True(staticProjection.NumericCoverage?.TrainingTotals);
+        Assert.True(staticProjection.NumericCoverage?.Defenses);
         Assert.Single(await reload.OriginEventReceipts.ToArrayAsync());
         Assert.Empty(await reload.EstablishmentReceipts.ToArrayAsync());
 

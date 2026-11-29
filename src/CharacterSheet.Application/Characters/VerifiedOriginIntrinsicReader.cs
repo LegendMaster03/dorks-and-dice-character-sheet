@@ -14,7 +14,7 @@ public sealed record VerifiedOriginIntrinsicGrant(
 /// A browser preview alone cannot authorize these values.
 /// </summary>
 public sealed record VerifiedOriginIntrinsics(
-    string CreatureType, string Size, int BaseWalkingSpeedFeet,
+    string CreatureType, string Size, int? BaseWalkingSpeedFeet,
     VerifiedOriginIntrinsicGrant? CreatureTypeGrant = null,
     VerifiedOriginIntrinsicGrant? SizeGrant = null,
     VerifiedOriginIntrinsicGrant? WalkingSpeedGrant = null);
@@ -68,14 +68,24 @@ public sealed record VerifiedOriginSkillProficiency(
 public static class VerifiedOriginIntrinsicReader
 {
     public static VerifiedOriginIntrinsics? Read(
-        JsonElement? nativeIntrinsics, string committedProfileJson)
+        JsonElement? nativeIntrinsics, string committedProfileJson,
+        bool constructStaticOnly = false)
     {
         if (nativeIntrinsics is not { ValueKind: JsonValueKind.Object } response ||
-            !TextIs(response, "status", "resolved") ||
             !BooleanIs(response, "previewOnly", true) ||
             !response.TryGetProperty("unresolvedSlots", out var unresolved) ||
-            unresolved.ValueKind != JsonValueKind.Array ||
-            unresolved.GetArrayLength() != 0)
+            unresolved.ValueKind != JsonValueKind.Array)
+            return null;
+        if (constructStaticOnly)
+        {
+            if (!TextIs(response, "status", "partial") || unresolved.GetArrayLength() != 1 ||
+                unresolved[0].ValueKind != JsonValueKind.String ||
+                unresolved[0].GetString() != "construct-operating-movement-unresolved" ||
+                response.TryGetProperty("walkingSpeedFeet", out var reportedWalk) &&
+                    reportedWalk.ValueKind != JsonValueKind.Null)
+                return null;
+        }
+        else if (!TextIs(response, "status", "resolved") || unresolved.GetArrayLength() != 0)
             return null;
 
         try
@@ -94,14 +104,17 @@ public static class VerifiedOriginIntrinsicReader
 
             var type = Value("creatureType", JsonValueKind.String);
             var size = Value("size", JsonValueKind.String);
-            var walk = Value("walkingSpeedFeet", JsonValueKind.Number);
-            if (type is null || size is null || walk is null ||
-                !walk.Value.Value.TryGetInt32(out var speed) ||
-                speed is < 0 or > 1_000_000 ||
+            if (type is null || size is null ||
                 string.IsNullOrWhiteSpace(type.Value.Value.GetString()) ||
                 string.IsNullOrWhiteSpace(size.Value.Value.GetString()))
                 return null;
-
+            if (constructStaticOnly)
+                return new(type.Value.Value.GetString()!, size.Value.Value.GetString()!,
+                    null, type.Value.Grant, size.Value.Grant);
+            var walk = Value("walkingSpeedFeet", JsonValueKind.Number);
+            if (walk is null || !walk.Value.Value.TryGetInt32(out var speed) ||
+                speed is < 0 or > 1_000_000)
+                return null;
             return new(type.Value.Value.GetString()!,
                 size.Value.Value.GetString()!, speed,
                 type.Value.Grant, size.Value.Grant, walk.Value.Grant);
