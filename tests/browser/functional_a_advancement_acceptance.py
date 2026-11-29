@@ -159,6 +159,18 @@ def run_browser():
                 option = next(o for o in choice["options"] if o.get("eligibilityStatus") == "eligible")
                 body["selectedOptions"][choice["choiceKey"]] = option["value"]
             assert plan["canApply"], plan
+            asi_key = "native-asi." + entry["id"] + ":4"
+            if level == 4:
+                earned = next(c for c in plan["requiredChoices"] if c["choiceKey"] == asi_key)
+                event("level-four-earned-asi-in-preview", earned["state"] == "incomplete" and
+                      any(o["value"] == "constitution,constitution" for o in earned["options"]))
+                allocated_body = {**body, "selectedOptions": {
+                    **body["selectedOptions"], asi_key: "constitution,constitution"}}
+                allocated = request(page, "preview-level-four-allocation", char_api + "/advancement/preview",
+                                    "POST", allocated_body, 200)
+                event("level-four-valid-asi-preview", allocated["canApply"] and
+                      any(c["choiceKey"] == asi_key and c["state"] == "resolved"
+                          for c in allocated["requiredChoices"]))
             request(page, f"apply-level-{level}", char_api + "/advancement/apply", "POST", body, 200)
             saved = request(page, f"read-level-{level}", char_api + "/build")
             event(f"persisted-level-{level}", next(e for e in saved["progressionEntries"] if e["id"] == entry["id"])["level"] == level)
@@ -169,20 +181,22 @@ def run_browser():
                 ("invocation.1", "invocation.eldritch-mind")]))
             page.reload()
             page.locator('[data-character-sheet-state="rich-character"]').wait_for()
-            if level == 4:
-                page.locator('[data-sheet-mode-control="guided"]').click()
-                step("class")
-                asi_key = "native-asi." + entry["id"] + ":4"
+            if level in (4, 5):
                 asi = page.locator('[data-rule-choice-key="' + asi_key + '"]')
                 expect(asi).to_be_visible(timeout=45000)
                 expect(asi).to_have_attribute("data-rule-choice-state", "incomplete")
-                asi.locator("select").select_option("constitution,constitution")
-                asi.get_by_role("button", name="Choose", exact=True).click()
-                expect(asi).to_have_attribute("data-rule-choice-state", "resolved", timeout=45000)
-                expect(class_nav).to_have_attribute("data-guided-builder-status", "resolved")
-                snapshot("functional-a-level-four-ability-improvement")
-                page.locator('[data-sheet-mode-control="guided-close"]').click()
-            if level >= 4:
+                provisional = request(page, f"pending-asi-level-{level}", char_api + "/presentation")["mechanics"]
+                pending_con = next(a for a in provisional["abilityValues"] if a["key"] == "constitution")
+                event(f"pending-asi-constitution-baseline-{level}", pending_con["effectiveValue"] == 14)
+                if level == 5:
+                    snapshot("functional-a-level-five-pending-ability-improvement")
+                    asi.locator("select").select_option("constitution,constitution")
+                    asi.get_by_role("button", name="Choose", exact=True).click()
+                    expect(asi).not_to_be_visible(timeout=45000)
+                    page.reload()
+                    page.locator('[data-character-sheet-state="rich-character"]').wait_for()
+                    snapshot("functional-a-level-five-recovered-ability-improvement")
+            if level == 5:
                 presentation = request(page, f"effective-level-{level}", char_api + "/presentation")["mechanics"]
                 con = next(a for a in presentation["abilityValues"] if a["key"] == "constitution")
                 hp = next(h for h in presentation["healthTracks"] if h["role"] == "hit-points")
