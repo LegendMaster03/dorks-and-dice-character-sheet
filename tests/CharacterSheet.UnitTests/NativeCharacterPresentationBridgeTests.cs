@@ -503,22 +503,46 @@ public sealed class NativeCharacterPresentationBridgeTests
     }
 
     [Fact]
-    public async Task MalformedNativeChoiceWithholdsIndependentNativeCalculations()
+    public async Task MalformedNativeChoicePreservesIndependentCalculationsButNotClassConfiguration()
     {
         var gateway = new FixtureGateway();
         var entry = new CharacterAdvancementEntryView(
             Guid.NewGuid(), 0, "class", "class.warlock", null, Now, Now, 1);
-        var state = new CharacterStateView(Guid.NewGuid(), false, null,
+        var build = Build(entry) with { BaseAbilityScoreInputs = [new BaseAbilityScoreInputView(Guid.NewGuid(), "strength", 14, Now, Now)] };
+        var state = new CharacterStateView(build.CharacterId, false, null,
             new CharacterDeathSavesView(0, 0), [], [], [],
             RulesInputs: [new CharacterRulesInputStateView(
                 Guid.NewGuid(), "choice", "native-option.", null, null,
                 "source:unknown", Now, Now)]);
         var result = await NativeCharacterPresentationBridge.ProjectAsync(
-            gateway, Build(entry), state, CancellationToken.None);
+            gateway, build, state, CancellationToken.None);
         Assert.Equal("partial", result.Status);
-        Assert.Null(result.Mechanics!.AbilityValues);
+        Assert.Equal(14, Assert.Single(result.Mechanics!.AbilityValues!).EffectiveValue);
+        Assert.Equal("unavailable", result.Mechanics.NativeClassConfiguration!.Status);
+        Assert.Contains("native-option:invalid-saved-choice", result.Diagnostics!);
         // Native class-level proficiency is independent of invalid class options.
         Assert.Equal(2, Assert.Single(result.Mechanics.Training!).EffectiveValue);
+    }
+
+    [Fact]
+    public async Task UnmappedRoutineFactsAndClassSkillDeclarationsDoNotEraseNativePrimaryValues()
+    {
+        var gateway = new FixtureGateway();
+        var entry = new CharacterAdvancementEntryView(Guid.NewGuid(), 0, "class", "class.warlock", null, Now, Now, 1);
+        var build = Build(entry) with { BaseAbilityScoreInputs = [
+            new BaseAbilityScoreInputView(Guid.NewGuid(), "strength", 14, Now, Now)] };
+        var state = new CharacterStateView(build.CharacterId, false, 5,
+            new CharacterDeathSavesView(0, 0), [], [], [],
+            RulesInputs: [
+                new CharacterRulesInputStateView(Guid.NewGuid(), "stringFact", "table.note", null, null, "Manual reminder", Now, Now),
+                new CharacterRulesInputStateView(Guid.NewGuid(), "classSkill", "skill.arcana", null, true, null, Now, Now)]);
+        var result = await NativeCharacterPresentationBridge.ProjectAsync(gateway, build, state, CancellationToken.None);
+        Assert.Equal("partial", result.Status);
+        Assert.Equal(14, Assert.Single(result.Mechanics!.AbilityValues!).EffectiveValue);
+        Assert.Equal(2, Assert.Single(result.Mechanics.Training!).EffectiveValue);
+        Assert.Equal(5, Assert.Single(result.Mechanics.HealthTracks!).Current);
+        Assert.Equal("+3 (baseline)", result.Mechanics.Competencies!.Entries.First(e => e.Key == "skill.arcana").FormattedValue);
+        Assert.Contains("manual-adjudication:unmapped-rules-inputs", result.Diagnostics!);
     }
 
     [Fact]
