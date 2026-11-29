@@ -481,4 +481,8 @@ public sealed record CharacterMechanicsPresentationView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyList<CharacterRecoveryProcedurePresentationView>? RecoveryProcedures = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    NativeClassConfigurationPresentationView? NativeClassConfiguration = null);
+    NativeClassConfigurationPresentationView? NativeClassConfiguration = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<UnavailableCheckPresentationView>? UnavailableChecks = null);
+
+public sealed record UnavailableCheckPresentationView(string Key, string Label, string Reason);
