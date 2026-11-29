@@ -574,7 +574,14 @@ public static class NativeCharacterPresentationBridge
                         trainingBaseline ? $"{total.Value:+0;-0;0} (baseline)" : null,
                     Kind: item.Kind,
                     Ranks: item.IsFamily ? null : storedRanks.GetValueOrDefault(item.Id),
-                    GoverningAbility: declaredSkillAbilities.GetValueOrDefault(item.Id) ?? declaredCompetencyAbilities.GetValueOrDefault(item.Id) ?? item.GoverningAbility,
+                    // Composite totals derive from child results; an old task declaration
+                    // for the parent must not masquerade as its governing ability.
+                    GoverningAbility: item.ComponentIds?.Count > 0 ? item.GoverningAbility :
+                        declaredSkillAbilities.GetValueOrDefault(item.Id) ??
+                        declaredCompetencyAbilities.GetValueOrDefault(item.Id) ??
+                        (verifiedTraining ? verified!.Skills!.GetValueOrDefault(item.Id)?.Ability ??
+                            verified.Competencies!.GetValueOrDefault(item.Id)?.Ability : null) ??
+                        item.GoverningAbility,
                     Training: trained.Contains(item.Id) ? "proficient" : null,
                     SourceAttributions: sourceGrants.Where(grant => ReadText(grant, "targetId") == item.Id)
                         .Select(grant => new SourceAttributionPresentationView(
@@ -886,7 +893,7 @@ public static class NativeCharacterPresentationBridge
             entries.Add(new SpellcastingResourcePresentationView(
                 id, resourceLabel, current is null ? "unconfigured" : "resolved",
                 Current: current, Maximum: maximum,
-                RecoveryProcedureKey: recovery is "long-rest" or "short-or-long-rest"
+                RecoveryProcedureKey: recovery is "short-rest" or "long-rest" or "short-or-long-rest"
                     ? recovery : null));
         }
         if (groups.Count == 0) return null;
