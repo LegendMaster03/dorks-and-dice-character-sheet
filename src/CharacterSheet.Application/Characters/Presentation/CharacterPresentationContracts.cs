@@ -241,7 +241,9 @@ public sealed record CompetencyPresentationView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     int? ActivityCheckModifier = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? ActivityCheckAbility = null);
+    string? ActivityCheckAbility = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? TrainingDependency = null);
 
 public sealed record CompetencyRelationshipPresentationView(
     string ParentKey,

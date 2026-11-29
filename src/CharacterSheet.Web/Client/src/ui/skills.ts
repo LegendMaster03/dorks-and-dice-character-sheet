@@ -237,6 +237,10 @@ function renderCompetencyRow(
     if (labelId !== undefined) name.id = labelId;
 
     const value = createElement("span", "dd-skill-row__value", formatMechanicalValue(competency));
+    if (competency.trainingDependency) {
+        value.title = competency.trainingDependency;
+        value.setAttribute("aria-label", formatMechanicalValue(competency) + ". " + competency.trainingDependency);
+    }
     row.append(training, ability, name, value);
     return row;
 }

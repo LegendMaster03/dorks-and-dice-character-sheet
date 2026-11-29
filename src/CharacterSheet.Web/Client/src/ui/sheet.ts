@@ -333,7 +333,7 @@ export function renderCharacterWorkspace(
     }
     if (mechanics?.competencies?.entries.some(entry => entry.formattedValue?.endsWith(" (baseline)"))) {
         body.append(createInlineState(
-            "Training baselines include saved ranks and known proficiency only. Outstanding or uncomposed training benefits must be adjudicated separately.",
+            "Values marked baseline exclude a specific unresolved contribution. Inspect the affected value for its dependency.",
             "warning"));
     }
     // Manual occurrences have no automatic contribution. The displayed

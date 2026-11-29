@@ -130,6 +130,7 @@ export interface CompetencyView extends CalculatedMechanicalValueView {
     rankInputKey?: string;
     allocatedRanks?: number;
     activityCheckModifier?: number;
+    trainingDependency?: string;
     activityCheckAbility?: string;
 }
 

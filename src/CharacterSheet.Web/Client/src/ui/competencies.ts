@@ -219,7 +219,12 @@ function renderSummaryRow(
         createElement("span", "dd-competency-row__name", competency.label));
 
     const state = trailingText ?? summaryState(competency);
-    row.append(createElement("span", "dd-competency-row__state", state));
+    const value = createElement("span", "dd-competency-row__state", state);
+    if (competency.trainingDependency) {
+        value.title = competency.trainingDependency;
+        value.setAttribute("aria-label", state + ". " + competency.trainingDependency);
+    }
+    row.append(value);
     return row;
 }
 

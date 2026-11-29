@@ -624,6 +624,49 @@ public static class NativeCharacterPresentationBridge
         var classSkillChoices = ReadClassSkillChoices(projection, classSkillPrefix);
         var classSkillSources = classSkillChoices.Where(choice => choice.State == "resolved" &&
             choice.SelectedValue is not null).ToArray();
+        var pendingClassTargets = classSkillChoices.Where(choice => choice.State != "resolved")
+            .SelectMany(choice => choice.Options).Select(option => option.Value)
+            .ToHashSet(StringComparer.Ordinal);
+        var pendingLifeTargets = savedSourceResult?["unresolvedTrainingTargetIds"] is JsonArray pendingLife
+            ? pendingLife.OfType<JsonValue>().Where(value => value.TryGetValue<string>(out _))
+                .Select(value => value.GetValue<string>()).ToHashSet(StringComparer.Ordinal)
+            : null;
+        var classTrainingUnavailable = classEntries.Length > 0 &&
+            (projection["classSkillChoices"] is not JsonArray ||
+             classSkillChoices.Any(choice => choice.State == "source-unavailable") ||
+             projection["issues"] is JsonArray classTrainingIssues && classTrainingIssues.Any(issue =>
+                 ReadText(issue, "code") is "class-skill-multiclass-unresolved" or
+                    "class-skill-definition-unavailable" or "class-skill-option-unavailable"));
+        // Unknown provenance is not an excuse to relabel every row. Only
+        // actual dependencies, including unresolved eligible choices, qualify
+        // the known value. Persistent Competency level never depends on ASI
+        // or an activity's governing ability.
+        string? TrainingDependency(NativeTrainingSummary item)
+        {
+            if (item.IsFamily) return null;
+            var isCompetency = item.Kind == "competency";
+            if (routineStateUnavailable) return "Saved training state is unavailable; reload the character.";
+            if (!verifiedTraining)
+            {
+                if (lifeExperiencePending && pendingLifeTargets is null)
+                    return "Saved Life Experience training could not be evaluated; review the selected Upbringing or Background.";
+                if (pendingLifeTargets?.Contains(item.Id) == true)
+                    return "An unresolved Life Experience training choice can affect this value.";
+                if (hasCommittedOrigin && (coverage is null || !isCompetency && !coverage.TrainingTotals))
+                    return "An established Origin contribution to this training value is not fully projected.";
+                if (!isCompetency && (classTrainingUnavailable || pendingClassTargets.Contains(item.Id)))
+                    return "Complete or review the native Class Skill proficiency selections.";
+                if (!isCompetency && duplicateSourceSkills.Count > 0 && Numeric(values, item.Id + ".proficient") != 1)
+                    return "A duplicate Origin/Life Experience proficiency needs a replacement Skill.";
+                if (unknownTraining && projection["classSkillChoices"] is not JsonArray)
+                    return "A saved training identity is unavailable in this native catalog.";
+            }
+            if (!isCompetency && (manualRuleBaseline || manualNativeCondition))
+                return "This check excludes unmapped routine rule or condition effects; adjudicate them at the table.";
+            if (!isCompetency && ReadText(values[item.Id + ".total"], "status") == "provisional")
+                return "Complete the outstanding ability improvement to finalize this Skill modifier.";
+            return null;
+        }
         var calculatedTraining = new CompetencyCollectionPresentationView(
             presentedTraining.Select(item => {
                 // Unknown training identities can influence training totals, not
@@ -634,6 +677,11 @@ public static class NativeCharacterPresentationBridge
                 var level = isCompetency ? Numeric(values, item.Id + ".level") : null;
                 var nativeProficiency = isCompetency ? Numeric(values, item.Id + ".proficient") : null;
                 var total = item.IsFamily ? null : isCompetency ? level : activityTotal;
+                var dependency = TrainingDependency(item);
+                if (dependency is null && item.ComponentIds is { Count: > 0 })
+                    foreach (var child in presentedTraining.Where(child => item.ComponentIds.Contains(child.Id)))
+                        if (TrainingDependency(child) is { } componentDependency)
+                        { dependency = child.Name + ": " + componentDependency; break; }
                 var taskAbility = isCompetency
                     ? declaredCompetencyAbilities.GetValueOrDefault(item.Id) ??
                         (verifiedTraining ? verified!.Competencies!.GetValueOrDefault(item.Id)?.Ability : null)
@@ -641,7 +689,7 @@ public static class NativeCharacterPresentationBridge
                 return new CompetencyPresentationView(
                     item.Id, item.Name, (object?)total ?? "—",
                     FormattedValue: item.IsFamily ? null : total is null ? "Unresolved" :
-                        trainingBaseline ? (isCompetency ? $"{total.Value} (baseline)" :
+                        dependency is not null ? (isCompetency ? $"{total.Value} (baseline)" :
                             $"{total.Value:+0;-0;0} (baseline)") :
                         isCompetency ? total.Value.ToString() : $"{total.Value:+0;-0;0}",
                     Kind: item.Kind,
@@ -657,7 +705,7 @@ public static class NativeCharacterPresentationBridge
                         ? nativeProficiency == 1 ? "proficient" : nativeProficiency == 0 ? "not proficient" : null
                         : Numeric(values, item.Id + ".proficient") is int skillProficiency
                             ? skillProficiency == 1 ? "proficient" : "not proficient"
-                            : trained.Contains(item.Id) ? "proficient" : !trainingBaseline && total is not null ? "not proficient" : null,
+                            : trained.Contains(item.Id) ? "proficient" : dependency is null && total is not null ? "not proficient" : null,
                     SourceAttributions: sourceGrants.Where(grant => ReadText(grant, "targetId") == item.Id)
                         .Select(grant => new SourceAttributionPresentationView(
                             ReadText(grant, "occurrenceId") + ":" + ReadText(grant, "grantPath"),
@@ -688,11 +736,13 @@ public static class NativeCharacterPresentationBridge
                     AllocatedRanks: item.IsFamily || item.SupportsRanks == false ? null :
                         allocatedRanks.GetValueOrDefault(item.Id),
                     ActivityCheckModifier: isCompetency ? activityTotal : null,
-                    ActivityCheckAbility: taskAbility);
+                    ActivityCheckAbility: taskAbility,
+                    TrainingDependency: dependency);
             }).ToArray(),
             presentedTraining.Where(item => item.ComponentIds?.Count > 0)
                 .Select(item => new CompetencyRelationshipPresentationView(
                     item.Id, item.ComponentIds!, Composition: item.Composition)).ToArray());
+        trainingBaseline = calculatedTraining.Entries.Any(entry => entry.TrainingDependency is not null);
         var resolvedWalkingSpeed = originIntrinsics is null || routineStateUnavailable ||
             unmodeledNativeConditions
             ? null : Numeric(values, "movement.walk");
