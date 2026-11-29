@@ -1163,6 +1163,123 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
     }
 
 #if FUNCTIONAL_B_ESTABLISHMENT
+    [Fact]
+    public async Task FunctionalB_RealInfernalLedgerPreservesLimitedUseThroughAdvancementAndRecovery()
+    {
+        await using var core = await RealCore.StartAsync();
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var catalog = core.App.Services.GetRequiredService<NativeCatalogStore>().Snapshot!;
+        var native = new HttpNativeGateway(core.Client, allowLedgerTransitions: true);
+        var id = Guid.NewGuid();
+        var proposal = new NativeOriginProposal("real-infernal-ledger", NativeOriginIntent.Direct,
+            new("rule.creature-origination", "biological"), [], [], [],
+            SelectedSpeciesId: "species.tiefling", SelectedAncestryId: "ancestry.tiefling.infernal");
+        var engine = new NativeOriginConstructionEngine(catalog);
+        var offers = engine.Evaluate(new(proposal, AutoManifestDirectDefaults: true)).EvaluatedProposal.Candidates;
+        var size = Assert.Single(offers, x => x.Identity.IntrinsicSlotId == "size" && x.RequiredChoices is { Count: > 0 });
+        var casting = Assert.Single(offers, x => x.Identity.IntrinsicSlotId == "spellcastingAbility");
+        var selected = proposal with { Manifestations = [
+            new("size", size.Id, Choices: [new(size.RequiredChoices!.Single().Id, ["medium"])]),
+            new("casting", casting.Id, Choices: [new(casting.RequiredChoices!.Single().Id, ["charisma"])])
+        ] };
+        var completed = engine.Evaluate(new(selected, AutoManifestDirectDefaults: true));
+        Assert.Equal(NativeOriginConstructionStatus.Authorized, completed.Status);
+        var source = selected with { Manifestations = completed.EvaluatedProposal.Manifestations };
+
+        await using var db = new CharacterSheetDbContext(database.CreateOptions());
+        await db.Database.MigrateAsync();
+        await new PostgresCharacterSheetStore(db).GetOrCreateAsync(id);
+        var drafts = new PostgresCharacterOriginDraftStore(db);
+        var builds = new PostgresCharacterBuildStore(db);
+        var origins = new PostgresCharacterAuthorizedOriginStore(db);
+        var site = new OwnerScopedParentAccess(id, id, true);
+        Assert.NotNull(await drafts.SaveAsync(id, catalog.RulesetId, catalog.Fingerprint,
+            JsonSerializer.Serialize(source, Wire), 0, DateTimeOffset.UtcNow));
+        var activation = new CharacterOriginInitialActivationService(site, builds, drafts, origins, native, TimeProvider.System);
+        Assert.Equal(CharacterOriginActivationStatus.Applied, (await activation.ApplyAsync(id, 1)).Status);
+        // Simulate an older committed catalog identity without changing the
+        // established source, profile, character or receipt.
+        Assert.Equal(1, await db.AuthorizedOrigins.Where(o => o.CharacterId == id)
+            .ExecuteUpdateAsync(update => update.SetProperty(o => o.Fingerprint, "historical-native-catalog")));
+        foreach (var ability in new[] { "strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma" })
+            Assert.NotNull(await builds.SetBaseAbilityScoreInputAsync(id, ability, 14, DateTimeOffset.UtcNow));
+        // Persisted class history is a fixture for the ledger test; the
+        // existing separate advancement acceptance exercises class choices.
+        var first = await builds.ApplyClassAdvancementAsync(id, null, "class.warlock", null, null, DateTimeOffset.UtcNow);
+        var occurrence = Assert.Single(first!.AdvancementEntries, entry => entry.RuleConceptKey == "class.warlock");
+        Assert.NotNull(await builds.ApplyClassAdvancementAsync(id, occurrence.Id, "class.warlock", 4, null, DateTimeOffset.UtcNow));
+        var routine = new PostgresCharacterStateStore(db);
+        Assert.NotNull(await routine.SetRulesInputAsync(id, CharacterRulesInputKind.Resource,
+            "resource.pact-magic", 1, null, null, DateTimeOffset.UtcNow));
+        var ledgers = new PostgresCharacterInnateSpellLedgerStore(db);
+        var service = new CharacterInnateSpellLedgerService(site, new InnateActor(), origins, ledgers,
+            new NativeDirectInnateSpellLedgerEvaluator(drafts,
+                new CharacterBuildService(site, builds, TimeProvider.System),
+                new CharacterStateService(site, routine, TimeProvider.System), native,
+                new PostgresCharacterMutationRevisionReader(db)), TimeProvider.System);
+        var committed = (await origins.GetAsync(id))!;
+        using var profile = JsonDocument.Parse(committed.ProfileJson);
+        var grants = profile.RootElement.GetProperty("underlying").GetProperty("inherentGrants").EnumerateArray();
+        string Grant(string trait) => Assert.Single(grants,
+            g => g.GetProperty("identity").GetProperty("mechanicalDefinitionId").GetString() == trait)
+            .GetProperty("id").GetString()!;
+        var hellish = Grant("trait.hellish-rebuke");
+        var darkness = Grant("trait.darkness");
+
+        async Task<NativeOriginInnateSpellLedgerState> Read()
+        {
+            var result = await service.GetAsync(id);
+            Assert.Equal(CharacterInnateSpellLedgerStatus.Ready, result.Status);
+            return JsonSerializer.Deserialize<NativeOriginInnateSpellLedgerState>(result.Ledger!.LedgerJson, Wire)!;
+        }
+        async Task<NativeOriginInnateSpellLedgerState> Apply(CharacterInnateSpellLedgerAction action, string? grant = null)
+        {
+            long? revision = action == CharacterInnateSpellLedgerAction.Initialize ? null : (await Read()).Revision;
+            var result = await service.ApplyAsync(id, action, grant, revision);
+            Assert.True(result.Status == CharacterInnateSpellLedgerStatus.Applied, result.Status + ": " + result.Reason);
+            return await Read();
+        }
+        var initial = await Apply(CharacterInnateSpellLedgerAction.Initialize);
+        Assert.Equal(2, initial.CharacterLevel);
+        Assert.Empty(initial.RemainingFreeCasts);
+        Assert.Equal(catalog.Fingerprint, initial.CatalogFingerprint);
+        Assert.Equal("historical-native-catalog", (await origins.GetAsync(id))!.Fingerprint);
+        Assert.NotNull(await builds.ApplyClassAdvancementAsync(id, occurrence.Id, "class.warlock", 4, null, DateTimeOffset.UtcNow));
+        var levelThree = await Apply(CharacterInnateSpellLedgerAction.Advance);
+        Assert.Equal(3, levelThree.CharacterLevel);
+        Assert.Equal(1, Assert.Single(levelThree.RemainingFreeCasts).Value);
+        Assert.Equal(1, levelThree.RemainingFreeCasts[hellish]);
+        var used = await Apply(CharacterInnateSpellLedgerAction.SpendFreeCast, hellish);
+        Assert.Equal(0, used.RemainingFreeCasts[hellish]);
+        var rejected = await service.ApplyAsync(id, CharacterInnateSpellLedgerAction.SpendFreeCast, hellish, used.Revision);
+        Assert.Equal(CharacterInnateSpellLedgerStatus.NativeUnresolved, rejected.Status);
+        Assert.Equal("insufficient-free-casts", rejected.Reason);
+        Assert.Equal(used.Revision, (await Read()).Revision);
+        Assert.Equal(0, (await Apply(CharacterInnateSpellLedgerAction.ShortRest)).RemainingFreeCasts[hellish]);
+        for (var level = 4; level <= 5; level++)
+        {
+            Assert.NotNull(await builds.ApplyClassAdvancementAsync(id, occurrence.Id, "class.warlock", 4, null, DateTimeOffset.UtcNow));
+            Assert.Equal(level, (await Apply(CharacterInnateSpellLedgerAction.Advance)).CharacterLevel);
+        }
+        var levelFive = await Read();
+        Assert.Equal(0, levelFive.RemainingFreeCasts[hellish]);
+        Assert.Equal(1, levelFive.RemainingFreeCasts[darkness]);
+        var depleted = await Apply(CharacterInnateSpellLedgerAction.SpendFreeCast, darkness);
+        Assert.All(depleted.RemainingFreeCasts.Values, x => Assert.Equal(0, x));
+        var restored = await Apply(CharacterInnateSpellLedgerAction.LongRest);
+        Assert.All(restored.RemainingFreeCasts.Values, x => Assert.Equal(1, x));
+        Assert.Equal(2, restored.RemainingFreeCasts.Count);
+        Assert.Equal(restored.Revision + 1, (await ledgers.GetEventsAsync(id)).Count);
+        await using var reload = new CharacterSheetDbContext(database.CreateOptions());
+        var saved = (await new PostgresCharacterInnateSpellLedgerStore(reload).GetAsync(id))!;
+        Assert.Equal(restored.Revision, saved.LedgerRevision);
+        var reloaded = JsonSerializer.Deserialize<NativeOriginInnateSpellLedgerState>(saved.LedgerJson, Wire)!;
+        Assert.Equal(restored.RemainingFreeCasts.OrderBy(x => x.Key), reloaded.RemainingFreeCasts.OrderBy(x => x.Key));
+        var finalState = await new CharacterStateService(site, new PostgresCharacterStateStore(reload), TimeProvider.System).GetAsync(id);
+        Assert.Equal(1, Assert.Single(finalState.View!.RulesInputs!, input => input.Key == "resource.pact-magic").IntegerValue);
+        Assert.Equal(committed.ProfileJson, (await new PostgresCharacterAuthorizedOriginStore(reload).GetAsync(id))!.ProfileJson);
+    }
+
     private static readonly byte[] EstablishmentKey =
         System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
 
@@ -1555,7 +1672,7 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
 
     private sealed class HttpNativeGateway(HttpClient http, string? malformedReply = null,
         Func<int, Task>? afterPreview = null,
-        Func<Task>? afterEvaluation = null) : INativeRulesCoreGateway
+        Func<Task>? afterEvaluation = null, bool allowLedgerTransitions = false) : INativeRulesCoreGateway
     {
         private int _previewCount;
 
@@ -1581,7 +1698,7 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
         }
 
         private async Task<JsonNode> SendAsync(
-            string path, JsonElement request, CancellationToken cancellationToken)
+            string path, JsonElement request, CancellationToken cancellationToken, bool allowUnprocessable = false)
         {
             using var message = new HttpRequestMessage(HttpMethod.Post, path)
             {
@@ -1590,11 +1707,13 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
             Authorize(message);
             using var response = await http.SendAsync(message, cancellationToken);
             var body = await response.Content.ReadAsStringAsync(cancellationToken);
-            if (!response.IsSuccessStatusCode)
+            if (!response.IsSuccessStatusCode && !(allowUnprocessable && (int)response.StatusCode == 422))
                 throw new RulesCoreGatewayException(
                     $"Real Rules Core returned {(int)response.StatusCode} at {path}: {body}");
             var json = JsonNode.Parse(body) ??
                 throw new RulesCoreGatewayException("Real Rules Core returned no JSON.");
+            if (!response.IsSuccessStatusCode && json is JsonObject rejected)
+                rejected["hostRejected"] = true;
             var preview = path.EndsWith("/origins/preview", StringComparison.Ordinal);
             var evaluation = path.EndsWith("/origins/evaluate-approved-mixed",
                 StringComparison.Ordinal);
@@ -1667,6 +1786,12 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
             JsonElement request, CancellationToken ct) =>
             SendAsync("/api/mechanics/v1/origins/innate-spells/ledger/initialize-preview",
                 request, ct);
+        public Task<JsonNode> PreviewDirectInnateSpellLedgerTransitionAsync(
+            JsonElement request, CancellationToken ct) => allowLedgerTransitions
+                ? SendAsync("/api/mechanics/v1/origins/innate-spells/ledger/transition-preview", request, ct,
+                    allowUnprocessable: true)
+                : Task.FromException<JsonNode>(new RulesCoreGatewayException("Native transition is not enabled in this fixture."));
+
         private static void Authorize(HttpRequestMessage message)
         {
             message.Headers.Add("X-Dorks-Tool-Auth-Ticket",

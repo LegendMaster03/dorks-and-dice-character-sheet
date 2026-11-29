@@ -190,6 +190,14 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
         {
             // Only known native machine-readable failures cross the boundary.
             var code = ReadText(answer, "error");
+            var reason = ReadText(answer, "reason");
+            if (code == "native_innate_spell_bootstrap_unresolved" && reason is
+                ("insufficient-free-casts" or "spell-ledger-snapshot-mismatch" or "spell-ledger-revision-mismatch" or
+                 "spell-ledger-state-invalid" or "spell-ledger-spell-locked" or "spell-ledger-grant-not-selected" or
+                 "spell-ledger-free-cast-not-granted" or "spell-ledger-course-changed" or
+                 "spell-ledger-capacity-change-requires-policy" or "spell-ledger-level-not-advanced" or
+                 "spell-free-use-formula-unresolved" or "spell-ledger-recovery-unresolved" or "spell-progression-unresolved"))
+                throw new NativeInnateSpellUnresolvedException(reason);
             throw new NativeInnateSpellUnresolvedException(code is
                 "committed_origin_source_mismatch" or "native_character_projection_unresolved" or
                 "native_innate_spell_bootstrap_unresolved" or "innate_spell_advancement_history_unresolved"
