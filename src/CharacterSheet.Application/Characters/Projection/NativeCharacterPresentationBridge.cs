@@ -320,8 +320,13 @@ public static class NativeCharacterPresentationBridge
         var savesUnresolved = abilityUnresolved || hasCommittedOrigin && coverage?.SavingThrows != true;
         var initiativeUnresolved = abilityUnresolved || hasCommittedOrigin && coverage?.Initiative != true;
         var hpUnresolved = abilityUnresolved || hasCommittedOrigin && coverage?.MaximumHitPoints != true;
+        // Raw allocated training and resolved source-local proficiency can
+        // produce a native check baseline without certifying composition.
+        // An unknown Origin contribution or unknown training identity remains
+        // a genuine dependency; no missing rank or modifier is fabricated.
+        var trainingBaseline = !verifiedTraining && (hasCommittedOrigin || lifeExperiencePending);
         var trainingUnresolved = abilityUnresolved || (!verifiedTraining &&
-            (hasCommittedOrigin || unknownTraining || lifeExperiencePending));
+            (unknownTraining || hasCommittedOrigin && coverage?.TrainingTotals != true));
         // Only a complete typed defense input is eligible; no inferred zero
         // armor or size contribution for missing item or Origin definitions.
         var defenseContributions = !unmodeledSelections && (!hasCommittedOrigin || coverage?.Defenses == true) &&
@@ -485,7 +490,8 @@ public static class NativeCharacterPresentationBridge
                     ? null : Numeric(values, item.Id + ".total", provisionalAbilityValues);
                 return new CompetencyPresentationView(
                     item.Id, item.Name, (object?)total ?? "—",
-                    FormattedValue: total is null ? "Unresolved" : null,
+                    FormattedValue: total is null ? "Unresolved" :
+                        trainingBaseline ? $"{total.Value:+0;-0;0} (baseline)" : null,
                     Kind: item.Kind,
                     Ranks: item.IsFamily ? null : storedRanks.GetValueOrDefault(item.Id),
                     GoverningAbility: item.GoverningAbility,
@@ -598,12 +604,13 @@ public static class NativeCharacterPresentationBridge
             ? "provisional:class-ability-allocation" : "unverified-authority:class-ability-allocation");
         if (trainingDiagnostic is not null) diagnosticCodes.Add(trainingDiagnostic);
         if (trainingUnresolved) diagnosticCodes.Add("unverified-authority:training");
+        else if (trainingBaseline) diagnosticCodes.Add("baseline:training-composition-pending");
         if (projection["issues"] is JsonArray nativeIssues)
             foreach (var issue in nativeIssues)
                 if (ReadText(issue, "code") is { Length: > 0 } code)
                     diagnosticCodes.Add("native-projection:" + code);
         var partial = hasCommittedOrigin || unmodeledSelections || unmodeledEquipment || manualEquipment ||
-            manualConditions || trainingUnresolved || unknownTraining ||
+            manualConditions || trainingUnresolved || trainingBaseline || unknownTraining ||
             invalidHitPointHistory ||
             ReadText(projection, "status") != "resolved" ||
             (projection["issues"] is JsonArray issues && issues.Count != 0) ||
