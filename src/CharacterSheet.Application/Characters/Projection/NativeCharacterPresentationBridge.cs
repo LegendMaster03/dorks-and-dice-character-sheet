@@ -69,7 +69,8 @@ public static class NativeCharacterPresentationBridge
         VerifiedOriginProjectionContext? originProjection = null,
         long? committedOriginRevision = null,
         bool routineStateUnavailable = false,
-        VerifiedPrimaryProjectionInputs? verifiedInputs = null)
+        VerifiedPrimaryProjectionInputs? verifiedInputs = null,
+        JsonObject? savedLifeTraining = null)
     {
         ArgumentNullException.ThrowIfNull(gateway);
         ArgumentNullException.ThrowIfNull(build);
@@ -218,6 +219,26 @@ public static class NativeCharacterPresentationBridge
                 ? suppliedScores : null;
         var verifiedTraining = verified?.Skills is not null && verified.Competencies is not null &&
             verified.Skills.Keys.All(skillIds.Contains) && verified.Competencies.Keys.All(competencyIds.Contains);
+        // Source-local benefits survive unavailable inventory. They do not
+        // certify total training, cross-source duplicate resolution or ranks.
+        // Keep provenance even when the whole-character calculation is partial.
+        var sourceGrants = ReadText(savedLifeTraining, "rulesetId") == rulesetId &&
+            ReadText(savedLifeTraining, "fingerprint") == fingerprint &&
+            savedLifeTraining?["result"]?["resolvedTrainingGrants"] is JsonArray sourceArray
+            ? sourceArray.OfType<JsonObject>().Where(grant =>
+                ReadText(grant, "targetId") is { } id && trainingIds.Contains(id)).ToArray()
+            : [];
+        if (!verifiedTraining)
+        {
+            foreach (var grant in sourceGrants)
+            {
+                var id = ReadText(grant, "targetId")!;
+                if (grant["proficient"]?.GetValue<bool>() == true &&
+                    !(state?.RulesInputs.Any(input => input.Kind == CharacterRulesInputKinds.Training &&
+                        input.Key == id && input.BooleanValue == false) ?? false))
+                    trained.Add(id);
+            }
+        }
         var unknownTraining = storedRanks.Keys.Concat(trained)
             .Any(key => !trainingIds.Contains(key));
         var skills = skillIds.ToDictionary(id => id,
@@ -413,6 +434,14 @@ public static class NativeCharacterPresentationBridge
                     Ranks: item.IsFamily ? null : storedRanks.GetValueOrDefault(item.Id),
                     GoverningAbility: item.GoverningAbility,
                     Training: trained.Contains(item.Id) ? "proficient" : null,
+                    SourceAttributions: sourceGrants.Where(grant => ReadText(grant, "targetId") == item.Id)
+                        .Select(grant => new SourceAttributionPresentationView(
+                            ReadText(grant, "occurrenceId") + ":" + ReadText(grant, "grantPath"),
+                            ReadText(grant, "sourceId") ?? "Life Experiences",
+                            Detail: "Native source benefit; proficiency: " +
+                                (grant["proficient"]?.GetValue<bool>() == true ? "yes" : "no") +
+                                "; granted ranks: " + (ReadInt(grant, "ranks") ?? 0),
+                            PresentationRequired: true)).ToArray(),
                     Family: item.IsFamily ? item.Id : item.FamilyId,
                     SupportsRanks: item.SupportsRanks,
                     IsFamily: item.IsFamily,
@@ -501,7 +530,9 @@ public static class NativeCharacterPresentationBridge
         if (hasCommittedOrigin && coverage is null) diagnosticCodes.Add("unverified-authority:origin-coverage");
         if (routineStateUnavailable) diagnosticCodes.Add("missing-input:routine-state");
         if (invalidHitPointHistory) diagnosticCodes.Add("missing-input:invalid-hit-point-history");
-        if (lifeExperiencePending && !verifiedTraining) diagnosticCodes.Add("unverified-authority:life-experiences");
+        if (lifeExperiencePending && !verifiedTraining) diagnosticCodes.Add(sourceGrants.Length > 0
+            ? "life-experiences:source-training-resolved-composition-pending"
+            : "unverified-authority:life-experiences");
         if (defenseContributions is null) diagnosticCodes.Add("missing-input:verified-defense-contributions");
         if (verifiedInputs is not null && verified is null) diagnosticCodes.Add("unverified-authority:primary-input-snapshot");
         if (classAbilityAllocationUnresolved) diagnosticCodes.Add("unverified-authority:class-ability-allocation");

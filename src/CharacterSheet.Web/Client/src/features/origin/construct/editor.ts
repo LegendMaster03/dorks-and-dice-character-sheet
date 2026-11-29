@@ -226,7 +226,7 @@ function renderEditor(context: ConstructEditorContext): HTMLElement {
                 createButton("Remove unavailable selection", buttonClass,
                     () => save(setManifestation(draft, selection.candidateId, null)), blocked));
         }
-        work.append(createElement("p", undefined, "Review is a proposal only. Character finalization requires the authorized creation lifecycle."));
+        work.append(createElement("p", undefined, "Apply Origin when the current assembly passes native validation. Installation does not establish current fuel or operating supply."));
     }
 
     const browser = createSectionCard("Add components", "dd-guided-browser");

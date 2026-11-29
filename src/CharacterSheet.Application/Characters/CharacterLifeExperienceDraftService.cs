@@ -15,7 +15,9 @@ public sealed record LifeExperienceDraftProposal(string? UpbringingId, string? B
 
 public sealed record LifeExperienceDraftView(Guid CharacterId, long Revision, string? RulesetId,
     string? Fingerprint, LifeExperienceDraftProposal Proposal, bool ReadOnly,
-    bool PreviewOnly = true, bool Committed = false);
+    bool PreviewOnly = true, bool Committed = false,
+    [property: System.Text.Json.Serialization.JsonIgnore] Guid? UpbringingSelectionId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] Guid? BackgroundSelectionId = null);
 
 public enum LifeExperienceDraftStatus
 {
@@ -43,6 +45,37 @@ public sealed class CharacterLifeExperienceDraftService(
         var root = await store.GetAsync(characterId, cancellationToken);
         return root is null ? new(LifeExperienceDraftStatus.Uninitialized) :
             new(LifeExperienceDraftStatus.Ready, View(root, !authorized.Character!.AllowsOrdinaryEditingByLifecycle));
+    }
+
+    /// <summary>Calculate source-local training from authorized saved selections.
+    /// This read does not create a receipt, acquire possessions, or certify the
+    /// whole character. The calling projection checks its snapshot revision.</summary>
+    public async Task<JsonObject?> ReadSavedTrainingAsync(Guid characterId, long revision,
+        long originRevision, CancellationToken cancellationToken)
+    {
+        var loaded = await GetAsync(characterId, cancellationToken);
+        if (loaded.Draft is not { } draft || draft.Revision != revision ||
+            draft.RulesetId is null || draft.Fingerprint is null ||
+            draft.Proposal.UpbringingId is null || draft.Proposal.BackgroundId is null ||
+            draft.UpbringingSelectionId is not Guid upbringing || draft.BackgroundSelectionId is not Guid background)
+            return null;
+        var response = await rules.VerifyNativeLifeExperiencePlanAsync(JsonSerializer.SerializeToElement(new
+        {
+            characterId, characterRevision = revision, originRevision,
+            draft.RulesetId, draft.Fingerprint, proposal = draft.Proposal,
+            savedSources = new { upbringingSelectionId = upbringing, backgroundSelectionId = background }
+        }, JsonOptions), cancellationToken);
+        bool Matches(string key, object value) =>
+            response[key]?.ToJsonString() == JsonSerializer.Serialize(value, JsonOptions);
+        if (!Matches("contractVersion", 1) || !Matches("characterId", characterId) ||
+            !Matches("characterRevision", revision) || !Matches("originRevision", originRevision) ||
+            !Matches("rulesetId", draft.RulesetId) || !Matches("fingerprint", draft.Fingerprint) ||
+            !Matches("committed", false) || !Matches("previewOnly", true) ||
+            !Matches("supportedScope", "saved-source-training") ||
+            response["result"] is not JsonObject result ||
+            result["resolvedTrainingGrants"] is not JsonArray)
+            return null;
+        return (JsonObject)response.DeepClone();
     }
 
     public async Task<LifeExperienceDraftResult> SaveAsync(Guid characterId, long expectedRevision,
@@ -137,7 +170,11 @@ public sealed class CharacterLifeExperienceDraftService(
         return new(root.CharacterId, root.MutationRevision, saved?.RulesetId, saved?.Fingerprint,
             new(Source(CharacterFoundationalSelectionCategory.Upbringing), Source(CharacterFoundationalSelectionCategory.Background),
                 saved?.Selections ?? new Dictionary<string, string[]>(), new Dictionary<string, string>()),
-            readOnly || root.LifeExperienceGrantReceiptJson is not null);
+            readOnly || root.LifeExperienceGrantReceiptJson is not null,
+            UpbringingSelectionId: root.FoundationalSelections.SingleOrDefault(value =>
+                value.Category == CharacterFoundationalSelectionCategory.Upbringing)?.Id,
+            BackgroundSelectionId: root.FoundationalSelections.SingleOrDefault(value =>
+                value.Category == CharacterFoundationalSelectionCategory.Background)?.Id);
     }
 
     private static LifeExperienceDraftStatus? Denied(SiteCharacterAccessResult result, Guid characterId) =>

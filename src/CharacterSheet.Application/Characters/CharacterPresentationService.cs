@@ -14,7 +14,8 @@ public sealed class CharacterPresentationService(
     CharacterOriginStateService origins,
     CharacterOriginParentNativeReviewService nativeOriginReviews,
     INativeRulesCoreGateway nativeRulesCoreGateway,
-    ICharacterMutationRevisionReader? mutationRevisions = null)
+    ICharacterMutationRevisionReader? mutationRevisions = null,
+    CharacterLifeExperienceDraftService? lifeExperiences = null)
 {
     public async Task<CharacterPresentationResult> GetAsync(
         Guid characterId,
@@ -65,7 +66,45 @@ public sealed class CharacterPresentationService(
             // projection was verified against the committed source occurrence
             // before the atomic commit. Use it only while the same native
             // snapshot is still active, and verify its grants again on read.
-            if (saved.EvaluatedProjectionJson is not null)
+            if (saved.ConstructionEvidenceJson is { } constructionEvidence)
+            {
+                // An initial custom Origin was already evaluated by Core and
+                // committed by the authorized Sheet service. Use its native
+                // projection at the matching catalog, without another certificate.
+                // Construct operating values are intentionally not inferred here.
+                try
+                {
+                    using var evidence = JsonDocument.Parse(constructionEvidence);
+                    var root = evidence.RootElement;
+                    var active = await nativeRulesCoreGateway.GetNativeRulesetAsync(cancellationToken);
+                    if (saved.Revision == 1 &&
+                        root.TryGetProperty("methodId", out var method) && method.GetString() == "biological" &&
+                        active?["rulesetId"]?.GetValue<string>() == saved.RulesetId &&
+                        active?["fingerprint"]?.GetValue<string>() == saved.Fingerprint &&
+                        root.TryGetProperty("nativeResult", out var result) &&
+                        result.TryGetProperty("profile", out var profile))
+                    {
+                        using var stored = JsonDocument.Parse(saved.ProfileJson);
+                        if (JsonElement.DeepEquals(stored.RootElement, profile) &&
+                            root.TryGetProperty("intrinsics", out var intrinsics) &&
+                            VerifiedOriginIntrinsicReader.Read(intrinsics, saved.ProfileJson) is { } scalars)
+                        {
+                            verifiedOrigin = new(saved.RulesetId, saved.Fingerprint, scalars,
+                                VerifiedOriginVisionReader.Read(root.TryGetProperty("vision", out var vision) ? vision : null, saved.ProfileJson),
+                                saved.Revision, VerifiedOriginNumericCoverage.Read(
+                                    root.TryGetProperty("primaryProjectionCoverage", out var coverage) ? coverage : null));
+                        }
+                    }
+                    if (verifiedOrigin is null)
+                        diagnostics.Add("origin-native-intrinsics:custom-projection-unresolved");
+                }
+                catch (Exception error) when (error is JsonException or RulesCoreGatewayException or
+                    InvalidOperationException or FormatException)
+                {
+                    diagnostics.Add("origin-native-intrinsics:custom-projection-unavailable");
+                }
+            }
+            else if (saved.EvaluatedProjectionJson is not null)
             {
                 try
                 {
@@ -113,6 +152,22 @@ public sealed class CharacterPresentationService(
             }
         }
 
+        System.Text.Json.Nodes.JsonObject? savedLifeTraining = null;
+        if (lifeExperiences is not null && build.MutationRevision is long sourceRevision &&
+            state?.MutationRevision == sourceRevision)
+        {
+            try
+            {
+                savedLifeTraining = await lifeExperiences.ReadSavedTrainingAsync(characterId, sourceRevision,
+                    origin.SavedState?.Revision ?? 0, cancellationToken);
+            }
+            catch (Exception error) when (error is RulesCoreGatewayException or JsonException or
+                InvalidOperationException or FormatException)
+            {
+                diagnostics.Add("life-experiences:source-training-unavailable");
+            }
+        }
+
         NativeCharacterPresentationBridge.Outcome projection;
         try
         {
@@ -121,7 +176,8 @@ public sealed class CharacterPresentationService(
                 hasCommittedOrigin: origin.SavedState is not null,
                 originProjection: verifiedOrigin,
                 committedOriginRevision: origin.SavedState?.Revision,
-                routineStateUnavailable: state is null);
+                routineStateUnavailable: state is null,
+                savedLifeTraining: savedLifeTraining);
             diagnostics.AddRange(projection.Diagnostics ?? []);
         }
         catch (Exception exception) when (exception is RulesCoreGatewayException
@@ -149,7 +205,7 @@ public sealed class CharacterPresentationService(
         if (projection.Mechanics is { } mechanics &&
             projection.VerifiedTotalLevel is > 0 and <= 1000 &&
             projection.NativeFingerprint is { } fingerprint &&
-            origin.SavedState is { EvaluatedProjectionJson: null } committed &&
+            origin.SavedState is { EvaluatedProjectionJson: null, ConstructionEvidenceJson: null } committed &&
             verifiedOrigin is not null)
         {
             var reviewedSpells = await nativeOriginReviews.ReviewAsync(
