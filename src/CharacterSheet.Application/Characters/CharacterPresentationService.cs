@@ -63,6 +63,7 @@ public sealed class CharacterPresentationService(
         VerifiedOriginProjectionContext? verifiedOrigin = null;
         IReadOnlyList<CharacterFeaturePresentationView>? establishedOriginFeatures = null;
         string? establishedOriginFingerprint = null;
+        var establishedFromSavedConstruction = false;
         if (origin.SavedState is { } saved)
         {
             // DM-adjudicated mixed Origins cannot be revalidated as if they
@@ -80,33 +81,35 @@ public sealed class CharacterPresentationService(
                 {
                     using var evidence = JsonDocument.Parse(constructionEvidence);
                     var root = evidence.RootElement;
-                    var active = await nativeRulesCoreGateway.GetNativeRulesetAsync(cancellationToken);
-                    if (saved.Revision == 1 &&
-                        root.TryGetProperty("methodId", out var method) &&
-                        method.GetString() is ("biological" or "construct-assembly") &&
-                        active?["rulesetId"]?.GetValue<string>() == saved.RulesetId &&
-                        active?["fingerprint"]?.GetValue<string>() == saved.Fingerprint &&
-                        root.TryGetProperty("nativeResult", out var result))
+                    using var stored = JsonDocument.Parse(saved.ProfileJson);
+                    if (EstablishedOriginFeatureReader.TryGetCommittedConstructionProfile(
+                            root, stored.RootElement, saved.Revision, out var profile, out var methodId))
                     {
-                        var nativeOrigin = method.GetString() == "construct-assembly" &&
-                            result.TryGetProperty("origin", out var constructOrigin) ? constructOrigin : result;
-                        using var stored = JsonDocument.Parse(saved.ProfileJson);
-                        if (nativeOrigin.TryGetProperty("profile", out var profile) &&
-                            JsonElement.DeepEquals(stored.RootElement, profile))
+                        // These are the character's persisted established traits,
+                        // not a calculation using the active catalog. A catalog
+                        // update must not erase their configured descriptions.
+                        establishedOriginFeatures = EstablishedOriginFeatureReader.ReadCommittedConstruction(
+                            root, stored.RootElement, saved.Revision);
+                        establishedFromSavedConstruction = true;
+
+                        // Numerical coverage is a separate contract; do not
+                        // treat historical cached calculations as current rules.
+                        if (root.TryGetProperty("proposal", out var proposal))
                         {
-                            // Established descriptive characteristics do not depend
-                            // on the intrinsic or live operating-state calculator.
-                            establishedOriginFeatures = EstablishedOriginFeatureReader.Read(profile);
-                            establishedOriginFingerprint = saved.Fingerprint;
-                            if (method.GetString() == "biological" &&
-                                root.TryGetProperty("intrinsics", out var intrinsics) &&
-                                VerifiedOriginIntrinsicReader.Read(intrinsics, saved.ProfileJson) is { } scalars)
+                            if (methodId == "biological")
+                                verifiedOrigin = await ReevaluateCommittedBiologicalAsync(
+                                    nativeRulesCoreGateway, characterId, saved.RulesetId, saved.Revision,
+                                    saved.ProfileJson, proposal, cancellationToken);
+                            else if (methodId == "construct-assembly")
                             {
-                                verifiedOrigin = new(saved.RulesetId, saved.Fingerprint, scalars,
-                                    VerifiedOriginVisionReader.Read(root.TryGetProperty("vision", out var vision) ? vision : null, saved.ProfileJson),
-                                    saved.Revision, VerifiedOriginNumericCoverage.Read(
-                                        root.TryGetProperty("primaryProjectionCoverage", out var coverage) ? coverage : null));
+                                verifiedOrigin = await ReevaluateCommittedConstructAsync(
+                                    nativeRulesCoreGateway, saved.RulesetId, saved.Revision,
+                                    saved.ProfileJson, proposal, cancellationToken);
+                                if (verifiedOrigin is not null)
+                                    diagnostics.Add("construct:operating-movement-unresolved");
                             }
+                            if (verifiedOrigin is null)
+                                diagnostics.Add("origin-native-intrinsics:custom-reconstruction-mismatch-or-unresolved");
                         }
                     }
                     if (verifiedOrigin is null)
@@ -166,11 +169,15 @@ public sealed class CharacterPresentationService(
                         // If the supported trait is absent, no sense is invented.
                         var lowLight = VerifiedOriginVisionReader.Read(
                             reviewed.EvaluatedVision, saved.ProfileJson);
+                        var hpContribution = VerifiedOriginHitPointContribution.Read(reviewed.EvaluatedHitPointContribution);
+                        var numericCoverage = VerifiedOriginHitPointContribution.CheckCoverage(
+                            VerifiedOriginNumericCoverage.Read(reviewed.EvaluatedPrimaryProjectionCoverage),
+                            reviewed.EvaluatedHitPointContribution, hpContribution);
                         verifiedOrigin = new(reviewed.Review.RulesetId,
                             reviewed.Review.LatestNativeFingerprint, scalars, lowLight,
-                            saved.Revision, VerifiedOriginNumericCoverage.Read(
-                                reviewed.EvaluatedPrimaryProjectionCoverage),
-                            VerifiedOriginSkillProficiency.Read(reviewed.EvaluatedSkillProficiencies));
+                            saved.Revision, numericCoverage,
+                            VerifiedOriginSkillProficiency.Read(reviewed.EvaluatedSkillProficiencies),
+                            VerifiedOriginSkillModifier.Read(reviewed.EvaluatedPassiveEntitlements), hpContribution);
                     }
                 }
                 if (verifiedOrigin is null)
@@ -255,11 +262,11 @@ public sealed class CharacterPresentationService(
             else diagnostics.Add("origin-innate-spells:source-unverified");
         }
 
-        // The independently reviewed Origin can be described even when numeric
-        // mechanics are unavailable. A different Core snapshot must not be mixed
-        // into the same result.
+        // Persisted custom descriptions are not live numeric effects. Other
+        // reviewed descriptions still belong to their exact reviewed snapshot.
         if (establishedOriginFeatures is { Count: > 0 } &&
-            (projection.NativeFingerprint is null || projection.NativeFingerprint == establishedOriginFingerprint))
+            (establishedFromSavedConstruction || projection.NativeFingerprint is null ||
+                projection.NativeFingerprint == establishedOriginFingerprint))
         {
             var mechanicsWithFeatures = projection.Mechanics ?? new CharacterMechanicsPresentationView();
             projection = projection with { Mechanics = mechanicsWithFeatures with
@@ -297,6 +304,93 @@ public sealed class CharacterPresentationService(
                 MechanicsStatus: projection.Status,
                 MechanicsMessage: projection.Message),
             diagnostics);
+    }
+
+    // A native-only Biological construction does not require a new creation
+    // proof. The stored proposal is immutable and the complete reconstructed
+    // profile must match the established profile, including configured grants.
+    public static async Task<VerifiedOriginProjectionContext?> ReevaluateCommittedBiologicalAsync(
+        INativeRulesCoreGateway gateway, Guid characterId, string rulesetId,
+        long revision, string profileJson, JsonElement proposal, CancellationToken cancellationToken)
+    {
+        var active = await gateway.GetNativeRulesetAsync(cancellationToken);
+        if (active?["rulesetId"]?.GetValue<string>() != rulesetId ||
+            active?["fingerprint"]?.GetValue<string>() is not { Length: > 0 } fingerprint)
+            return null;
+        var response = await gateway.PreviewVerifiedBiologicalOriginAsync(
+            JsonSerializer.SerializeToElement(new { characterId, rulesetId, fingerprint, proposal }),
+            cancellationToken);
+        using var document = JsonDocument.Parse(response.ToJsonString());
+        using var stored = JsonDocument.Parse(profileJson);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty("contractVersion", out var version) || version.GetInt32() != 1 ||
+            !root.TryGetProperty("rulesetId", out var ruleset) || ruleset.GetString() != rulesetId ||
+            !root.TryGetProperty("fingerprint", out var evaluatedFingerprint) || evaluatedFingerprint.GetString() != fingerprint ||
+            !root.TryGetProperty("characterId", out var owner) || !owner.TryGetGuid(out var id) || id != characterId ||
+            !root.TryGetProperty("previewOnly", out var preview) || preview.ValueKind != JsonValueKind.True ||
+            !root.TryGetProperty("committed", out var committed) || committed.ValueKind != JsonValueKind.False ||
+            !root.TryGetProperty("parentRevisions", out var parents) || parents.ValueKind != JsonValueKind.Array || parents.GetArrayLength() != 0 ||
+            !root.TryGetProperty("result", out var result) || result.ValueKind != JsonValueKind.Object ||
+            !result.TryGetProperty("profile", out var profile) || !JsonElement.DeepEquals(profile, stored.RootElement) ||
+            !root.TryGetProperty("intrinsics", out var intrinsics) ||
+            VerifiedOriginIntrinsicReader.Read(intrinsics, profileJson) is not { } scalars)
+            return null;
+        JsonElement? rawHp = root.TryGetProperty("originHitPointContribution", out var hp) ? hp : null;
+        var hitPointContribution = VerifiedOriginHitPointContribution.Read(rawHp);
+        var numericCoverage = VerifiedOriginHitPointContribution.CheckCoverage(
+            VerifiedOriginNumericCoverage.Read(root.TryGetProperty("primaryProjectionCoverage", out var coverage) ? coverage : null),
+            rawHp, hitPointContribution);
+        return new(rulesetId, fingerprint, scalars,
+            VerifiedOriginVisionReader.Read(root.TryGetProperty("vision", out var vision) ? vision : null, profileJson),
+            revision, numericCoverage,
+            VerifiedOriginSkillProficiency.Read(
+                root.TryGetProperty("skillProficiencies", out var skills) ? skills : null),
+            VerifiedOriginSkillModifier.Read(
+                root.TryGetProperty("passiveEntitlements", out var passives) ? passives : null),
+            hitPointContribution);
+    }
+
+    /// <summary>
+    /// Reconstruct the saved installation without claiming that rated
+    /// movement or other operational functions are currently available.
+    /// </summary>
+    public static async Task<VerifiedOriginProjectionContext?> ReevaluateCommittedConstructAsync(
+        INativeRulesCoreGateway gateway, string rulesetId, long revision,
+        string profileJson, JsonElement proposal, CancellationToken cancellationToken)
+    {
+        if (revision != 1 || proposal.ValueKind != JsonValueKind.Object ||
+            !proposal.TryGetProperty("constructAssembly", out var assembly) ||
+            !CharacterOriginDraftService.IsInitialConstruct(proposal, assembly))
+            return null;
+        var active = await gateway.GetNativeRulesetAsync(cancellationToken);
+        if (active?["rulesetId"]?.GetValue<string>() != rulesetId ||
+            active?["fingerprint"]?.GetValue<string>() is not { Length: > 0 } fingerprint)
+            return null;
+        var nativeProposal = System.Text.Json.Nodes.JsonNode.Parse(proposal.GetRawText())!.AsObject();
+        nativeProposal.Remove("constructAssembly");
+        nativeProposal["intent"] = 2;
+        var response = await gateway.PreviewNativeConstructAsync(
+            JsonSerializer.SerializeToElement(new { rulesetId, fingerprint, proposal = nativeProposal, assembly }),
+            cancellationToken);
+        using var document = JsonDocument.Parse(response.ToJsonString());
+        using var stored = JsonDocument.Parse(profileJson);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty("contractVersion", out var version) || version.GetInt32() != 1 ||
+            !root.TryGetProperty("rulesetId", out var ruleset) || ruleset.GetString() != rulesetId ||
+            !root.TryGetProperty("fingerprint", out var evaluatedFingerprint) || evaluatedFingerprint.GetString() != fingerprint ||
+            !root.TryGetProperty("previewOnly", out var preview) || preview.ValueKind != JsonValueKind.True ||
+            !root.TryGetProperty("result", out var result) || result.ValueKind != JsonValueKind.Object ||
+            !result.TryGetProperty("isMechanicallyAuthorized", out var authorized) || authorized.ValueKind != JsonValueKind.True ||
+            !result.TryGetProperty("origin", out var origin) || origin.ValueKind != JsonValueKind.Object ||
+            !origin.TryGetProperty("profile", out var profile) || !JsonElement.DeepEquals(profile, stored.RootElement) ||
+            !root.TryGetProperty("intrinsics", out var intrinsics) ||
+            VerifiedOriginIntrinsicReader.Read(intrinsics, profileJson, constructStaticOnly: true) is not { } scalars)
+            return null;
+        return new(rulesetId, fingerprint, scalars, CommittedRevision: revision,
+            NumericCoverage: VerifiedOriginNumericCoverage.Read(
+                root.TryGetProperty("primaryProjectionCoverage", out var coverage) ? coverage : null));
     }
 
     private static CharacterAdvancementPresentationView ProjectAdvancement(

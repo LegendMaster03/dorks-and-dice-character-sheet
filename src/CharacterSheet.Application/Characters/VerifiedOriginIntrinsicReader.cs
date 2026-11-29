@@ -14,7 +14,7 @@ public sealed record VerifiedOriginIntrinsicGrant(
 /// A browser preview alone cannot authorize these values.
 /// </summary>
 public sealed record VerifiedOriginIntrinsics(
-    string CreatureType, string Size, int BaseWalkingSpeedFeet,
+    string CreatureType, string Size, int? BaseWalkingSpeedFeet,
     VerifiedOriginIntrinsicGrant? CreatureTypeGrant = null,
     VerifiedOriginIntrinsicGrant? SizeGrant = null,
     VerifiedOriginIntrinsicGrant? WalkingSpeedGrant = null);
@@ -29,7 +29,83 @@ public sealed record VerifiedOriginProjectionContext(
     VerifiedOriginLowLightVision? LowLightVision = null,
     long? CommittedRevision = null,
     VerifiedOriginNumericCoverage? NumericCoverage = null,
-    IReadOnlyList<VerifiedOriginSkillProficiency>? SkillProficiencies = null);
+    IReadOnlyList<VerifiedOriginSkillProficiency>? SkillProficiencies = null,
+    IReadOnlyList<VerifiedOriginSkillModifier>? SkillModifiers = null,
+    VerifiedOriginHitPointContribution? HitPointContribution = null);
+
+/// <summary>Typed native HP progression from a matched committed Origin.</summary>
+public sealed record VerifiedOriginHitPointContribution(string GrantId, string Formula, int? PerLevelBonus)
+{
+    public static VerifiedOriginHitPointContribution? Read(JsonElement? input)
+    {
+        if (input is not { ValueKind: JsonValueKind.Object } value ||
+            !value.TryGetProperty("grantId", out var grant) || grant.ValueKind != JsonValueKind.String ||
+            grant.GetString() is not { Length: > 0 and <= 500 } id ||
+            !value.TryGetProperty("formula", out var formula) || formula.ValueKind != JsonValueKind.String)
+            return null;
+        var kind = formula.GetString();
+        int? rate = null;
+        if (value.TryGetProperty("perLevelBonus", out var raw) && raw.ValueKind != JsonValueKind.Null)
+        {
+            if (raw.ValueKind != JsonValueKind.Number || !raw.TryGetInt32(out var amount)) return null;
+            rate = amount;
+        }
+        return kind switch
+        {
+            "per-character-level" when rate is > 0 and <= 1_000_000 => new(id, kind, rate),
+            "half-character-level-minimum-one" when rate is null => new(id, kind, null),
+            _ => null
+        };
+    }
+
+    public static VerifiedOriginNumericCoverage? CheckCoverage(
+        VerifiedOriginNumericCoverage? coverage, JsonElement? raw, VerifiedOriginHitPointContribution? parsed) =>
+        raw is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } && parsed is null && coverage is not null
+            ? coverage with { MaximumHitPoints = false } : coverage;
+}
+
+/// <summary>Read only typed fixed bonuses from a fresh matched Origin evaluation.</summary>
+public sealed record VerifiedOriginSkillModifier(
+    string SkillId, int Amount, string GrantId, string SourceId, string OccurrencePath)
+{
+    public static IReadOnlyList<VerifiedOriginSkillModifier>? Read(JsonElement? passiveEntitlements)
+    {
+        if (passiveEntitlements is not { ValueKind: JsonValueKind.Object } view ||
+            Text(view, "status") is not ("resolved" or "none") ||
+            !view.TryGetProperty("previewOnly", out var preview) || preview.ValueKind != JsonValueKind.True ||
+            !view.TryGetProperty("traits", out var traits) || traits.ValueKind != JsonValueKind.Array ||
+            traits.GetArrayLength() > 500)
+            return null;
+        var result = new List<VerifiedOriginSkillModifier>();
+        var occurrences = new HashSet<(string Grant, string Skill)>();
+        var traitIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var trait in traits.EnumerateArray())
+        {
+            var grant = Text(trait, "grantId");
+            var source = Text(trait, "sourceId");
+            var path = Text(trait, "occurrencePath");
+            if (string.IsNullOrWhiteSpace(grant) || !traitIds.Add(grant) ||
+                string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(path) ||
+                !trait.TryGetProperty("skillBonuses", out var bonuses) || bonuses.ValueKind != JsonValueKind.Array)
+                return null;
+            foreach (var bonus in bonuses.EnumerateArray())
+            {
+                var id = Text(bonus, "skillId");
+                if (string.IsNullOrWhiteSpace(id) || !id.StartsWith("skill.", StringComparison.Ordinal) ||
+                    !occurrences.Add((grant, id)) || !bonus.TryGetProperty("amount", out var raw) ||
+                    raw.ValueKind != JsonValueKind.Number || !raw.TryGetInt32(out var amount) ||
+                    amount is <= 0 or > 1_000_000 || result.Count >= 500)
+                    return null;
+                result.Add(new(id, amount, grant, source, path));
+            }
+        }
+        return Text(view, "status") == "none" && traits.GetArrayLength() != 0 ? null : result;
+    }
+
+    private static string? Text(JsonElement node, string field) =>
+        node.ValueKind == JsonValueKind.Object && node.TryGetProperty(field, out var value) &&
+        value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+}
 
 public sealed record VerifiedOriginSkillProficiency(
     string SkillId, string GrantId, string SourceId, string OccurrencePath)
@@ -68,14 +144,24 @@ public sealed record VerifiedOriginSkillProficiency(
 public static class VerifiedOriginIntrinsicReader
 {
     public static VerifiedOriginIntrinsics? Read(
-        JsonElement? nativeIntrinsics, string committedProfileJson)
+        JsonElement? nativeIntrinsics, string committedProfileJson,
+        bool constructStaticOnly = false)
     {
         if (nativeIntrinsics is not { ValueKind: JsonValueKind.Object } response ||
-            !TextIs(response, "status", "resolved") ||
             !BooleanIs(response, "previewOnly", true) ||
             !response.TryGetProperty("unresolvedSlots", out var unresolved) ||
-            unresolved.ValueKind != JsonValueKind.Array ||
-            unresolved.GetArrayLength() != 0)
+            unresolved.ValueKind != JsonValueKind.Array)
+            return null;
+        if (constructStaticOnly)
+        {
+            if (!TextIs(response, "status", "partial") || unresolved.GetArrayLength() != 1 ||
+                unresolved[0].ValueKind != JsonValueKind.String ||
+                unresolved[0].GetString() != "construct-operating-movement-unresolved" ||
+                response.TryGetProperty("walkingSpeedFeet", out var reportedWalk) &&
+                    reportedWalk.ValueKind != JsonValueKind.Null)
+                return null;
+        }
+        else if (!TextIs(response, "status", "resolved") || unresolved.GetArrayLength() != 0)
             return null;
 
         try
@@ -94,14 +180,17 @@ public static class VerifiedOriginIntrinsicReader
 
             var type = Value("creatureType", JsonValueKind.String);
             var size = Value("size", JsonValueKind.String);
-            var walk = Value("walkingSpeedFeet", JsonValueKind.Number);
-            if (type is null || size is null || walk is null ||
-                !walk.Value.Value.TryGetInt32(out var speed) ||
-                speed is < 0 or > 1_000_000 ||
+            if (type is null || size is null ||
                 string.IsNullOrWhiteSpace(type.Value.Value.GetString()) ||
                 string.IsNullOrWhiteSpace(size.Value.Value.GetString()))
                 return null;
-
+            if (constructStaticOnly)
+                return new(type.Value.Value.GetString()!, size.Value.Value.GetString()!,
+                    null, type.Value.Grant, size.Value.Grant);
+            var walk = Value("walkingSpeedFeet", JsonValueKind.Number);
+            if (walk is null || !walk.Value.Value.TryGetInt32(out var speed) ||
+                speed is < 0 or > 1_000_000)
+                return null;
             return new(type.Value.Value.GetString()!,
                 size.Value.Value.GetString()!, speed,
                 type.Value.Grant, size.Value.Grant, walk.Value.Grant);

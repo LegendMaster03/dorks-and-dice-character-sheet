@@ -48,10 +48,8 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
 
         var origin = input.CommittedOrigin;
         var draft = await drafts.GetAsync(input.CharacterId, cancellationToken);
-        // The original draft fingerprint is an audit hint: initial native
-        // activation deliberately allows that hint to be stale and commits
-        // the re-evaluated latest catalog fingerprint. The *committed* Origin
-        // fingerprint is the authoritative source for this new calculation.
+        // The saved draft is the source of the committed Origin. Its proposal
+        // must still match the profile under the current development ruleset.
         if (draft is null || draft.CharacterId != input.CharacterId ||
             draft.Revision != origin.SourceDraftRevision ||
             draft.RulesetId != origin.RulesetId)
@@ -105,10 +103,10 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
                 x.Level is not > 0 or > 1000 ||
                 !x.RuleConceptKey.StartsWith("class.", StringComparison.Ordinal) ||
                 x.Id == Guid.Empty))
-            return null;
+            throw new NativeInnateSpellUnresolvedException("native-class-progression-unavailable");
         var choices = NativeCharacterOptionSelections.FromState(current);
         if (choices.HasUnmappedChoices)
-            return null;
+            throw new NativeInnateSpellUnresolvedException("saved-class-option-unmapped");
 
         var gains = (current.HitPointGains ?? [])
             .Where(x => x.ClassLevel > 0 && x.HitDieValue >= 0)
@@ -123,18 +121,22 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
             ReadText(metadata["capabilities"], "innateSpellLedgerBootstrap") !=
                 "source-matched-preview")
             throw new NativeInnateSpellUnresolvedException("native-innate-ledger-contract-unavailable");
-        if (ReadText(metadata, "fingerprint") != origin.Fingerprint)
+        if (ReadText(metadata, "fingerprint") is not { Length: > 0 and <= 200 } fingerprint)
+            throw new NativeInnateSpellUnresolvedException("native-catalog-identity-unavailable");
+        // No cross-catalog ledger migration is supported during development.
+        // Reject mismatched state without resetting an existing balance.
+        if (origin.Fingerprint != fingerprint)
             throw new NativeInnateSpellUnresolvedException("committed-origin-catalog-changed");
 
         var ledger = input.CurrentLedger is null ? null : JsonNode.Parse(input.CurrentLedger.LedgerJson);
         var previousLevel = ReadInt(ledger, "characterLevel");
         if (input.Action == CharacterInnateSpellLedgerAction.Advance &&
             (progression.Length != 1 || previousLevel is not > 0 || previousLevel >= progression[0].Level))
-            return null;
+            throw new NativeInnateSpellUnresolvedException("innate_spell_advancement_history_unresolved");
         object Character(int? level = null) => new
         {
             rulesetId = origin.RulesetId,
-            fingerprint = origin.Fingerprint,
+            fingerprint,
             abilityScores = scores,
             advancements = progression.Select(x => new
             {
@@ -155,7 +157,7 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
         var request = JsonSerializer.SerializeToElement(new
         {
             rulesetId = origin.RulesetId,
-            fingerprint = origin.Fingerprint,
+            fingerprint,
             proposal = proposal.RootElement,
             committedProfile = storedProfile.RootElement,
             character = Character(),
@@ -184,6 +186,14 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
         {
             // Only known native machine-readable failures cross the boundary.
             var code = ReadText(answer, "error");
+            var reason = ReadText(answer, "reason");
+            if (code == "native_innate_spell_bootstrap_unresolved" && reason is
+                ("insufficient-free-casts" or "spell-ledger-snapshot-mismatch" or "spell-ledger-revision-mismatch" or
+                 "spell-ledger-state-invalid" or "spell-ledger-spell-locked" or "spell-ledger-grant-not-selected" or
+                 "spell-ledger-free-cast-not-granted" or "spell-ledger-course-changed" or
+                 "spell-ledger-capacity-change-requires-policy" or "spell-ledger-level-not-advanced" or
+                 "spell-free-use-formula-unresolved" or "spell-ledger-recovery-unresolved" or "spell-progression-unresolved"))
+                throw new NativeInnateSpellUnresolvedException(reason);
             throw new NativeInnateSpellUnresolvedException(code is
                 "committed_origin_source_mismatch" or "native_character_projection_unresolved" or
                 "native_innate_spell_bootstrap_unresolved" or "innate_spell_advancement_history_unresolved"
@@ -191,7 +201,7 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
         }
         if (ReadInt(answer, "contractVersion") != 1 ||
             ReadText(answer, "rulesetId") != origin.RulesetId ||
-            ReadText(answer, "fingerprint") != origin.Fingerprint ||
+            ReadText(answer, "fingerprint") != fingerprint ||
             ReadBool(answer, "previewOnly") != true ||
             ReadBool(answer, "committedOriginMatched") != true ||
             ReadText(answer["result"], "status") != "resolved" ||
@@ -200,7 +210,7 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
             ReadText(stateJson, "originProfileId") != "origin:" + proposalId ||
             ReadText(stateJson, "proposalId") != proposalId ||
             ReadText(stateJson, "rulesetId") != origin.RulesetId ||
-            ReadText(stateJson, "catalogFingerprint") != origin.Fingerprint ||
+            ReadText(stateJson, "catalogFingerprint") != fingerprint ||
             ReadLong(stateJson, "revision") != (input.CurrentLedger is null ? 0 : input.CurrentLedger.LedgerRevision + 1) ||
             answer["result"]?["appliedCapacityDecisionIds"] is JsonArray { Count: > 0 })
             throw new NativeInnateSpellUnresolvedException("native-ledger-result-inconsistent");
@@ -211,7 +221,7 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
         try
         {
             CharacterInnateSpellLedgerState.ValidateLedgerJson(ledgerJson,
-                origin.RulesetId, origin.Fingerprint, "origin:" + proposalId,
+                origin.RulesetId, fingerprint, "origin:" + proposalId,
                 proposalId, input.CurrentLedger is null ? 0 : input.CurrentLedger.LedgerRevision + 1);
         }
         catch (ArgumentException)
@@ -220,7 +230,7 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
         }
         return new TrustedInnateSpellLedgerCandidate(ledgerJson,
             "origin:" + proposalId, proposalId,
-            "native-direct:" + origin.Fingerprint,
+            "native-direct:" + fingerprint,
             ExpectedCharacterMutationRevision: expectedMutationRevision.Value);
     }
 

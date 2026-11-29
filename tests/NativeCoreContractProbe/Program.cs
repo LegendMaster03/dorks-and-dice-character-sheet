@@ -400,6 +400,81 @@ Console.WriteLine("Phase 5 Origin native-contract checks passed: Orc authorized;
 #endif
 
 #if FUNCTIONAL_A_PROJECTION
+// Ordinary training uses the actual native catalog and real native source
+// resolver. No complete Character authority map, mock training totals or
+// invented source grants are supplied.
+if (typeof(NativeLifeExperienceResult).GetProperty("UnresolvedAppliedTrainingTargetIds") is not null)
+{
+    var trainingWire = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+    var trainingEngine = new NativeLifeExperienceResolver(catalog);
+    foreach (var (upbringingId, backgroundId) in new[]
+    {
+        ("", ""), ("upbringing.aristocratic", ""), ("", "background.soldier"),
+        ("upbringing.aristocratic", "background.soldier")
+    })
+    foreach (var classState in new[] { "absent", "partial", "complete" })
+    {
+        var hasSource = upbringingId.Length > 0 || backgroundId.Length > 0;
+        JsonObject? saved = null;
+        if (hasSource)
+        {
+            var choices = new Dictionary<string, IReadOnlyList<string>>();
+            if (upbringingId.Length > 0)
+            {
+                choices["upbringing.aristocratic/aristocratic-formative-skill"] = ["skill.history"];
+                choices["upbringing.aristocratic/aristocratic-formative-competency"] = ["cooking"];
+            }
+            var sourceProposal = new NativeLifeExperienceProposal(upbringingId, backgroundId, choices);
+            var discovery = trainingEngine.Resolve(sourceProposal, resolveIndependentTraining: true);
+            var auth = new NativeLifeExperienceAuthorization(discovery.Sources.ToDictionary(
+                source => source.SourceId, source => source.OccurrenceId), new OrdinarySourceContext());
+            var resolved = trainingEngine.Resolve(sourceProposal, auth, resolveIndependentTraining: true);
+            Ensure(resolved.ResolvedTrainingGrants is not null, "Saved source training unavailable");
+            saved = JsonSerializer.SerializeToNode(new { rulesetId = catalog.RulesetId,
+                fingerprint = catalog.Fingerprint, result = resolved }, trainingWire)!.AsObject();
+        }
+        var matrixBuild = build with
+        {
+            UpbringingId = upbringingId.Length == 0 ? null : upbringingId,
+            FoundationalSelections = backgroundId.Length == 0 ? [] :
+                [new(Guid.NewGuid(), "background", backgroundId, now, now)],
+            ProgressionEntries = classState == "absent" ? [] : [entry]
+        };
+        var rulesInputs = new List<CharacterRulesInputStateView> {
+            new(Guid.NewGuid(), CharacterRulesInputKinds.CompetencyRank, "competency.cooking", 2, null, null, now, now),
+            new(Guid.NewGuid(), CharacterRulesInputKinds.CompetencyRank, "skill.hide", 1, null, null, now, now)
+        };
+        if (classState == "complete")
+        {
+            rulesInputs.Add(new(Guid.NewGuid(), CharacterRulesInputKinds.Choice,
+                "native-class-skill." + entry.Id.ToString("D") + ":1", null, null, "skill.arcana", now, now));
+            rulesInputs.Add(new(Guid.NewGuid(), CharacterRulesInputKinds.Choice,
+                "native-class-skill." + entry.Id.ToString("D") + ":2", null, null, "skill.religion", now, now));
+            rulesInputs.AddRange(state.RulesInputs!);
+        }
+        var matrixState = state with { CharacterId = matrixBuild.CharacterId, RulesInputs = rulesInputs.ToArray() };
+        var outcome = await NativeCharacterPresentationBridge.ProjectAsync(
+            gateway, matrixBuild, matrixState, CancellationToken.None, savedLifeTraining: saved);
+        var rows = outcome.Mechanics!.Competencies!.Entries;
+        var cooking = rows.Single(x => x.Key == "competency.cooking");
+        Ensure(Equals(cooking.EffectiveValue, 2) && cooking.FormattedValue == "2" &&
+            cooking.Training == (upbringingId.Length > 0 ? "proficient" : "not proficient"),
+            "Independent persistent Cooking level/proficiency changed with configuration");
+        Ensure(rows.Single(x => x.Key == "skill.hide").FormattedValue == "+2",
+            "Unrelated manual rank or deferred choice did not produce current Hide total");
+        Ensure(rows.Single(x => x.Key == "skill.arcana").FormattedValue ==
+            (classState == "complete" ? "+2" : "0"),
+            "Pending Class choices changed the current Arcana total");
+        if (classState != "absent")
+        {
+            if (upbringingId.Length > 0)
+                Ensure(rows.Single(x => x.Key == "skill.history").Training == "proficient", "Upbringing proficiency lost");
+            if (backgroundId.Length > 0)
+                Ensure(rows.Single(x => x.Key == "skill.athletics").Training == "proficient", "Background proficiency lost");
+        }
+        Console.WriteLine($"Ordinary training matrix passed: {upbringingId}/{backgroundId}, Class {classState}.");
+    }
+}
 // Workstream A uses the actual current native Core implementation, not
 // a fixture that returns preselected numeric totals. The authorization
 // context is explicitly a test fixture; production providers are not faked.
@@ -408,22 +483,66 @@ var method = new NativeOriginMethodReference("rule.creature-origination", "biolo
 var orc = new NativeOriginFirstPartyChoiceEvaluator(catalog).Evaluate(
     new NativeOriginProposal("workstream-a-orc", NativeOriginIntent.Direct, method, [], [], [],
         SelectedSpeciesId: "species.orc"));
-var infernalProposal = new NativeOriginProposal("workstream-a-infernal", NativeOriginIntent.Direct,
-    method, [], [], [], SelectedAncestryId: "ancestry.tiefling.infernal");
-var engine = new NativeOriginConstructionEngine(catalog);
-var offers = engine.Evaluate(new(infernalProposal, AutoManifestDirectDefaults: true)).EvaluatedProposal.Candidates;
-var tieflingChoices = offers.Where(x => x.Identity.IntrinsicSlotId is "size" or "spellcastingAbility" &&
-        x.RequiredChoices is { Count: > 0 })
-    .Select(x => new NativeOriginManifestation("selected-" + x.Identity.IntrinsicSlotId, x.Id,
-        Choices: [new(x.RequiredChoices!.Single().Id,
-            [x.Identity.IntrinsicSlotId == "size" ? "medium" : "charisma"])]))
-    .ToArray();
-var infernal = engine.Evaluate(new(infernalProposal with { Manifestations = tieflingChoices },
-    AutoManifestDirectDefaults: true));
+NativeOriginConstructionResult Tiefling(string ancestry)
+{
+    var proposal = new NativeOriginProposal("workstream-a-" + ancestry, NativeOriginIntent.Direct,
+        method, [], [], [], SelectedAncestryId: "ancestry.tiefling." + ancestry);
+    var engine = new NativeOriginConstructionEngine(catalog);
+    var offers = engine.Evaluate(new(proposal, AutoManifestDirectDefaults: true)).EvaluatedProposal.Candidates;
+    var choices = offers.Where(x => x.Identity.IntrinsicSlotId is "size" or "spellcastingAbility" &&
+            x.RequiredChoices is { Count: > 0 })
+        .Select(x => new NativeOriginManifestation("selected-" + x.Identity.IntrinsicSlotId, x.Id,
+            Choices: [new(x.RequiredChoices!.Single().Id,
+                [x.Identity.IntrinsicSlotId == "size" ? "medium" : "charisma"])]))
+        .ToArray();
+    return engine.Evaluate(new(proposal with { Manifestations = choices }, AutoManifestDirectDefaults: true));
+}
+var infernal = Tiefling("infernal");
+var abyssal = Tiefling("abyssal");
+var chthonic = Tiefling("chthonic");
+var dwarf = new NativeOriginFirstPartyChoiceEvaluator(catalog).Evaluate(
+    new NativeOriginProposal("workstream-a-dwarf", NativeOriginIntent.Direct, method, [], [], [],
+        SelectedSpeciesId: "species.dwarf"));
+// Current direct small-character presets must retain their independently
+// resolved static scores and native fixed bonuses. Size-related AC remains
+// unresolved without a supported size contribution.
+foreach (var species in new[] { "species.halfling", "species.gnome" })
+{
+    var origin = new NativeOriginFirstPartyChoiceEvaluator(catalog).Evaluate(
+        new NativeOriginProposal("ordinary-" + species, NativeOriginIntent.Direct, method, [], [], [],
+            SelectedSpeciesId: species));
+    Ensure(origin.Status == NativeOriginConstructionStatus.Authorized, "Current small Origin unavailable");
+    var scalars = VerifiedOriginIntrinsicReader.Read(
+        JsonSerializer.SerializeToElement(NativeOriginIntrinsicProjector.Project(origin), wire),
+        JsonSerializer.Serialize(origin.Profile, wire));
+    var numeric = VerifiedOriginNumericCoverage.Read(JsonSerializer.SerializeToElement(
+        NativeOriginPrimaryProjectionCoverage.Project(catalog, origin), wire));
+    var modifiers = VerifiedOriginSkillModifier.Read(JsonSerializer.SerializeToElement(
+        NativeOriginPassiveEntitlementProjector.Project(catalog, origin), wire));
+    Ensure(scalars is not null && numeric?.TrainingTotals == true && modifiers is not null,
+        "Small Origin static coverage or typed passives unavailable");
+    var originContext = new VerifiedOriginProjectionContext(catalog.RulesetId, catalog.Fingerprint,
+        scalars!, CommittedRevision: 1, NumericCoverage: numeric, SkillModifiers: modifiers);
+    var configured = state with { CharacterId = build.CharacterId };
+    var result = await NativeCharacterPresentationBridge.ProjectAsync(
+        gateway, build, configured, CancellationToken.None, true, originContext, 1);
+    Ensure(result.Mechanics?.AbilityValues?.Any(x => x.Key == "strength" && Equals(x.EffectiveValue, 14)) == true,
+        "Scoped Origin effect suppressed Strength");
+    var listen = result.Mechanics!.Competencies!.Entries.Single(x => x.Key == "skill.listen");
+    Ensure(listen.FormattedValue == (species == "species.halfling" ? "+3" : "+1") &&
+        listen.TrainingDependency is null, "Scoped Origin effects suppressed or qualified current Listen");
+    Ensure(result.Mechanics.Defenses is null, "Small creature defense modifier was invented");
+    Console.WriteLine("Ordinary static Origin projection passed: " + species);
+}
 foreach (var (origin, classId, level, expectedHp, expectedProf) in new[]
 {
     (orc, "class.warlock", 1, 10, (int?)2),
     (orc, "class.warlock", 5, 34, (int?)3),
+    (dwarf, "class.warlock", 1, 11, (int?)2),
+    (dwarf, "class.warlock", 5, 39, (int?)3),
+    (abyssal, "class.warlock", 1, 11, (int?)2),
+    (abyssal, "class.warlock", 5, 36, (int?)3),
+    (chthonic, "class.warlock", 1, 10, (int?)2),
     (infernal, "class.rogue", 1, 10, (int?)null)
 })
 {
@@ -435,8 +554,10 @@ foreach (var (origin, classId, level, expectedHp, expectedProf) in new[]
         NativeOriginPrimaryProjectionCoverage.Project(catalog, origin), wire));
     Ensure(intrinsics is not null && coverage?.AbilityScores == true && coverage.MaximumHitPoints,
         "Exact real Origin profile did not yield independent primary coverage");
+    var originHp = NativeOriginHitPointProgressionProjector.Describe(catalog, origin);
     var context = new VerifiedOriginProjectionContext(catalog.RulesetId, catalog.Fingerprint,
-        intrinsics!, CommittedRevision: 1, NumericCoverage: coverage);
+        intrinsics!, CommittedRevision: 1, NumericCoverage: coverage,
+        HitPointContribution: VerifiedOriginHitPointContribution.Read(JsonSerializer.SerializeToElement(originHp, wire)));
     var primary = build with
     {
         ProgressionEntries = [entry with { RuleConceptKey = classId, Level = level }],
@@ -526,6 +647,14 @@ static void Ensure(bool condition, string message)
     if (!condition) throw new InvalidOperationException(message);
 }
 
+#if FUNCTIONAL_A_PROJECTION
+sealed class OrdinarySourceContext : INativeLifeExperienceContextAuthority
+{
+    public bool AuthorizesChoice(NativeLifeExperienceSource source, NativeLifeExperienceChoice choice, string optionId) => false;
+    public NativeLifeExperienceItemProof? VerifyItem(NativeLifeExperienceSource source, NativeLifeExperienceItemIntent intent) => null;
+}
+#endif
+
 sealed class RealEngineGateway(NativeCatalogSnapshot catalog) : INativeRulesCoreGateway
 {
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
@@ -536,7 +665,11 @@ sealed class RealEngineGateway(NativeCatalogSnapshot catalog) : INativeRulesCore
             contractVersion = 1, rulesetId = catalog.RulesetId,
             fingerprint = catalog.Fingerprint,
             capabilities = new { characterProjection = true,
-                advancementEligibility = "supported-subset", conditionValueIsolation = true }
+                advancementEligibility = "supported-subset", conditionValueIsolation = true,
+                nativeSkillSourceComposition = typeof(NativeCharacterRequest).GetProperty("EarnedSkillProficiencies") is not null,
+                nativeCompetencySourceComposition = typeof(NativeCharacterRequest).GetProperty("EarnedCompetencyTraining") is not null,
+                nativeSkillModifierComposition = typeof(NativeCharacterRequest).GetProperty("EarnedSkillModifiers") is not null,
+                nativeOriginHitPointComposition = typeof(NativeCharacterRequest).GetProperty("OriginHitPointContribution") is not null }
         }, Options)!);
 
     public Task<JsonNode> SearchNativeOptionsAsync(

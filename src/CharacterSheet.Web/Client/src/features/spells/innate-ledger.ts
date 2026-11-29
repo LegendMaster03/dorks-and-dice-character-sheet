@@ -7,6 +7,7 @@ type Action = "initialize" | "spend" | "short-rest" | "long-rest" | "advance";
 interface LedgerResponse {
     status: string;
     revision: number | null;
+    reason?: string | null;
     ledger: { characterLevel: number; remainingFreeCasts: Record<string, number> } | null;
 }
 
@@ -34,8 +35,36 @@ export function renderInnateLedger(
             body: JSON.stringify({ action, expectedRevision: revision ?? null, grantId: grantId ?? null })
         } : { cache: "no-store" });
         const data = await response.json() as LedgerResponse;
-        if (!response.ok) throw new Error(data.status || "Innate spell usage unavailable");
+        if (!response.ok) throw new Error(explainRejection(data));
         return data;
+    }
+
+    function explainRejection(data: LedgerResponse): string {
+        switch (data.reason) {
+            case "insufficient-free-casts": return "No free casts remain for this spell";
+            case "spell-ledger-spell-locked": return "The spell is not yet unlocked at the saved character level";
+            case "spell-ledger-free-cast-not-granted": return "This spell has no free-cast pool";
+            case "spell-ledger-grant-not-selected": return "This spell is not granted by the committed Origin";
+            case "committed-origin-catalog-changed":
+            case "spell-ledger-course-changed":
+            case "spell-ledger-snapshot-mismatch": return "The saved spell course needs reconciliation with current character progression or rules";
+            case "committed_origin_source_mismatch": return "The saved Origin does not match its current native reconstruction";
+            case "committed-origin-source-draft-unavailable": return "The saved Origin construction source is missing or has changed";
+            case "native-class-progression-unavailable":
+            case "native_character_projection_unresolved":
+            case "innate_spell_advancement_history_unresolved": return "Review saved Class progression before synchronizing innate usage";
+            case "spell-ledger-level-not-advanced": return "There is no new character level to synchronize";
+            case "spell-ledger-revision-mismatch": return "The saved innate ledger revision has changed";
+            case "spell-ledger-state-invalid": return "The saved free-cast balances do not match the native spell course";
+            case "spell-free-use-formula-unresolved":
+            case "spell-ledger-capacity-change-requires-policy": return "The free-use capacity is unresolved under the current rules";
+            case "spell-ledger-recovery-unresolved": return "The authored recovery rule could not be resolved";
+            case "saved-class-option-unmapped": return "Review an unmapped saved Class option";
+            case "native-innate-ledger-contract-unavailable":
+            case "native-catalog-identity-unavailable": return "The native ledger contract or ruleset is unavailable";
+            default: return data.reason ? (data.status || "Unavailable") + " (" + data.reason + ")" :
+                data.status || "Innate spell usage unavailable";
+        }
     }
 
     async function load(action?: Action, revision?: number | null, grantId?: string): Promise<void> {

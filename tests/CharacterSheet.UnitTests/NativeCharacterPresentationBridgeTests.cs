@@ -23,6 +23,59 @@ public sealed class NativeCharacterPresentationBridgeTests
     }
 
     [Fact]
+    public async Task ManualTrainingAndUpbringingAloneReachNativeProjection()
+    {
+        var gateway = new FixtureGateway();
+        var build = Build();
+        var state = new CharacterStateView(build.CharacterId, false, null,
+            new CharacterDeathSavesView(0, 0), [], [], [],
+            RulesInputs: [new(Guid.NewGuid(), CharacterRulesInputKinds.CompetencyRank,
+                "competency.alchemy", 3, null, null, Now, Now)]);
+        var manual = await NativeCharacterPresentationBridge.ProjectAsync(gateway, build, state, CancellationToken.None);
+        Assert.Equal(3, manual.Mechanics!.Competencies!.Entries.Single(x => x.Key == "competency.alchemy").EffectiveValue);
+        var life = JsonNode.Parse("""
+            {"rulesetId":"first-party-001","result":{"resolvedTrainingGrants":[
+              {"kind":"skill-training","targetId":"skill.arcana","proficient":true,
+               "sourceId":"upbringing.test","occurrenceId":"test","grantPath":"test/arcana"}],
+              "unresolvedTrainingTargetIds":["competency.alchemy"],
+              "unresolvedAppliedTrainingTargetIds":[]}}
+            """)!.AsObject();
+        life["fingerprint"] = Fingerprint;
+        var upbringing = await NativeCharacterPresentationBridge.ProjectAsync(gateway,
+            build with { UpbringingId = "upbringing.test" }, state with { RulesInputs = [] },
+            CancellationToken.None, savedLifeTraining: life);
+        Assert.True(gateway.LastSkillProficient);
+        var alchemy = upbringing.Mechanics!.Competencies!.Entries.Single(x => x.Key == "competency.alchemy");
+        Assert.Equal("0", alchemy.FormattedValue);
+        Assert.Null(alchemy.TrainingDependency);
+        Assert.Contains("life-experiences:training-choices-pending", upbringing.Diagnostics!);
+        life["result"]!["unresolvedAppliedTrainingTargetIds"] = new JsonArray(JsonValue.Create("competency.alchemy"));
+        var applied = await NativeCharacterPresentationBridge.ProjectAsync(gateway,
+            build with { UpbringingId = "upbringing.test" }, state with { RulesInputs = [] },
+            CancellationToken.None, savedLifeTraining: life);
+        Assert.Equal("0 (baseline)", applied.Mechanics!.Competencies!.Entries.Single(x => x.Key == "competency.alchemy").FormattedValue);
+        Assert.Contains("life-experiences:applied-training-unresolved", applied.Diagnostics!);
+    }
+
+    [Fact]
+    public async Task AmbiguousAbilityIdentityDoesNotDiscardIndependentScoreInputs()
+    {
+        var gateway = new FixtureGateway();
+        var build = Build() with { BaseAbilityScoreInputs = [
+            new(Guid.NewGuid(), "strength", 14, Now, Now),
+            new(Guid.NewGuid(), "dexterity", 12, Now, Now),
+            new(Guid.NewGuid(), "dexterity", 16, Now, Now),
+            new(Guid.NewGuid(), "legacy-ability", 18, Now, Now)
+        ] };
+        var result = await NativeCharacterPresentationBridge.ProjectAsync(
+            gateway, build, null, CancellationToken.None);
+        Assert.Equal(14, gateway.LastAbilityScores["strength"]);
+        Assert.Single(gateway.LastAbilityScores);
+        Assert.Equal(14, Assert.Single(result.Mechanics!.AbilityValues!).EffectiveValue);
+        Assert.Contains("invalid-input:ability-score-identities", result.Diagnostics!);
+    }
+
+    [Fact]
     public async Task CommittedOriginAloneIsNotSilentlyPresentedAsAnEmptyCharacter()
     {
         var gateway = new FixtureGateway();
@@ -787,7 +840,7 @@ public sealed class NativeCharacterPresentationBridgeTests
         if (valid) Assert.Equal(10, Assert.Single(result.Mechanics.HealthTracks!).Maximum);
         else Assert.Null(Assert.Single(result.Mechanics.HealthTracks!).Maximum);
         Assert.True(gateway.SentDefenses);
-        Assert.All(result.Mechanics.Defenses!.Values, value => Assert.EndsWith(" (baseline)", value.Label));
+        Assert.All(result.Mechanics.Defenses!.Values, value => Assert.DoesNotContain(" (baseline)", value.Label));
         Assert.Equal("+3 (baseline)", result.Mechanics.Competencies!.Entries.First(e => e.Key == "skill.arcana").FormattedValue);
     }
 
@@ -816,7 +869,8 @@ public sealed class NativeCharacterPresentationBridgeTests
         Assert.Equal(0, gateway.LastDefenseContributions["size"]);
         Assert.False(gateway.LastDefenseContributions.ContainsKey("dexterity"));
         Assert.Contains("manual-adjudication:equipment", result.Diagnostics!);
-        Assert.Contains("baseline:defenses", result.Diagnostics!);
+        Assert.DoesNotContain("baseline:defenses", result.Diagnostics!);
+        Assert.All(result.Mechanics.Defenses!.Values, value => Assert.DoesNotContain(" (baseline)", value.Label));
     }
 
     [Fact]
@@ -839,11 +893,11 @@ public sealed class NativeCharacterPresentationBridgeTests
         Assert.Equal(3, result.Mechanics.Competencies!.Entries.First(e => e.Key == "skill.arcana").EffectiveValue);
         var stale = await NativeCharacterPresentationBridge.ProjectAsync(gateway, build, state,
             CancellationToken.None, true, origin, 1, verifiedInputs: inputs with { Fingerprint = new string('b', 64) });
-        // Stale verified map is discarded; the neutral baseline is independent.
+        // Stale verified map is discarded; the ordinary neutral-size calculation is independent.
         Assert.True(gateway.SentDefenses);
         Assert.Equal(0, gateway.LastDefenseContributions!["size"]);
         Assert.False(gateway.LastDefenseContributions.ContainsKey("dexterity"));
-        Assert.All(stale.Mechanics!.Defenses!.Values, value => Assert.EndsWith(" (baseline)", value.Label));
+        Assert.All(stale.Mechanics!.Defenses!.Values, value => Assert.DoesNotContain(" (baseline)", value.Label));
         Assert.Equal("+3 (baseline)", stale.Mechanics.Competencies!.Entries.First(e => e.Key == "skill.arcana").FormattedValue);
     }
 
@@ -883,8 +937,69 @@ public sealed class NativeCharacterPresentationBridgeTests
     }
 
 
+    [Fact]
+    public async Task OrdinaryCompetencyProjectionSendsRawGrantOccurrencesAndAllocatedRanksSeparately()
+    {
+        var gateway = new FixtureGateway { IncludeCompetencyComposition = true };
+        var build = Build(new CharacterAdvancementEntryView(Guid.NewGuid(), 0, "class",
+            "class.warlock", null, Now, Now, 1)) with
+        {
+            UpbringingId = "upbringing.street-raised",
+            FoundationalSelections = [new(Guid.NewGuid(), "background", "background.sage", Now, Now)]
+        };
+        var state = new CharacterStateView(build.CharacterId, false, null,
+            new CharacterDeathSavesView(0, 0), [], [], [],
+            RulesInputs: [new(Guid.NewGuid(), "competencyRank", "competency.alchemy", 2, null, null, Now, Now)]);
+        var life = JsonNode.Parse("""
+            {"rulesetId":"first-party-001","result":{"resolvedTrainingGrants":[
+              {"kind":"competency-training","targetId":"competency.alchemy","proficient":true,
+               "ranks":1,"sourceId":"background.sage","occurrenceId":"sage","grantPath":"sage/alchemy"},
+              {"kind":"competency-training","targetId":"competency.alchemy","proficient":true,
+               "ranks":0,"sourceId":"upbringing.street-raised","occurrenceId":"street","grantPath":"street/alchemy"}],
+              "resolvedCompetencyTraining":{"status":"resolved","training":{"competency.alchemy":{"ranks":2,"proficient":true}}},
+              "unresolvedTrainingTargetIds":[]}}
+            """)!.AsObject();
+        life["fingerprint"] = Fingerprint;
+        var result = await NativeCharacterPresentationBridge.ProjectAsync(gateway, build, state,
+            CancellationToken.None, savedLifeTraining: life);
+        Assert.Equal(2, gateway.LastCompetencyAllocatedRanks);
+        Assert.False(gateway.LastCompetencyAllocatedProficiency);
+        var grants = gateway.LastCompetencyGrants.EnumerateArray().ToArray();
+        Assert.Equal(2, grants.Length);
+        Assert.Equal(2, grants.Select(grant => grant.GetProperty("occurrenceId").GetString()).Distinct().Count());
+        Assert.Equal(1, grants.Sum(grant => grant.GetProperty("ranks").GetInt32()));
+        Assert.All(grants, grant => Assert.True(grant.GetProperty("proficient").GetBoolean()));
+        Assert.Equal(0, gateway.TrainingCalls);
+    }
+
+    [Fact]
+    public async Task OrdinaryProjectionSendsDistinctNativeOriginModifiersWithoutChangingAllocatedRanks()
+    {
+        var gateway = new FixtureGateway { IncludeHierarchy = true, IncludeSkillModifierComposition = true };
+        var build = Build(new CharacterAdvancementEntryView(Guid.NewGuid(), 0, "class", "class.warlock", null, Now, Now, 1));
+        var state = new CharacterStateView(build.CharacterId, false, null, new CharacterDeathSavesView(0, 0), [], [], []);
+        var origin = new VerifiedOriginProjectionContext("first-party-001", Fingerprint,
+            new VerifiedOriginIntrinsics("fey", "medium", 30), CommittedRevision: 1,
+            NumericCoverage: new(true, true, true, true, true, true),
+            SkillModifiers: [new("skill.listen", 2, "grant:keen", "species.elf", "/traits/1"),
+                new("skill.spot", 2, "grant:keen", "species.elf", "/traits/1")]);
+        await NativeCharacterPresentationBridge.ProjectAsync(gateway, build, state,
+            CancellationToken.None, true, origin, 1);
+        var grants = gateway.LastSkillModifiers.EnumerateArray().ToArray();
+        Assert.Equal(2, grants.Length);
+        Assert.Equal(2, grants.Select(grant => grant.GetProperty("occurrenceId").GetString()).Distinct().Count());
+        Assert.All(grants, grant => Assert.Equal(2, grant.GetProperty("amount").GetInt32()));
+        Assert.Equal(0, gateway.TrainingCalls);
+    }
+
     private sealed class FixtureGateway : INativeRulesCoreGateway
     {
+        public bool IncludeSkillModifierComposition { get; init; }
+        public JsonElement LastSkillModifiers { get; private set; }
+        public bool IncludeCompetencyComposition { get; init; }
+        public int LastCompetencyAllocatedRanks { get; private set; }
+        public bool LastCompetencyAllocatedProficiency { get; private set; }
+        public JsonElement LastCompetencyGrants { get; private set; }
         public bool IncludeGrantedFeatures { get; init; }
         public bool IncludeConditionValueIsolation { get; init; } = true;
         public int Calls { get; private set; }
@@ -905,6 +1020,7 @@ public sealed class NativeCharacterPresentationBridgeTests
         public string? TrainingOutcome { get; init; }
         public Guid TrainingOccurrence { get; set; }
         public int TrainingCalls { get; private set; }
+        public Dictionary<string, int> LastAbilityScores { get; private set; } = [];
         public int LastSkillRanks { get; private set; }
         public bool LastSkillProficient { get; private set; }
 
@@ -913,7 +1029,9 @@ public sealed class NativeCharacterPresentationBridgeTests
             Calls++;
             return Task.FromResult<JsonNode>(JsonNode.Parse(JsonSerializer.Serialize(new {
                 contractVersion = 1, rulesetId = "first-party-001", fingerprint = Fingerprint,
-                capabilities = new { characterProjection = true, conditionValueIsolation = IncludeConditionValueIsolation }
+                capabilities = new { characterProjection = true, conditionValueIsolation = IncludeConditionValueIsolation,
+                    nativeCompetencySourceComposition = IncludeCompetencyComposition,
+                    nativeSkillModifierComposition = IncludeSkillModifierComposition }
             }))!);
         }
 
@@ -946,6 +1064,7 @@ public sealed class NativeCharacterPresentationBridgeTests
             CancellationToken token)
         {
             Calls++;
+            LastAbilityScores = request.GetProperty("abilityScores").Deserialize<Dictionary<string, int>>()!;
             LastConditionIds = request.GetProperty("conditionIds").EnumerateArray()
                 .Select(value => value.GetString()!).ToArray();
             LastBaseWalkSpeed = request.TryGetProperty("baseWalkSpeed", out var speed) &&
@@ -988,6 +1107,11 @@ public sealed class NativeCharacterPresentationBridgeTests
                     }
                     : []
             }))!;
+            var alchemy = request.GetProperty("competencies").GetProperty("competency.alchemy");
+            LastCompetencyAllocatedRanks = alchemy.GetProperty("ranks").GetInt32();
+            LastCompetencyAllocatedProficiency = alchemy.GetProperty("proficient").GetBoolean();
+            LastCompetencyGrants = request.GetProperty("earnedCompetencyTraining").Clone();
+            LastSkillModifiers = request.GetProperty("earnedSkillModifiers").Clone();
             var arcana = request.GetProperty("skills").GetProperty("skill.arcana");
             LastSkillRanks = arcana.GetProperty("ranks").GetInt32();
             LastSkillProficient = arcana.GetProperty("proficient").GetBoolean();
