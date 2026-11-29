@@ -346,7 +346,8 @@ export function renderCharacterWorkspace(
     if (!readOnly && !structuralEditing && handlers.resolveOrdinaryCheckMode) {
         // Do not execute against an unloaded routine-state snapshot.
         const checkMechanics = routine.status === "ready" && routine.state !== null ? mechanics : null;
-        body.append(renderOrdinaryChecks(checkMechanics, handlers.resolveOrdinaryCheckMode));
+        body.append(renderOrdinaryChecks(checkMechanics, handlers.resolveOrdinaryCheckMode,
+            (key, ability) => handlers.rules.setChoice("native-competency-ability." + key, ability)));
     }
     body.append(dashboard);
     shell.append(body);
