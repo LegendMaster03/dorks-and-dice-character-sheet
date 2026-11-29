@@ -148,7 +148,12 @@ def run_browser():
         page.locator('[data-sheet-mode-control="guided-close"]').click()
         panel = page.locator('[data-ordinary-checks="true"]')
         expect(panel).to_be_visible(timeout=45000)
-        panel.locator("summary").click()
+        # A loading panel is visible before the actual native check targets.
+        # Wait for the select to exist, then open idempotently.
+        expect(panel.get_by_label("Check or saving throw")).to_be_attached(timeout=45000)
+        if panel.get_attribute("open") is None:
+            panel.locator("summary").click()
+        expect(panel.get_by_label("Check or saving throw")).to_be_visible(timeout=45000)
         check = panel.get_by_label("Check or saving throw")
         result = panel.locator('[data-ordinary-check-result="true"]')
         for key, label in (("ability:strength", "Strength Check"),
@@ -174,7 +179,12 @@ def run_browser():
         page.reload()
         page.locator('[data-character-sheet-state="rich-character"]').wait_for()
         expect(panel).to_be_visible(timeout=45000)
-        panel.locator("summary").click()
+        # A loading panel is visible before the actual native check targets.
+        # Wait for the select to exist, then open idempotently.
+        expect(panel.get_by_label("Check or saving throw")).to_be_attached(timeout=45000)
+        if panel.get_attribute("open") is None:
+            panel.locator("summary").click()
+        expect(panel.get_by_label("Check or saving throw")).to_be_visible(timeout=45000)
         check.select_option("ability:strength")
         panel.get_by_label("Check roll mode").select_option("automatic")
         panel.get_by_role("button", name="Roll", exact=True).click()
