@@ -263,6 +263,10 @@ public sealed class CustomOriginEstablishmentService(
         {
             version = 1, methodId, sourceDraftRevision = draft.Revision,
             request, proposal, nativeResult = result,
+            // These are calculated by Core at establishment, not supplied by the player.
+            intrinsics = OptionalProperty(envelope, "intrinsics"),
+            vision = OptionalProperty(envelope, "vision"),
+            primaryProjectionCoverage = OptionalProperty(envelope, "primaryProjectionCoverage"),
             installationAuthorized = construct,
             operatingState = construct ? "unverified" : null
         });
@@ -284,6 +288,9 @@ public sealed class CustomOriginEstablishmentService(
             clock.GetUtcNow(), ExpectedCharacterRevision: request.ExpectedCharacterRevision,
             ConstructionEvidenceJson: constructionEvidence, RequireCreationCandidate: true));
     }
+
+    private static JsonElement? OptionalProperty(JsonElement source, string name) =>
+        source.ValueKind == JsonValueKind.Object && source.TryGetProperty(name, out var value) ? value : null;
 
     private static JsonElement Property(JsonElement source, string name) =>
         source.ValueKind == JsonValueKind.Object && source.TryGetProperty(name, out var value) ? value : default;
