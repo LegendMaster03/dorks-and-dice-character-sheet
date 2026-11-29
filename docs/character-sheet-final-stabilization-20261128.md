@@ -1,6 +1,6 @@
 # Character Sheet final stabilization — 2026-11-28
 
-**Current disposition: READY for independent WorkChat review; HOLD merge and deployment.** The exact code pair passed all applicable automated validation. The historical checkpoints below are superseded by the final review handoff at the end of this report. Independent visual and gameplay acceptance has not yet occurred.
+**Current disposition: READY for independent WorkChat review; HOLD merge and deployment.** The exact code pair passed all applicable automated validation. The historical checkpoints and previous review handoff below are superseded by the self-review handoff at the end of this report. Independent visual and gameplay acceptance has not yet occurred.
 
 ## Initial implementation checkpoint
 
@@ -191,3 +191,50 @@ The integrated run publishes [functional-e-isolated-browser-evidence](https://gi
 No database migration, Site edit, or deployed character mutation was introduced. Existing ordinary records are preserved; new declarations use existing rules-input storage. Deferred ASI recovery is tested on a disposable equivalent of the reported existing character. Stale Origin/catalog snapshots may still need native revalidation; do not reset spent innate resources to address that. Unsupported origin effects, class training composition, unknown native options, unpublished equipment/spell/subclass definitions and undefined numeric policies must remain explicit limitations rather than fabricated totals. Whole-source proof mechanisms for complete composition remain outside this focused change.
 
 Local Git/.NET execution was unavailable; changes were made through the authenticated repository contents interface, producing multiple file-level commits. CI provides the actual build/test evidence. Independent WorkChat should inspect the precise final pair, not the earlier checkpoint or currently deployed main, and perform the targeted player-facing and visual checks in the disposition table. The appropriate next step is independent review, not a new implementation cycle or unconditional deployment. Keep both PRs unmerged pending that review and explicit owner approval; if approved, Core precedes Sheet. No main branch was changed.
+
+
+## Pre-WorkChat self-review — superseding candidate
+
+**Disposition: READY for independent WorkChat review; HOLD merge/deployment.** All eight applicable workflows completed successfully after the self-review corrections.
+
+| Repository | Exact code/test revision |
+| --- | --- |
+| Character Sheet | `58e55aef6d4a1d1a777c5afd3b41f0e18c26e349` |
+| Rules Core | `1592f1d52101b8e51befbcc1d45c28d3d5d1339c` |
+| Site | `aa15e85c5edf032275320b20442fe6c09501be5f` (unchanged) |
+
+The original baseline revisions and branches remain unchanged. Compared with the previous reviewed pair, this pass changed nine Sheet files (including test/workflow files) and five Core files, before this documentation-only update. The full branch diffs remain available in Sheet PR #95 and Core PR #228.
+
+### Confirmed additional defects and corrections
+
+| Finding | Correction and regression evidence |
+| --- | --- |
+| Unmapped routine facts and malformed native option slots still suppress all primary values | Removed them from the broad invalidation predicate. Invalid class configuration remains unavailable; unknown routine effects are explicit manual omissions and do not alter independent native calculations. Added focused Sheet tests, replacing the obsolete assertion that malformed choices must erase independent statistics. |
+| Unpublished linked conditions still trigger blanket invalidation | Additive `includeManualConditionBaselines` character projection input, default false for existing consumers. Only unavailable condition identities are excluded from the opt-in baseline; all published conditions, including unresolved typed effects, retain native evaluation. Core reports `condition-manual-adjudication`; Sheet exposes the manual-effects message. Automatic roll mode remains unresolved for missing condition effects. Tested a known condition plus an absent ID in Core, and a persisted absent condition in the isolated Sheet browser. |
+| Invalid/stale Life Experience choice globally erases valid source training | Derive local grants only after validated source identities/occurrences. An invalid choice contributes no grant, but independently validated fixed benefits survive. Whole proposal remains invalid, candidate grants remain withheld and no acquisition is authorized. Added native and browser stale-choice cases. |
+| Task ability overrides were offered for composite Skills | Restrict editor to individual tasks; composite parents retain native child-derived governing context. Allow a declaration to be cleared through the existing choice operation; honor the native effective governing ability when supplied. Added frontend control regression. |
+| Short-rest-only recovery policy lost in Sheet projection | Preserve all three existing supported recovery policy keys; parameterized bridge test. |
+| Pact Magic slot-level display used the wrong wire property | Read the native resource's `spellLevel` field in the advancement preview. |
+
+### Expanded integrated acceptance
+
+The exact-pair guided browser fixture now checks all four AC profiles before and after a manual armor contribution, compares ability/save/initiative/movement/HP presentation and numeric training/defense values throughout manual inventory and condition transitions, verifies declared roll fallback with a custom condition, verifies Poisoned removal and automatic Normal roll recovery, checks unpublished linked conditions and tests stale Life Experience selection evidence without removing valid training. Existing level-five ASI, Pact Magic zero/reload/recovery, source combination, guided and isolated native tests remain in place. These are real isolated-service browser and authenticated API checks, not production character edits.
+
+### Final successful validation
+
+| Workflow | Run |
+| --- | --- |
+| Core structure | [46226265772](https://github.com/LegendMaster03/dorks-and-dice-rules-core/actions/runs/46226265772) |
+| Core full native API | [46226265768](https://github.com/LegendMaster03/dorks-and-dice-rules-core/actions/runs/46226265768) |
+| Sheet standard validation | [46226324426](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46226324426) |
+| Native contract smoke | [46226324462](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46226324462) |
+| Pinned integration regression | [46226324430](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46226324430) |
+| Isolated Origin browser regression | [46226324452](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46226324452) |
+| Exact-pair advancement | [46226324485](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46226324485) |
+| Exact-pair integrated acceptance | [46226324427](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46226324427) |
+
+[Exact-pair browser evidence](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46226324427/artifacts/15296306685). The branch-specific B/E jobs skipped by their existing conditions; not counted as passes. The two exact-pair workflows pin the revised Core and Site; historical-pin workflows are additional regression evidence.
+
+### Outstanding review boundaries
+
+No new class, subclass, spell, item, or stacking policies were authored. Unmapped Origin-dependent calculations and published-but-unimplemented condition effects remain genuinely unresolved; the new opt-in only isolates absent linked condition identities. Complete cross-source training composition, contextual/scoped effects, supported equipment effects and unknown non-Medium size contributions remain bounded by existing native contracts. Full end-to-end innate ledger controls, representative visual inspection of Low-Light Vision across both themes and widths, and independent player-facing checks remain WorkChat review targets; do not confuse Core HTTP and isolated API assertions with visual or manual acceptance. The implementation pass did not perform a local Git/.NET checkout or inspect a live dev browser. No database migrations, Site changes, deployed data changes, or main-branch modifications. Both PRs remain drafts. Do not merge without explicit approval.
