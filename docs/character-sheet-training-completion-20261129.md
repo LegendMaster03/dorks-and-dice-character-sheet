@@ -73,3 +73,23 @@ Previous live stabilization report confirms the earlier pending ASI/manual equip
 ## Deployment and merge recommendation
 
 Do not merge. Core's catalog fingerprint changes; Sheet and Core must be deployed compatibly after validation, and saved selections/Origin/ledger fingerprint transitions must be checked explicitly. No database schema migration was introduced by these commits. A compatible exact-pair run is necessary but not sufficient: complete TR-03 through TR-06, actionable guidance, and required positive regressions before merge approval. No deployment or main write performed.
+
+
+## Continuation — superseding status
+
+Prior exact pair Core 569f40cb5df7a11ed08134b4f7e068a816f209b5 / Sheet 83e5c250e6fab3d044f4f2593abfcb69deed8e07 passed integrated functional validation (Sheet Actions run 46231967986).
+
+- Core f02e7c02e914d7f7c37d79806289811e262688c9: earned native class feature descriptors.
+- Sheet 36fdd19394e5179f90abd47831b08dd44c929944: class descriptor presentation and saved Life Experience re-evaluation against active catalog fingerprint. Exact integrated run 46232371731 passed.
+- Sheet fc942a3fb8c2ee208141cd499acc50c9fa28dbf7: descriptive established Origin traits, source attribution and configured parameters, synthetic fire/cone test. Missing display names fall back to a titleized native ID.
+- Core 81584e413785e357f37157736bdc28dd6b5bcc71: independently resolved Life Experience descriptive grants. Both full native CI (46232856127) and structure validation (46232856130) passed.
+- Sheet 2f023f475e9bb2dd94695f1e9d2bcc133d476ed8: conventional Origin Skill proficiency, source attribution, cross-source duplicate detection, Life Experience feature presentation. Integrated native-projection and establishment passed; browser and unit builds failed with CS0122 (reader test visibility).
+- Sheet a12f8b06fce7c72339a67a70456a6e79f6b034bb: corrects reader visibility. Native smoke run 46233316431 passed; exact integrated run 46233316445 and Sheet validation 46233316427 were still running at last inspection.
+
+Latest implementation pair: Core 81584e413785e357f37157736bdc28dd6b5bcc71 / Sheet a12f8b06fce7c72339a67a70456a6e79f6b034bb. Report-only commit follows.
+
+### Open items
+
+TR-03: full class/Origin/Life Experience/explicit allocation composition remains incomplete; legacy full-composition authority dependency and cross-source duplicate alternatives remain. TR-04: collection-wide baseline qualification remains. TR-05: descriptive paths implemented, but configured biological/construct acceptance, selected class option coverage and display names require verification. TR-06: actual failing Infernal initialization request/response unavailable; no speculative ledger change. Existing native fixed-use tests do not establish production initialization. TR-08/09: task-scoped ability selection, actionable guidance and named positive regressions (Street-Raised/Sage/Criminal, actual recombined Breath Weapon, Infernal initialization and remaining operations) remain incomplete. Additional browser test edit was not committed.
+
+Local SDK/live browser unavailable. CI tests disposable isolated services only. Hold both draft PRs; neither main nor Site modified, no deployment or schema change.
