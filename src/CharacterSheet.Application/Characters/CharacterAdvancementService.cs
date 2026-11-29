@@ -277,22 +277,35 @@ public sealed class CharacterAdvancementService(
             rulesetId, fingerprint, candidateId = classId, character = nativeInput,
             hitDieValue = request.HitDieValue
         }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
-        var eligibility = await native.EvaluateNativeAdvancementAsync(
-            rawRequest, cancellationToken);
-        var eligibilityStatus = Text(eligibility, "status");
-        if (Text(eligibility, "rulesetId") != rulesetId ||
-            Text(eligibility, "fingerprint") != fingerprint ||
-            Text(eligibility, "candidateId") != classId ||
-            Text(eligibility, "candidateKind") != "class" ||
-            ReadInt(eligibility, "contractVersion") != 1 ||
-            eligibilityStatus is not ("eligible" or "ineligible" or "unresolved" or "invalid"))
-            throw new RulesCoreGatewayException("Native eligibility result is inconsistent.");
+        // A current-level configuration is not a request to acquire another
+        // class level. In particular it must work even at the final authored
+        // level, where a next-level decision would legitimately be ineligible.
+        JsonNode? eligibility = null;
+        var eligibilityStatus = "eligible";
+        var requirements = new JsonArray();
+        if (!request.ConfigureCurrentLevel)
+        {
+            eligibility = await native.EvaluateNativeAdvancementAsync(rawRequest, cancellationToken);
+            eligibilityStatus = Text(eligibility, "status") ?? "invalid";
+            if (Text(eligibility, "rulesetId") != rulesetId ||
+                Text(eligibility, "fingerprint") != fingerprint ||
+                Text(eligibility, "candidateId") != classId ||
+                Text(eligibility, "candidateKind") != "class" ||
+                ReadInt(eligibility, "contractVersion") != 1 ||
+                eligibilityStatus is not ("eligible" or "ineligible" or "unresolved" or "invalid"))
+                throw new RulesCoreGatewayException("Native eligibility result is inconsistent.");
+            requirements = eligibility["requirements"] as JsonArray ??
+                throw new RulesCoreGatewayException("Native eligibility requirements are missing.");
+        }
 
         var blockers = new List<RulesCoreCharacterProjectionConflictView>();
         var displayChoices = new List<RulesCoreCharacterChoiceView>();
-        if (eligibility["requirements"] is not JsonArray requirements)
-            throw new RulesCoreGatewayException("Native eligibility requirements are missing.");
-        foreach (var requirement in request.ConfigureCurrentLevel ? new JsonArray() : requirements)
+        var changes = new List<CharacterAdvancementChangeView> {
+            new(request.ConfigureCurrentLevel ? "class-configuration" : "class-level", className,
+                request.ConfigureCurrentLevel ? $"Configure level {currentLevel}" :
+                    $"Level {currentLevel} → {targetLevel}")
+        };
+        foreach (var requirement in requirements)
         {
             if (Text(requirement, "status") == "satisfied") continue;
             blockers.Add(new RulesCoreCharacterProjectionConflictView(
@@ -348,6 +361,19 @@ public sealed class CharacterAdvancementService(
                             Text(issue, "detail") ?? "A selected native option is not valid.",
                             [], [Text(issue, "path") ?? classId]));
                 }
+            // These are resulting native grants and capacities, not a second
+            // mechanical calculation or a mutation of the current resource balance.
+            if (projected["featureIds"] is JsonArray featureIds)
+                foreach (var feature in featureIds)
+                    if (feature is JsonValue value && value.TryGetValue<string>(out var featureId))
+                        changes.Add(new("resulting-feature", "Resulting feature", featureId));
+            if (projected["resources"] is JsonArray resources)
+                foreach (var resource in resources)
+                    if (Text(resource, "id") is string resourceId &&
+                        ReadInt(resource, "maximum") is int maximum)
+                        changes.Add(new("resulting-resource", resourceId,
+                            ReadInt(resource, "slotLevel") is int slotLevel
+                                ? $"Maximum {maximum}; slot level {slotLevel}" : $"Maximum {maximum}"));
             if (projected["requiredChoices"] is not JsonArray required)
                 throw new RulesCoreGatewayException(
                     "Native projection did not describe required advancement choices.");
@@ -411,7 +437,7 @@ public sealed class CharacterAdvancementService(
                 "Native Rules Core did not authorize this advancement.", [], [classId]));
 
         var canApply = (request.ConfigureCurrentLevel ||
-            (eligibilityStatus == "eligible" && eligibility["eligible"]?.GetValue<bool>() == true)) &&
+            (eligibilityStatus == "eligible" && eligibility?["eligible"]?.GetValue<bool>() == true)) &&
             (request.ConfigureCurrentLevel || request.HitDieValue is > 0) && blockers.Count == 0;
         return new CharacterAdvancementPlanView(
             Operation: request.ConfigureCurrentLevel ? "configure-class" : selected is null ? "add-class" : "advance-class",
@@ -431,9 +457,7 @@ public sealed class CharacterAdvancementService(
             Prerequisites: [],
             RequiredChoices: displayChoices,
             BlockingConflicts: blockers,
-            Changes: [new CharacterAdvancementChangeView(
-                "class-level", className,
-                $"Level {currentLevel} → {targetLevel}")]);
+            Changes: changes);
     }
 
     private async Task<IReadOnlyList<RulesCoreCharacterChoiceView>> LoadWarlockChoicesAsync(
@@ -504,6 +528,20 @@ public sealed class CharacterAdvancementService(
         // Empty slots share the same prospective state. Cache within this exact
         // preview, never across character changes or ruleset revisions.
         var eligibility = new Dictionary<(string Candidate, string? Replaced), NativeCharacterOptionSelections.Eligibility>();
+        // Empty slots use the same proposed state, including Patron, Pact and
+        // Invocations. An occupied slot uses the same state minus its own
+        // selection. Group by that exclusion and ask Core in bounded batches.
+        // This preserves the exact candidate prerequisites without a network
+        // round trip (and Server-Timing entry) for every displayed option.
+        foreach (var group in slots.GroupBy(slot => saved.GetValueOrDefault(slot.Key)))
+        {
+            var candidateIds = group.SelectMany(slot => options[slot.Kind])
+                .Select(option => option.Value).Distinct(StringComparer.Ordinal);
+            var outcomes = await NativeCharacterOptionSelections.EvaluateBatchAsync(native,
+                proposedInput, candidateIds, group.Key, cancellationToken);
+            foreach (var (candidate, outcome) in outcomes)
+                eligibility.Add((candidate, group.Key), outcome);
+        }
         var choices = new List<RulesCoreCharacterChoiceView>();
         foreach (var slot in slots)
         {
@@ -511,13 +549,7 @@ public sealed class CharacterAdvancementService(
             var annotated = new List<RulesCoreCharacterChoiceOptionView>();
             foreach (var option in options[slot.Kind])
             {
-                var key = (option.Value, selected);
-                if (!eligibility.TryGetValue(key, out var result))
-                {
-                    result = await NativeCharacterOptionSelections.EvaluateAsync(native,
-                        proposedInput, option.Value, selected, cancellationToken);
-                    eligibility.Add(key, result);
-                }
+                var result = eligibility[(option.Value, selected)];
                 annotated.Add(option with { EligibilityStatus = result.Status,
                     EligibilityRequirements = result.Requirements });
             }

@@ -11,9 +11,8 @@ namespace CharacterSheet.Application.Characters;
 /// uninitialized, direct biological Origin from its still-current committed
 /// source draft and the owner's current Class/ability progression. A changed
 /// draft, mixed adjudication, historical Origin, or disputed Class source
-/// remains unsupported. Spending, rest and advancement are deliberately not
-/// authorized here: their runtime events still require trusted acquisition
-/// and applicability evidence.
+/// remains unsupported. Expenditure and recovery use the native ledger;
+/// single-class advancement preserves existing pool balances.
 /// </summary>
 public sealed class NativeDirectInnateSpellLedgerEvaluator(
     ICharacterOriginDraftStore drafts,
@@ -29,11 +28,10 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
     public async Task<TrustedInnateSpellLedgerCandidate?> CalculateAsync(
         TrustedInnateSpellLedgerEvaluation input, CancellationToken cancellationToken)
     {
-        // Deliberate one-action capability, NOT a generic verified native
-        // transition. The coordinator has already verified Site owner+actor.
-        if (input.Action != CharacterInnateSpellLedgerAction.Initialize ||
-            input.CurrentLedger is not null ||
-            input.GrantId is not null ||
+        // The coordinator checks Site owner and actor. Gameplay actions are ordinary
+        // player declarations, calculated natively against saved state.
+        if ((input.Action == CharacterInnateSpellLedgerAction.Initialize) != (input.CurrentLedger is null) ||
+            (input.Action == CharacterInnateSpellLedgerAction.SpendFreeCast) != (input.GrantId is not null) ||
             input.SiteActorId == Guid.Empty ||
             input.CommittedOrigin.CharacterId != input.CharacterId ||
             input.CommittedOrigin.SourceDraftRevision is not > 0)
@@ -127,32 +125,54 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
                 "source-matched-preview")
             return null;
 
+        var ledger = input.CurrentLedger is null ? null : JsonNode.Parse(input.CurrentLedger.LedgerJson);
+        var previousLevel = ReadInt(ledger, "characterLevel");
+        if (input.Action == CharacterInnateSpellLedgerAction.Advance &&
+            (progression.Length != 1 || previousLevel is not > 0 || previousLevel >= progression[0].Level))
+            return null;
+        object Character(int? level = null) => new
+        {
+            rulesetId = origin.RulesetId,
+            fingerprint = origin.Fingerprint,
+            abilityScores = scores,
+            advancements = progression.Select(x => new
+            {
+                classId = x.RuleConceptKey,
+                level = level ?? x.Level!.Value,
+                occurrenceId = x.Id.ToString("D")
+            }).ToArray(),
+            selectedOptions = choices.Ids,
+            hitPointGains = level is not null || gains.Count == 0 ? null : gains
+        };
+        var kind = input.Action switch
+        {
+            CharacterInnateSpellLedgerAction.SpendFreeCast => (int?)0,
+            CharacterInnateSpellLedgerAction.ShortRest => 3,
+            CharacterInnateSpellLedgerAction.LongRest => 4,
+            _ => null
+        };
         var request = JsonSerializer.SerializeToElement(new
         {
             rulesetId = origin.RulesetId,
             fingerprint = origin.Fingerprint,
             proposal = proposal.RootElement,
             committedProfile = storedProfile.RootElement,
-            character = new
+            character = Character(),
+            ledger,
+            command = kind is int actionKind ? new
             {
-                rulesetId = origin.RulesetId,
-                fingerprint = origin.Fingerprint,
-                abilityScores = scores,
-                advancements = progression.Select(x => new
-                {
-                    classId = x.RuleConceptKey,
-                    level = x.Level!.Value,
-                    occurrenceId = x.Id.ToString("D")
-                }).ToArray(),
-                selectedOptions = choices.Ids,
-                hitPointGains = gains.Count == 0 ? null : gains
-            }
+                kind = actionKind, expectedRevision = input.CurrentLedger!.LedgerRevision,
+                grantId = input.GrantId
+            } : null,
+            previousCharacter = input.Action == CharacterInnateSpellLedgerAction.Advance
+                ? Character(previousLevel) : null
         }, Wire);
         JsonNode answer;
         try
         {
-            answer = await core.PreviewDirectInnateSpellLedgerBootstrapAsync(
-                request, cancellationToken);
+            answer = input.Action == CharacterInnateSpellLedgerAction.Initialize
+                ? await core.PreviewDirectInnateSpellLedgerBootstrapAsync(request, cancellationToken)
+                : await core.PreviewDirectInnateSpellLedgerTransitionAsync(request, cancellationToken);
         }
         catch (RulesCoreGatewayException)
         {
@@ -170,7 +190,7 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
             ReadText(stateJson, "proposalId") != proposalId ||
             ReadText(stateJson, "rulesetId") != origin.RulesetId ||
             ReadText(stateJson, "catalogFingerprint") != origin.Fingerprint ||
-            ReadLong(stateJson, "revision") != 0 ||
+            ReadLong(stateJson, "revision") != (input.CurrentLedger is null ? 0 : input.CurrentLedger.LedgerRevision + 1) ||
             answer["result"]?["appliedCapacityDecisionIds"] is JsonArray { Count: > 0 })
             return null;
 
@@ -181,7 +201,7 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
         {
             CharacterInnateSpellLedgerState.ValidateLedgerJson(ledgerJson,
                 origin.RulesetId, origin.Fingerprint, "origin:" + proposalId,
-                proposalId, 0);
+                proposalId, input.CurrentLedger is null ? 0 : input.CurrentLedger.LedgerRevision + 1);
         }
         catch (ArgumentException)
         {

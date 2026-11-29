@@ -2,6 +2,8 @@
  * Wires routing, host lifecycle, application workflows, and rendering into the embedded
  * Character Sheet. Character data is loaded through authenticated same-origin APIs.
  */
+import { renderInnateLedger } from "./features/spells/innate-ledger.js";
+import { resolveNativeOrdinaryCheckMode } from "./rules-core-native-api.js";
 import "./styles.css";
 import { createInitialState } from "./app-state.js";
 import {
@@ -220,6 +222,13 @@ function renderWorkspace(
         state.presentation.status === "ready" ? state.presentation.advancement : null,
         state.presentation.status === "ready" ? state.presentation.mechanics : null,
         {
+            renderInnateLedger: (profiles, readOnly) => renderInnateLedger(environment, character.characterId, profiles, readOnly),
+            resolveOrdinaryCheckMode: (target, fearVisibility) => {
+                if (state.routine.status !== "ready" || state.routine.state === null)
+                    return Promise.reject(new Error("Character conditions are unavailable. Reload the sheet."));
+                return resolveNativeOrdinaryCheckMode(environment,
+                    state.routine.state.conditions.map(condition => condition.ruleConceptKey), target, fearVisibility);
+            },
             renderLifeExperiences: mode => guidedExperiences(character.characterId).render(
                 forceReadOnly || character.lifecycle === "Archived" || state.builder.build?.readOnly !== false,
                 () => application.dispatch({ type: "guided-builder-section-selected", section: "equipment" }), mode,
@@ -536,7 +545,11 @@ function guidedExperiences(characterId: string) {
 let originWorkspace: { characterId: string; workspace: ReturnType<typeof createConventionalWorkspace<CustomOriginContext>> } | undefined;
 function guidedOrigins(characterId: string) {
     if (originWorkspace?.characterId === characterId) return originWorkspace.workspace;
-    const customHost = createCustomOriginHost(environment, characterId, originWorkflow, () => application.render());
+    const customHost = createCustomOriginHost(environment, characterId, originWorkflow, () => application.render(),
+        async () => {
+            await Promise.all([buildStateWorkflow.load(characterId), presentationWorkflow.load(characterId),
+                routineStateWorkflow.load(characterId)]);
+        });
     const workspace = createConventionalWorkspace<CustomOriginContext>(environment, characterId, {
         current: originWorkflow.current,
         canEditDraft: () => !originWorkflow.current().readOnly,

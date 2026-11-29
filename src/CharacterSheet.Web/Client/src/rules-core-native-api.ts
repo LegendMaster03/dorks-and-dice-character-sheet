@@ -428,3 +428,40 @@ export async function previewNativeConstruct(environment: HostEnvironment, metad
     return { ...discoveryIdentity(metadata), result: response.result as Record<string, unknown>,
         movementModes: response.movementModes };
 }
+
+/** Evaluate saved native conditions for an ordinary check, without persisting a roll. */
+export async function resolveNativeOrdinaryCheckMode(
+    environment: HostEnvironment,
+    conditionIds: readonly (string | null)[],
+    target: import("./features/checks/ordinary-checks.js").OrdinaryCheckTarget,
+    fearSourceWithinLineOfSight?: boolean,
+    fetcher: NativeFetcher = globalThis.fetch.bind(globalThis)
+): Promise<import("./features/checks/ordinary-checks.js").OrdinaryCheckMode> {
+    if (conditionIds.length === 0) return "normal";
+    if (conditionIds.some(id => id === null || !id.startsWith("condition.") || !validNativeId.test(id)))
+        throw new Error("A custom or unpublished condition requires a player-declared roll mode.");
+    const metadata = await loadNativeRuleset(environment, fetcher);
+    let result: unknown;
+    try {
+        result = await requestJson(environment, "/api/native-rules/conditions/roll-mode",
+            "POST", {
+                rulesetId: metadata.rulesetId, fingerprint: metadata.fingerprint,
+                conditionIds: [...new Set(conditionIds)],
+                roll: { appliesTo: target.appliesTo, subject: "affected-creature", ability: target.ability },
+                facts: fearSourceWithinLineOfSight === undefined ? undefined :
+                    { flags: { fearSourceWithinLineOfSight } }
+            }, fetcher);
+    } catch (error) {
+        if (error instanceof RulesCoreApiError && error.status === 422)
+            throw new Error("Native condition effects are unresolved. Supply the missing context or declare the final roll mode.");
+        throw error;
+    }
+    if (!isObject(result) || result.status !== "resolved")
+        throw new Error("Native condition roll mode is unresolved.");
+    // Core may serialize its enum numerically or as a named value.
+    const mode = typeof result.mode === "string" ? result.mode.toLowerCase() : result.mode;
+    if (mode === 0 || mode === "normal") return "normal";
+    if (mode === 1 || mode === "advantage") return "advantage";
+    if (mode === 2 || mode === "disadvantage") return "disadvantage";
+    throw new Error("Native condition roll mode is unsupported.");
+}

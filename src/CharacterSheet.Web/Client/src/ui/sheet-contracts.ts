@@ -115,6 +115,8 @@ export interface FeatCharacterHandlers {
 }
 
 export interface CharacterSheetHandlers {
+    resolveOrdinaryCheckMode?: import("../features/checks/ordinary-checks.js").ResolveOrdinaryCheckMode;
+    renderInnateLedger?(profiles: readonly import("./character-mechanics.js").SpellcastingProfileView[], readOnly: boolean): HTMLElement;
     renderLifeExperiences?(mode?: "equipment"): HTMLElement;
     establishmentReview?: import("../features/guided/establishment-review.js").EstablishmentReview;
     refreshEstablishmentReview?(): void;

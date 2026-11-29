@@ -252,7 +252,12 @@ function renderSpellcastingResources(
             input.min = "0";
             if (resource.maximum !== undefined) input.max = String(resource.maximum);
             input.setAttribute("aria-label", `${resource.label} current value`);
-            input.addEventListener("input", () => input.setCustomValidity(""));
+            const feedback = createElement("span", "dd-routine-meta");
+            feedback.setAttribute("role", "alert");
+            input.addEventListener("input", () => {
+                input.setCustomValidity("");
+                feedback.textContent = "";
+            });
 
             const saving = control.savingResourceKey === resource.key;
             const save = createElement(
@@ -266,12 +271,16 @@ function renderSpellcastingResources(
                 const parsed = parseResourceValue(input.value);
                 if (parsed === null || parsed < 0 ||
                     (resource.maximum !== undefined && parsed > resource.maximum)) {
-                    input.setCustomValidity(
-                        "Enter a whole number that can be represented by the Character Sheet API.");
-                    input.reportValidity();
+                    // Reject the draft without leaving a value that looks persisted.
+                    input.value = configured ? String(resource.current) : "";
+                    input.setCustomValidity("");
+                    feedback.textContent = resource.maximum !== undefined
+                        ? `Enter a whole number between 0 and ${resource.maximum}. Value was not changed.`
+                        : "Enter a nonnegative whole number within the Character Sheet API range. Value was not changed.";
                     return;
                 }
                 input.setCustomValidity("");
+                feedback.textContent = "";
                 control.onSetResource!(resource.key, parsed);
             });
             editor.append(input, save);
@@ -303,7 +312,7 @@ function renderSpellcastingResources(
                     editor.append(recover);
                 }
             }
-            row.append(editor);
+            row.append(editor, feedback);
         }
 
         section.append(row);

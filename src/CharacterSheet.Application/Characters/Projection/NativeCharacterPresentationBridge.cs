@@ -12,6 +12,32 @@ namespace CharacterSheet.Application.Characters;
 /// </summary>
 public static class NativeCharacterPresentationBridge
 {
+    private static IReadOnlyList<CharacterRuleChoicePresentationView> ReadAbilityImprovementChoices(
+        JsonNode projection, string prefix)
+    {
+        if (projection["abilityImprovementChoices"] is not JsonArray entries) return [];
+        var choices = new List<CharacterRuleChoicePresentationView>();
+        foreach (var entry in entries)
+        {
+            if (ReadText(entry, "key") is not { Length: > 0 } key ||
+                ReadText(entry, "classId") is not { Length: > 0 } classId ||
+                ReadInt(entry, "classLevel") is not int level || level < 1 ||
+                ReadText(entry, "status") is not ("resolved" or "incomplete" or "invalid" or "source-unavailable") ||
+                entry?["options"] is not JsonArray nativeOptions) continue;
+            var options = nativeOptions.Select(option =>
+                new CharacterRuleChoiceOptionPresentationView(ReadText(option, "value") ?? "",
+                    ReadText(option, "displayName") ?? "")).Where(option =>
+                        option.Value.Length > 0 && option.DisplayName.Length > 0).ToArray();
+            // Each level has its own choice group: a later legitimate ASI
+            // may increase the same ability again.
+            choices.Add(new(prefix + key, prefix + key,
+                $"Level {level} Ability Score Improvement", "ability-score",
+                ReadText(entry, "status")!, options, ReadText(entry, "selectedValue"),
+                SourceConceptKey: classId));
+        }
+        return choices;
+    }
+
     private static NativeClassConfigurationPresentationView ReadNativeClassConfiguration(
         JsonNode projection, bool unmappedChoices)
     {
@@ -69,7 +95,8 @@ public static class NativeCharacterPresentationBridge
         VerifiedOriginProjectionContext? originProjection = null,
         long? committedOriginRevision = null,
         bool routineStateUnavailable = false,
-        VerifiedPrimaryProjectionInputs? verifiedInputs = null)
+        VerifiedPrimaryProjectionInputs? verifiedInputs = null,
+        JsonObject? savedLifeTraining = null)
     {
         ArgumentNullException.ThrowIfNull(gateway);
         ArgumentNullException.ThrowIfNull(build);
@@ -218,6 +245,26 @@ public static class NativeCharacterPresentationBridge
                 ? suppliedScores : null;
         var verifiedTraining = verified?.Skills is not null && verified.Competencies is not null &&
             verified.Skills.Keys.All(skillIds.Contains) && verified.Competencies.Keys.All(competencyIds.Contains);
+        // Source-local benefits survive unavailable inventory. They do not
+        // certify total training, cross-source duplicate resolution or ranks.
+        // Keep provenance even when the whole-character calculation is partial.
+        var sourceGrants = ReadText(savedLifeTraining, "rulesetId") == rulesetId &&
+            ReadText(savedLifeTraining, "fingerprint") == fingerprint &&
+            savedLifeTraining?["result"]?["resolvedTrainingGrants"] is JsonArray sourceArray
+            ? sourceArray.OfType<JsonObject>().Where(grant =>
+                ReadText(grant, "targetId") is { } id && trainingIds.Contains(id)).ToArray()
+            : [];
+        if (!verifiedTraining)
+        {
+            foreach (var grant in sourceGrants)
+            {
+                var id = ReadText(grant, "targetId")!;
+                if (grant["proficient"]?.GetValue<bool>() == true &&
+                    !(state?.RulesInputs.Any(input => input.Kind == CharacterRulesInputKinds.Training &&
+                        input.Key == id && input.BooleanValue == false) ?? false))
+                    trained.Add(id);
+            }
+        }
         var unknownTraining = storedRanks.Keys.Concat(trained)
             .Any(key => !trainingIds.Contains(key));
         var skills = skillIds.ToDictionary(id => id,
@@ -291,6 +338,19 @@ public static class NativeCharacterPresentationBridge
         if (gains.Count > 0 && hitPointGains.Count != classEntries.Sum(e => (long)e.Level!.Value))
             invalidHitPointHistory = true;
 
+        // Persisted ordinary rules choices are player declarations, not
+        // certificates. Core checks each earned improvement occurrence and
+        // applies it only to creation scores, never to already composed scores.
+        const string improvementPrefix = "native-asi.";
+        var abilityImprovements = effectiveScores is not null ? null : (state?.RulesInputs ?? [])
+            .Where(input => input.Kind == CharacterRulesInputKinds.Choice &&
+                input.Key.StartsWith(improvementPrefix, StringComparison.Ordinal) &&
+                !string.IsNullOrWhiteSpace(input.TextValue))
+            .GroupBy(input => input.Key[improvementPrefix.Length..], StringComparer.Ordinal)
+            .ToDictionary(group => group.Key,
+                group => group.OrderByDescending(input => input.UpdatedAt).First().TextValue!,
+                StringComparer.Ordinal);
+
         var currentResources = (state?.RulesInputs ?? [])
             .Where(input => input.Kind == CharacterRulesInputKinds.Resource &&
                 input.IntegerValue is not null)
@@ -304,6 +364,7 @@ public static class NativeCharacterPresentationBridge
             fingerprint,
             abilityScores = effectiveScores ?? abilities,
             abilityScoresAreBaseInputs = effectiveScores is null,
+            abilityImprovements,
             advancements = classEntries.Select(entry => new
             {
                 classId = entry.RuleConceptKey,
@@ -338,6 +399,7 @@ public static class NativeCharacterPresentationBridge
         var classAbilityAllocationUnresolved = effectiveScores is null &&
             (projection["issues"] is JsonArray projectionIssues && projectionIssues.Any(issue =>
                 ReadText(issue, "code") == "ability-improvement-allocation-unresolved") ||
+             projection["abilityImprovementChoices"] is not JsonArray &&
              projection["featureIds"] is JsonArray featureIds && featureIds.Any(feature =>
                 feature is JsonValue value && value.TryGetValue<string>(out var id) &&
                 (id == "class-feature.warlock.ability-score-improvement" ||
@@ -413,6 +475,14 @@ public static class NativeCharacterPresentationBridge
                     Ranks: item.IsFamily ? null : storedRanks.GetValueOrDefault(item.Id),
                     GoverningAbility: item.GoverningAbility,
                     Training: trained.Contains(item.Id) ? "proficient" : null,
+                    SourceAttributions: sourceGrants.Where(grant => ReadText(grant, "targetId") == item.Id)
+                        .Select(grant => new SourceAttributionPresentationView(
+                            ReadText(grant, "occurrenceId") + ":" + ReadText(grant, "grantPath"),
+                            ReadText(grant, "sourceId") ?? "Life Experiences",
+                            Detail: "Native source benefit; proficiency: " +
+                                (grant["proficient"]?.GetValue<bool>() == true ? "yes" : "no") +
+                                "; granted ranks: " + (ReadInt(grant, "ranks") ?? 0),
+                            PresentationRequired: true)).ToArray(),
                     Family: item.IsFamily ? item.Id : item.FamilyId,
                     SupportsRanks: item.SupportsRanks,
                     IsFamily: item.IsFamily,
@@ -469,6 +539,7 @@ public static class NativeCharacterPresentationBridge
                 }
             }
         }
+        var abilityChoices = ReadAbilityImprovementChoices(projection, improvementPrefix);
         var mechanics = new CharacterMechanicsPresentationView(
             Defenses: defenses.Count == 0 ? null : new DefenseGroupPresentationView(defenses,
                 defenses.Any(d => d.Key == "ac.normal") ? "ac.normal" : null),
@@ -495,13 +566,16 @@ public static class NativeCharacterPresentationBridge
                 : null,
             CharacterMetadata: originIntrinsics is null
                 ? null : IntrinsicMetadata(originIntrinsics),
+            RuleChoices: abilityChoices.Count == 0 ? null : abilityChoices,
             NativeClassConfiguration: configuration);
         var diagnosticCodes = new List<string>();
         if (originCatalogChanged) diagnosticCodes.Add("ruleset-fingerprint-mismatch:origin");
         if (hasCommittedOrigin && coverage is null) diagnosticCodes.Add("unverified-authority:origin-coverage");
         if (routineStateUnavailable) diagnosticCodes.Add("missing-input:routine-state");
         if (invalidHitPointHistory) diagnosticCodes.Add("missing-input:invalid-hit-point-history");
-        if (lifeExperiencePending && !verifiedTraining) diagnosticCodes.Add("unverified-authority:life-experiences");
+        if (lifeExperiencePending && !verifiedTraining) diagnosticCodes.Add(sourceGrants.Length > 0
+            ? "life-experiences:source-training-resolved-composition-pending"
+            : "unverified-authority:life-experiences");
         if (defenseContributions is null) diagnosticCodes.Add("missing-input:verified-defense-contributions");
         if (verifiedInputs is not null && verified is null) diagnosticCodes.Add("unverified-authority:primary-input-snapshot");
         if (classAbilityAllocationUnresolved) diagnosticCodes.Add("unverified-authority:class-ability-allocation");

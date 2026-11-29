@@ -449,7 +449,7 @@ export function renderBiologicalEditor(context: BiologicalEditorContext): HTMLEl
                     {label: "Requested expressions", value: String(proposal.manifestations.length)}]),
                 createButton("Review inheritance", buttonClass, () => context.navigate("inheritance")),
                 createButton("Review configuration", buttonClass, () => context.navigate("configuration")),
-                createElement("p", undefined, "Production confirmation and finalization require the shared server lifecycle and native authorization integration."));
+                createElement("p", undefined, "Apply Origin when the current draft passes native validation. Applying the Origin does not require completion of other setup sections."));
             break;
         default: work = renderContributors(context, proposal, evaluation, locked, save);
     }

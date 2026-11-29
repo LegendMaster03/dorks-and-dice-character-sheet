@@ -43,6 +43,11 @@ public sealed class DelegatedRulesCoreGateway(
         SendJsonAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/advancements/eligibility",
             JsonContent.Create(request, options: JsonOptions), cancellationToken);
 
+    public Task<JsonArray> EvaluateNativeAdvancementBatchAsync(
+        JsonElement request, CancellationToken cancellationToken = default) =>
+        SendJsonAsync<JsonArray>(HttpMethod.Post, "/api/mechanics/v1/advancements/eligibility/batch",
+            JsonContent.Create(request, options: JsonOptions), cancellationToken);
+
     public Task<JsonNode> ProjectNativeCharacterAsync(
         JsonElement request, CancellationToken cancellationToken = default) =>
         SendJsonAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/characters/project",
@@ -80,6 +85,12 @@ public sealed class DelegatedRulesCoreGateway(
         JsonElement request, CancellationToken cancellationToken = default) =>
         SendJsonAsync<JsonNode>(HttpMethod.Post,
             "/api/mechanics/v1/origins/innate-spells/ledger/initialize-preview",
+            JsonContent.Create(request, options: JsonOptions), cancellationToken);
+
+    public Task<JsonNode> PreviewDirectInnateSpellLedgerTransitionAsync(
+        JsonElement request, CancellationToken cancellationToken = default) =>
+        SendJsonAsync<JsonNode>(HttpMethod.Post,
+            "/api/mechanics/v1/origins/innate-spells/ledger/transition-preview",
             JsonContent.Create(request, options: JsonOptions), cancellationToken);
 
     public Task<JsonNode> DiscoverNativeOriginMethodsAsync(string fingerprint, string? creatureTypeId, CancellationToken cancellationToken = default) =>
@@ -158,6 +169,11 @@ public sealed class DelegatedRulesCoreGateway(
     public Task<JsonNode> ResolveNativeStartingEquipmentAsync(
         JsonElement request, CancellationToken cancellationToken = default) =>
         SendJsonAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/characters/starting-equipment",
+            JsonContent.Create(request, options: JsonOptions), cancellationToken);
+
+    public Task<JsonNode> ResolveNativeConditionRollModeAsync(
+        JsonElement request, CancellationToken cancellationToken = default) =>
+        SendJsonAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/conditions/roll-mode",
             JsonContent.Create(request, options: JsonOptions), cancellationToken);
 
     public Task<JsonNode> ResolveNativeResourceAsync(
@@ -379,6 +395,8 @@ public sealed class DelegatedRulesCoreGateway(
             return "native-starting-equipment";
         if (targetPath.EndsWith("/crafting/manufacturing/resolve", StringComparison.Ordinal))
             return "native-manufacturing";
+        if (targetPath.EndsWith("/advancements/eligibility/batch", StringComparison.Ordinal))
+            return "native-advancement-eligibility-batch";
         if (targetPath.EndsWith("/advancements/eligibility", StringComparison.Ordinal))
             return "native-advancement-eligibility";
         if (targetPath.Contains("/catalog/options", StringComparison.Ordinal))

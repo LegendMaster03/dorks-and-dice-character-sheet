@@ -220,6 +220,9 @@ export interface HarvestingCampaignCharacterOption {
 }
 
 export interface HarvestingCraftingUiState {
+    /** Browser retry record; inventory remains server-owned. */
+    harvestAwardRecord?: import("./features/harvesting/harvesting-award-receipt.js").HarvestAwardRecord;
+    harvestAwardRecordError?: string;
     open: boolean;
     mode: HarvestingCraftingMode;
     scopeCampaignId: string | null;

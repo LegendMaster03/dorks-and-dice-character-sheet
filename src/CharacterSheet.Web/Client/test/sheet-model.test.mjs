@@ -331,7 +331,8 @@ test("wide desktop layout gives Competencies its own lane beside Skills and narr
     assert.match(sheetSource, /createElement\("aside", "dd-sheet__competencies"\)/);
     assert.match(sheetSource, /dashboard\.append\(skillsColumn, competenciesColumn, referenceRail, stage\)/);
     assert.match(sheetSource, /createElement\("div", "dd-sheet__body"\)/);
-    assert.match(sheetSource, /body\.append\(topRow, dashboard\)/);
+    assert.match(sheetSource, /body\.append\(topRow\)/);
+    assert.match(sheetSource, /body\.append\(dashboard\)/);
 });
 
 test("extra-wide desktop spends width to reduce the height of the Skills collection", () => {

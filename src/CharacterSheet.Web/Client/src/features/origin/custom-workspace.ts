@@ -2,6 +2,7 @@
  * Canonical persisted state belongs to OriginWorkflow. This host retains only
  * method navigation, fingerprint-scoped discovery, and failed unsaved edits. */
 import type { HostEnvironment } from "../../host-environment.js";
+import { buildCharacterSheetApiUrl } from "../../character-api.js";
 import { createButton, createElement, createInlineState } from "../../ui/components.js";
 import type { DraftSaveStatus, DraftView, EvaluationView, MethodEditor, NativeMethod, NativePreset,
     NativePreviewEnvelope } from "../guided/contracts.js";
@@ -39,7 +40,8 @@ export function canMountGuidedOriginWorkspace(state: OriginUiState | undefined):
 }
 
 export function createCustomOriginHost(environment: HostEnvironment, characterId: string,
-    workflow: OriginWorkflow, notify: () => void) {
+    workflow: OriginWorkflow, notify: () => void,
+    onEstablished?: () => Promise<void>) {
     let biologicalDecision = "contributors", constructDecision = "assembly";
     const characteristicBrowser = { query: "", expanded: new Map<string, boolean>() };
     let query = "", selectedInstanceId: string | null = null;
@@ -149,6 +151,49 @@ export function createCustomOriginHost(environment: HostEnvironment, characterId
             rulesetId: d.rulesetId, fingerprint: d.fingerprint, saveStatus: draftStatus(),
             readOnly: !editable() || !!pending } : null;
     }
+    function customReviewReady(): boolean {
+        const s = state(), d = s.draft;
+        if (!d || !editable() || pending || s.previewDraftRevision !== d.revision) return false;
+        if (supportsBiologicalDraft(d.proposal)) {
+            const p = s.preview;
+            return !!p && p.previewOnly && !p.contentChangedSinceRequest &&
+                p.rulesetId === d.rulesetId && p.fingerprint === d.fingerprint &&
+                (p.result.status === "Authorized" || p.result.status === 4) &&
+                p.result.issues.length === 0;
+        }
+        if (unpackConstructDraft(d.proposal)) {
+            const p = s.constructPreview;
+            return !!p && p.previewOnly && p.rulesetId === d.rulesetId &&
+                p.fingerprint === d.fingerprint && p.result.assembly.status === "Authorized" &&
+                p.result.origin.status === "Authorized";
+        }
+        return false;
+    }
+    async function establishCustom(): Promise<void> {
+        const d = state().draft;
+        if (!d || !customReviewReady()) return;
+        saving = true; error = null; notify();
+        try {
+            const response = await window.fetch(buildCharacterSheetApiUrl(environment,
+                "/api/characters/" + encodeURIComponent(characterId) + "/origin/establish-custom-draft"), {
+                method: "POST", credentials: "same-origin", cache: "no-store",
+                headers: { Accept: "application/json", "Content-Type": "application/json" },
+                body: JSON.stringify({ requestId: crypto.randomUUID(), expectedDraftRevision: d.revision,
+                    rulesetId: d.rulesetId, fingerprint: d.fingerprint })
+            });
+            const result = await response.json() as { status?: string; revision?: number; issues?: string[] };
+            if (!response.ok || !["Applied", "AlreadyApplied"].includes(result.status ?? "") ||
+                !Number.isSafeInteger(result.revision) || (result.revision ?? 0) < 1) {
+                const issues = Array.isArray(result.issues) ? result.issues.filter(x => typeof x === "string") : [];
+                throw new Error(issues.length ? issues.join("; ") :
+                    "Origin could not be applied (" + (result.status ?? response.status) + "). Reload to review the saved state.");
+            }
+            // Read the committed state; never promote a preview into active grants.
+            await workflow.load(characterId);
+            await onEstablished?.();
+        } catch (e) { error = errorText(e); }
+        finally { saving = false; notify(); }
+    }
     function renderCustomStatus(): HTMLElement {
         const area = createElement("div");
         if (error) area.append(createInlineState(error, "error"));
@@ -167,6 +212,14 @@ export function createCustomOriginHost(environment: HostEnvironment, characterId
         }
         const s = state();
         const d = s.draft;
+        const reviewingCustom = !!d && (supportsBiologicalDraft(d.proposal)
+            ? biologicalDecision === "review" : !!unpackConstructDraft(d.proposal) && constructDecision === "review");
+        if (reviewingCustom && !s.savedState && !s.readOnly) {
+            area.append(createButton(saving ? "Applying Origin…" : "Apply Origin", "dd-button dd-button--primary",
+                () => void establishCustom(), !customReviewReady()));
+            if (!customReviewReady() && !saving)
+                area.append(createElement("p", undefined, "Resolve the current native validation issues before applying this Origin."));
+        }
         if (d && s.catalog && d.rulesetId === s.catalog.rulesetId &&
             d.fingerprint !== s.catalog.fingerprint && s.status === "ready" &&
             !s.readOnly && !s.savedState && !pending &&

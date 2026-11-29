@@ -76,6 +76,7 @@ import { renderCombatSummaryBand } from "../features/combat/combat-summary.js";
 import { renderConditionsCard } from "../features/conditions/conditions.js";
 import type { CharacterSheetHandlers } from "./sheet-contracts.js";
 import { renderEstablishmentReview } from "../features/guided/establishment-review.js";
+import { renderOrdinaryChecks } from "../features/checks/ordinary-checks.js";
 import { renderHarvestingCraftingOverlay } from "../features/harvesting/harvesting-workspace.js";
 
 export function renderCharacterWorkspace(
@@ -297,12 +298,21 @@ export function renderCharacterWorkspace(
         readOnly,
         mechanics,
         handlers));
+    const innateProfiles = mechanics?.spellcastingProfiles?.filter(profile => profile.key.startsWith("innate.")) ?? [];
+    if (innateProfiles.length > 0 && handlers.renderInnateLedger && !structuralEditing)
+        primary.append(handlers.renderInnateLedger(innateProfiles, readOnly));
     stage.append(primary);
 
     dashboard.append(skillsColumn, competenciesColumn, referenceRail, stage);
 
     const body = createElement("div", "dd-sheet__body");
-    body.append(topRow, dashboard);
+    body.append(topRow);
+    if (!readOnly && !structuralEditing && routine.status === "ready" && routine.state !== null &&
+        handlers.resolveOrdinaryCheckMode) {
+        const checks = renderOrdinaryChecks(mechanics, handlers.resolveOrdinaryCheckMode);
+        if (checks !== null) body.append(checks);
+    }
+    body.append(dashboard);
     shell.append(body);
     if (structuralEditing) {
         shell.append(renderCharacterEditorOverlay(
@@ -676,7 +686,7 @@ function renderGuidedBuilder(
             review.append(createElement(
                 "p",
                 "dd-guided-builder__section-copy",
-                "Review the saved setup and outstanding requirements. Returning to the sheet does not establish the character or confirm gameplay readiness."));
+                "Review saved setup and outstanding requirements. Return to the sheet to use supported mechanics; incomplete choices can be revisited later. This does not certify rules compliance."));
             const list = createElement("ul", "dd-guided-builder__review-list");
             for (const section of sectionStates.filter(value => value.id !== "review")) {
                 const item = createElement("li", "dd-guided-builder__review-item");
