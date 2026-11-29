@@ -78,6 +78,11 @@ public interface INativeRulesCoreGateway
         Task.FromException<JsonNode>(new RulesCoreGatewayException(
             "Native direct-Origin innate spell ledger bootstrap is unsupported."));
 
+    Task<JsonNode> PreviewDirectInnateSpellLedgerTransitionAsync(
+        JsonElement request, CancellationToken cancellationToken) =>
+        Task.FromException<JsonNode>(new RulesCoreGatewayException(
+            "Native direct-Origin innate spell ledger transition is unsupported."));
+
     /// <summary>
     /// Uses the native host's independent creation/parent/choice authority.
     /// The response remains a plan; absence of the host provider is an error.
