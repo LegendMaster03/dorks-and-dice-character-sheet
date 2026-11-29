@@ -34,14 +34,50 @@ public static class NativeCharacterOptionSelections
     public static async Task<Eligibility> EvaluateAsync(INativeRulesCoreGateway gateway,
         JsonElement characterInput, string candidateId, string? replacedId, CancellationToken token)
     {
-        var character = JsonNode.Parse(characterInput.GetRawText())!.AsObject();
+        var character = CandidateCharacter(characterInput, replacedId);
         var rulesetId = character["rulesetId"]!.GetValue<string>();
         var fingerprint = character["fingerprint"]!.GetValue<string>();
+        var response = await gateway.EvaluateNativeAdvancementAsync(
+            JsonSerializer.SerializeToElement(new { rulesetId, fingerprint, candidateId, character }), token);
+        return ReadEligibility(response, rulesetId, fingerprint, candidateId);
+    }
+
+    /// <summary>Reuse the exact same prospective state for all candidates in a
+    /// slot group. A replacement excludes its own saved option, not other choices.</summary>
+    public static async Task<IReadOnlyDictionary<string, Eligibility>> EvaluateBatchAsync(
+        INativeRulesCoreGateway gateway, JsonElement characterInput,
+        IEnumerable<string> candidateIds, string? replacedId, CancellationToken token)
+    {
+        var character = CandidateCharacter(characterInput, replacedId);
+        var rulesetId = character["rulesetId"]!.GetValue<string>();
+        var fingerprint = character["fingerprint"]!.GetValue<string>();
+        var outcomes = new Dictionary<string, Eligibility>(StringComparer.Ordinal);
+        foreach (var ids in candidateIds.Distinct(StringComparer.Ordinal).Chunk(100))
+        {
+            var response = await gateway.EvaluateNativeAdvancementBatchAsync(
+                JsonSerializer.SerializeToElement(new { rulesetId, fingerprint, character, candidateIds = ids }), token);
+            if (response.Count != ids.Length)
+                throw new RulesCoreGatewayException("Native option eligibility batch is incomplete.");
+            for (var i = 0; i < ids.Length; i++)
+                outcomes.Add(ids[i], ReadEligibility(response[i], rulesetId, fingerprint, ids[i]));
+        }
+        return outcomes;
+    }
+
+    private static JsonObject CandidateCharacter(JsonElement characterInput, string? replacedId)
+    {
+        var character = JsonNode.Parse(characterInput.GetRawText())!.AsObject();
         var others = character["selectedOptions"]!.AsArray()
             .Select(item => item!.GetValue<string>()).Where(id => id != replacedId).ToArray();
         character["selectedOptions"] = JsonSerializer.SerializeToNode(others);
-        var response = await gateway.EvaluateNativeAdvancementAsync(
-            JsonSerializer.SerializeToElement(new { rulesetId, fingerprint, candidateId, character }), token);
+        return character;
+    }
+
+    private static Eligibility ReadEligibility(JsonNode? response, string rulesetId,
+        string fingerprint, string candidateId)
+    {
+        if (response is not JsonObject)
+            throw new RulesCoreGatewayException("Native option eligibility response is missing.");
         if (response["rulesetId"]?.GetValue<string>() != rulesetId ||
             response["fingerprint"]?.GetValue<string>() != fingerprint ||
             response["candidateId"]?.GetValue<string>() != candidateId ||
