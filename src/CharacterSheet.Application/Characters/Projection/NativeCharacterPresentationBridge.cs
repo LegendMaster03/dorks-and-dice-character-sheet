@@ -476,14 +476,15 @@ public static class NativeCharacterPresentationBridge
         // Use the existing native typed defense calculation. Medium is the
         // neutral size reference; other size modifiers require an applicable
         // rule or explicit table contribution (historical 3.x is not activated).
-        // Missing equipment contributions form an explicitly unarmored baseline,
-        // never a claim that an actual item or natural armor grants zero.
+        // A known neutral size and resolved Origin defense coverage permit an
+        // unarmored calculation from ordinary saved state. Explicit manual
+        // components are valid inputs, not a separate provisional calculation.
+        // Unknown native Origin effects still prevent a complete projection.
         var manualDefenseInputs = (state?.RulesInputs ?? []).Where(input =>
             input.Kind == CharacterRulesInputKinds.IntegerFact && IsManualDefenseKey(input.Key)).ToArray();
         var validManualDefense = manualDefenseInputs.All(input =>
             input.IntegerValue is >= -1_000_000 and <= 1_000_000);
         IReadOnlyDictionary<string, int>? defenseContributions = null;
-        var defenseBaseline = false;
         if (!abilityUnresolved && validManualDefense && (!hasCommittedOrigin || coverage?.Defenses == true))
         {
             var verifiedDefense = verified?.DefenseContributions;
@@ -499,7 +500,6 @@ public static class NativeCharacterPresentationBridge
             if (components.ContainsKey("size"))
             {
                 defenseContributions = components;
-                defenseBaseline = verifiedDefense is null || manualDefenseInputs.Length > 0 || manualEquipment || manualRuleBaseline;
             }
         }
 
@@ -604,7 +604,6 @@ public static class NativeCharacterPresentationBridge
             conditionIssues.Any(issue => ReadText(issue, "code") == "condition-manual-adjudication");
         manualConditions |= manualNativeCondition;
         trainingBaseline |= manualNativeCondition;
-        defenseBaseline |= manualNativeCondition && defenseContributions is not null;
 
         // Compatibility with a Core deployment that predates raw-score
         // isolation: the known ASI feature identity still must not turn
@@ -825,7 +824,7 @@ public static class NativeCharacterPresentationBridge
             foreach (var (key, label) in new[] { ("ac.normal", "Armor Class"), ("ac.touch", "Touch AC"),
                 ("ac.flat-footed", "Flat-Footed AC"), ("ac.touch-flat-footed", "Touch Flat-Footed AC") })
                 if (Numeric(values, key, provisionalAbilityValues) is int number)
-                    defenses.Add(new(key, defenseBaseline ? label + " (baseline)" : label, number));
+                    defenses.Add(new(key, label, number));
         // Native class configuration is independent of unrelated partial mechanics.
         // Forward the evaluator's requirements, not the presence of a class ID.
         var configuration = ReadNativeClassConfiguration(projection, nativeChoices.HasUnmappedChoices);
@@ -945,7 +944,6 @@ public static class NativeCharacterPresentationBridge
             diagnosticCodes.Add("life-experiences:training-choices-pending");
         if (defenseContributions is null) diagnosticCodes.Add(validManualDefense
             ? "missing-input:defense-contributions" : "invalid-input:manual-defense-contribution");
-        else if (defenseBaseline) diagnosticCodes.Add("baseline:defenses");
         if (verifiedInputs is not null && verified is null) diagnosticCodes.Add("unverified-authority:primary-input-snapshot");
         if (classAbilityAllocationUnresolved) diagnosticCodes.Add(provisionalAbilityValues
             ? "provisional:class-ability-allocation" : "unverified-authority:class-ability-allocation");
@@ -960,7 +958,7 @@ public static class NativeCharacterPresentationBridge
             foreach (var issue in nativeIssues)
                 if (ReadText(issue, "code") is { Length: > 0 } code)
                     diagnosticCodes.Add("native-projection:" + code);
-        var partial = hasCommittedOrigin || unmodeledSelections || manualRuleBaseline || manualEquipment || defenseBaseline ||
+        var partial = hasCommittedOrigin || unmodeledSelections || manualRuleBaseline || manualEquipment ||
             manualConditions || trainingUnresolved || trainingBaseline || unknownTraining ||
             invalidHitPointHistory ||
             ReadText(projection, "status") != "resolved" ||

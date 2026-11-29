@@ -787,7 +787,7 @@ public sealed class NativeCharacterPresentationBridgeTests
         if (valid) Assert.Equal(10, Assert.Single(result.Mechanics.HealthTracks!).Maximum);
         else Assert.Null(Assert.Single(result.Mechanics.HealthTracks!).Maximum);
         Assert.True(gateway.SentDefenses);
-        Assert.All(result.Mechanics.Defenses!.Values, value => Assert.EndsWith(" (baseline)", value.Label));
+        Assert.All(result.Mechanics.Defenses!.Values, value => Assert.DoesNotContain(" (baseline)", value.Label));
         Assert.Equal("+3 (baseline)", result.Mechanics.Competencies!.Entries.First(e => e.Key == "skill.arcana").FormattedValue);
     }
 
@@ -816,7 +816,8 @@ public sealed class NativeCharacterPresentationBridgeTests
         Assert.Equal(0, gateway.LastDefenseContributions["size"]);
         Assert.False(gateway.LastDefenseContributions.ContainsKey("dexterity"));
         Assert.Contains("manual-adjudication:equipment", result.Diagnostics!);
-        Assert.Contains("baseline:defenses", result.Diagnostics!);
+        Assert.DoesNotContain("baseline:defenses", result.Diagnostics!);
+        Assert.All(result.Mechanics.Defenses!.Values, value => Assert.DoesNotContain(" (baseline)", value.Label));
     }
 
     [Fact]
@@ -839,11 +840,11 @@ public sealed class NativeCharacterPresentationBridgeTests
         Assert.Equal(3, result.Mechanics.Competencies!.Entries.First(e => e.Key == "skill.arcana").EffectiveValue);
         var stale = await NativeCharacterPresentationBridge.ProjectAsync(gateway, build, state,
             CancellationToken.None, true, origin, 1, verifiedInputs: inputs with { Fingerprint = new string('b', 64) });
-        // Stale verified map is discarded; the neutral baseline is independent.
+        // Stale verified map is discarded; the ordinary neutral-size calculation is independent.
         Assert.True(gateway.SentDefenses);
         Assert.Equal(0, gateway.LastDefenseContributions!["size"]);
         Assert.False(gateway.LastDefenseContributions.ContainsKey("dexterity"));
-        Assert.All(stale.Mechanics!.Defenses!.Values, value => Assert.EndsWith(" (baseline)", value.Label));
+        Assert.All(stale.Mechanics!.Defenses!.Values, value => Assert.DoesNotContain(" (baseline)", value.Label));
         Assert.Equal("+3 (baseline)", stale.Mechanics.Competencies!.Entries.First(e => e.Key == "skill.arcana").FormattedValue);
     }
 
