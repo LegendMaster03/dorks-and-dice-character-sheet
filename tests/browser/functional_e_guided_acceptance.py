@@ -207,7 +207,7 @@ def run_browser():
         options = request(page, "native-components", API + "/native-rules/options?" + urlencode({
             "fingerprint": fingerprint, "category": "construct-component", "q": "", "limit": 100, "offset": 0}))["options"]
         part = next(x for x in options if x["id"] == "construct-component.structural-frame")
-        card = page.get_by_role("heading", name=part["name"], exact=True, level=3, include_hidden=True).locator("..")
+        card = page.locator(".dd-guided-browser").get_by_role("heading", name=part["name"], exact=True, level=3, include_hidden=True).locator("..")
         category = card.locator("..")
         category.locator("summary").first.click()
         expect(category).to_have_attribute("open", "")
