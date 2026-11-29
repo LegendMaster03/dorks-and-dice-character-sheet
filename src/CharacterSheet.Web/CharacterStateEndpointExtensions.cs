@@ -154,10 +154,32 @@ public static class CharacterStateEndpointExtensions
             Guid characterId,
             CharacterRulesInputStateRequest request,
             CharacterStateService service,
+            CharacterPresentationService presentation,
             CancellationToken cancellationToken) =>
         {
             try
             {
+                // Persisted ranks are allocation inputs, not authoritative levels.
+                // Ask the current Core-backed projection for the allowable allocation.
+                // The Core kernel still caps effective levels if state changes between
+                // this check and persistence.
+                if (request.Kind?.Trim() == CharacterRulesInputKinds.CompetencyRank &&
+                    request.Key?.Trim().StartsWith("competency.", StringComparison.Ordinal) == true)
+                {
+                    var state = await service.GetAsync(characterId, cancellationToken);
+                    if (state.Status != CharacterStateAccessStatus.Ready || state.View is null)
+                        return ToApiResult(state, mutating: true);
+                    if (state.View.ReadOnly)
+                        return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+                    var current = await presentation.GetAsync(characterId, cancellationToken);
+                    var competency = current.View?.Mechanics?.Competencies?.Entries
+                        .FirstOrDefault(entry => entry.Key == request.Key.Trim());
+                    if (competency?.MaximumAllocatedRanks is not int maximum)
+                        return Results.Conflict(new { error = "Current Rules Core competency allocation limit is unavailable." });
+                    if (request.IntegerValue is not int rank || rank < 0 || rank > maximum)
+                        return Results.BadRequest(new { error = $"Allocated ranks must be a whole number from 0 through {maximum}." });
+                }
                 return ToApiResult(
                     await service.SetRulesInputAsync(
                         characterId,
