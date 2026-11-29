@@ -57,15 +57,35 @@ public static class EstablishedOriginFeatureReader
             grants.ValueKind != JsonValueKind.Array)
             return [];
         var candidateSources = new Dictionary<string, (string SourceId, string? OccurrencePath)>(StringComparer.Ordinal);
-        if (evaluatedProposal is { ValueKind: JsonValueKind.Object } proposal &&
-            proposal.TryGetProperty("candidates", out var candidates) && candidates.ValueKind == JsonValueKind.Array)
-            foreach (var candidate in candidates.EnumerateArray())
-                if (Text(candidate, "id") is { Length: > 0 } candidateId &&
-                    Object(candidate, "identity", out var candidateIdentity) &&
-                    Object(candidateIdentity, "occurrence", out var candidateOccurrence) &&
-                    Object(candidateOccurrence, "source", out var candidateSource) &&
-                    Text(candidateSource, "id") is { Length: > 0 } candidateSourceId)
-                    candidateSources.TryAdd(candidateId, (candidateSourceId, Text(candidateOccurrence, "occurrencePath")));
+        if (evaluatedProposal is { ValueKind: JsonValueKind.Object } proposal)
+        {
+            // Inherited offers may share one canonical trait occurrence
+            // (e.g. Dragonborn) while distinct ancestry contributors supply
+            // its parameters. Preserve both identities in the attribution.
+            var contributorsById = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (proposal.TryGetProperty("contributors", out var contributingSources) &&
+                contributingSources.ValueKind == JsonValueKind.Array)
+                foreach (var contributor in contributingSources.EnumerateArray())
+                    if (Text(contributor, "id") is { Length: > 0 } contributorId &&
+                        Object(contributor, "source", out var sourceReference) &&
+                        Text(sourceReference, "id") is { Length: > 0 } contributorSourceId)
+                        contributorsById.TryAdd(contributorId, contributorSourceId);
+            if (proposal.TryGetProperty("candidates", out var candidates) && candidates.ValueKind == JsonValueKind.Array)
+                foreach (var candidate in candidates.EnumerateArray())
+                    if (Text(candidate, "id") is { Length: > 0 } candidateId &&
+                        Object(candidate, "identity", out var candidateIdentity) &&
+                        Object(candidateIdentity, "occurrence", out var candidateOccurrence) &&
+                        Object(candidateOccurrence, "source", out var candidateSource) &&
+                        Text(candidateSource, "id") is { Length: > 0 } candidateSourceId)
+                    {
+                        var attributedSource = Text(candidate, "contributorId") is { } selectedContributorId &&
+                            contributorsById.TryGetValue(selectedContributorId, out var contributorSource)
+                            ? contributorSource : candidateSourceId;
+                        var path = Text(candidateOccurrence, "occurrencePath");
+                        candidateSources.TryAdd(candidateId, (attributedSource,
+                            attributedSource == candidateSourceId ? path : candidateSourceId + " " + path));
+                    }
+        }
 
         var entries = new List<CharacterFeaturePresentationView>();
         var seen = new HashSet<string>(StringComparer.Ordinal);

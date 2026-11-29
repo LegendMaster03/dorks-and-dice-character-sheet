@@ -70,8 +70,10 @@ public sealed class EstablishedOriginFeatureReaderTests
             underlying = configuration.RootElement, current = configuration.RootElement
         });
         using var candidates = JsonDocument.Parse("""
-            {"candidates":[{"id":"red","identity":{"occurrence":{"source":{"id":"ancestry.red"},"occurrencePath":"/traits/0"}}},
-              {"id":"bronze","identity":{"occurrence":{"source":{"id":"ancestry.bronze"},"occurrencePath":"/traits/0"}}},
+            {"contributors":[{"id":"parent-red","source":{"id":"ancestry.red"}},
+              {"id":"parent-bronze","source":{"id":"ancestry.bronze"}}],
+             "candidates":[{"id":"red","contributorId":"parent-red","identity":{"occurrence":{"source":{"id":"species.dragonborn"},"occurrencePath":"/traits/0"}}},
+              {"id":"bronze","contributorId":"parent-bronze","identity":{"occurrence":{"source":{"id":"species.dragonborn"},"occurrencePath":"/traits/0"}}},
               {"id":"unselected","identity":{"occurrence":{"source":{"id":"ancestry.other"}}}}]}
             """);
         var evidence = JsonSerializer.SerializeToElement(new
@@ -80,7 +82,8 @@ public sealed class EstablishedOriginFeatureReaderTests
         });
         var feature = Assert.Single(EstablishedOriginFeatureReader.ReadCommittedConstruction(evidence, profile, 1));
         Assert.Contains(feature.SourceAttributions!, x => x.Key.EndsWith(":parameter:damageType") && x.Label == "ancestry.red");
-        Assert.Contains(feature.SourceAttributions!, x => x.Key.EndsWith(":parameter:area") && x.Label == "ancestry.bronze");
+        Assert.Contains(feature.SourceAttributions!, x => x.Key.EndsWith(":parameter:area") &&
+            x.Label == "ancestry.bronze" && x.Detail!.Contains("species.dragonborn /traits/0"));
         Assert.DoesNotContain(feature.SourceAttributions!, x => x.Label == "ancestry.other");
     }
 
