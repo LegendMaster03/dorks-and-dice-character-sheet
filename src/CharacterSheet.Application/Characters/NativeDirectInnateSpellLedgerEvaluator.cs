@@ -55,13 +55,13 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
         if (draft is null || draft.CharacterId != input.CharacterId ||
             draft.Revision != origin.SourceDraftRevision ||
             draft.RulesetId != origin.RulesetId)
-            return null;
+            throw new NativeInnateSpellUnresolvedException("committed-origin-source-draft-unavailable");
 
         using var proposal = JsonDocument.Parse(draft.ProposalJson);
         if (!CharacterOriginInitialActivationService.TryInitialProposal(
                 proposal.RootElement, out var proposalId, out _, out _, out _, out _) ||
             proposalId is null)
-            return null;
+            throw new NativeInnateSpellUnresolvedException("committed-origin-not-supported-direct-proposal");
 
         using var storedProfile = JsonDocument.Parse(origin.ProfileJson);
         if (storedProfile.RootElement.ValueKind != JsonValueKind.Object ||
@@ -70,7 +70,7 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
             storedProposalId.GetString() != proposalId ||
             CharacterInnateSpellLedgerState.ReadProfileId(origin.ProfileJson) !=
                 "origin:" + proposalId)
-            return null;
+            throw new NativeInnateSpellUnresolvedException("committed-origin-profile-identity-mismatch");
 
         var build = await builds.GetAsync(input.CharacterId, cancellationToken);
         var state = await characterStates.GetAsync(input.CharacterId, cancellationToken);
@@ -120,10 +120,11 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
         var metadata = await core.GetNativeRulesetAsync(cancellationToken);
         if (ReadInt(metadata, "contractVersion") != 1 ||
             ReadText(metadata, "rulesetId") != origin.RulesetId ||
-            ReadText(metadata, "fingerprint") != origin.Fingerprint ||
             ReadText(metadata["capabilities"], "innateSpellLedgerBootstrap") !=
                 "source-matched-preview")
-            return null;
+            throw new NativeInnateSpellUnresolvedException("native-innate-ledger-contract-unavailable");
+        if (ReadText(metadata, "fingerprint") != origin.Fingerprint)
+            throw new NativeInnateSpellUnresolvedException("committed-origin-catalog-changed");
 
         var ledger = input.CurrentLedger is null ? null : JsonNode.Parse(input.CurrentLedger.LedgerJson);
         var previousLevel = ReadInt(ledger, "characterLevel");
@@ -174,9 +175,19 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
                 ? await core.PreviewDirectInnateSpellLedgerBootstrapAsync(request, cancellationToken)
                 : await core.PreviewDirectInnateSpellLedgerTransitionAsync(request, cancellationToken);
         }
-        catch (RulesCoreGatewayException)
+        catch (RulesCoreGatewayException error)
         {
-            return null;
+            throw new NativeInnateSpellUnresolvedException(error.StatusCode is int status
+                ? "native-ledger-http-" + status : "native-ledger-transport-unavailable");
+        }
+        if (ReadBool(answer, "hostRejected") == true)
+        {
+            // Only known native machine-readable failures cross the boundary.
+            var code = ReadText(answer, "error");
+            throw new NativeInnateSpellUnresolvedException(code is
+                "committed_origin_source_mismatch" or "native_character_projection_unresolved" or
+                "native_innate_spell_bootstrap_unresolved" or "innate_spell_advancement_history_unresolved"
+                ? code : "native-ledger-rejected");
         }
         if (ReadInt(answer, "contractVersion") != 1 ||
             ReadText(answer, "rulesetId") != origin.RulesetId ||
@@ -192,7 +203,7 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
             ReadText(stateJson, "catalogFingerprint") != origin.Fingerprint ||
             ReadLong(stateJson, "revision") != (input.CurrentLedger is null ? 0 : input.CurrentLedger.LedgerRevision + 1) ||
             answer["result"]?["appliedCapacityDecisionIds"] is JsonArray { Count: > 0 })
-            return null;
+            throw new NativeInnateSpellUnresolvedException("native-ledger-result-inconsistent");
 
         // This is only a candidate; the coordinator + PostgreSQL perform
         // create-once CAS. No user-supplied JSON is accepted as entitlement.

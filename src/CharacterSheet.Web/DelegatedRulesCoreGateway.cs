@@ -81,17 +81,19 @@ public sealed class DelegatedRulesCoreGateway(
             "/api/mechanics/v1/origins/evaluate-approved-mixed",
             JsonContent.Create(request, options: JsonOptions), cancellationToken);
 
-    public Task<JsonNode> PreviewDirectInnateSpellLedgerBootstrapAsync(
+    public async Task<JsonNode> PreviewDirectInnateSpellLedgerBootstrapAsync(
         JsonElement request, CancellationToken cancellationToken = default) =>
-        SendJsonAsync<JsonNode>(HttpMethod.Post,
+        await SendJsonCoreAsync<JsonNode>(HttpMethod.Post,
             "/api/mechanics/v1/origins/innate-spells/ledger/initialize-preview",
-            JsonContent.Create(request, options: JsonOptions), cancellationToken);
+            JsonContent.Create(request, options: JsonOptions), cancellationToken, allowUnprocessable: true)
+        ?? throw new RulesCoreGatewayException("Rules Core returned an empty response.");
 
-    public Task<JsonNode> PreviewDirectInnateSpellLedgerTransitionAsync(
+    public async Task<JsonNode> PreviewDirectInnateSpellLedgerTransitionAsync(
         JsonElement request, CancellationToken cancellationToken = default) =>
-        SendJsonAsync<JsonNode>(HttpMethod.Post,
+        await SendJsonCoreAsync<JsonNode>(HttpMethod.Post,
             "/api/mechanics/v1/origins/innate-spells/ledger/transition-preview",
-            JsonContent.Create(request, options: JsonOptions), cancellationToken);
+            JsonContent.Create(request, options: JsonOptions), cancellationToken, allowUnprocessable: true)
+        ?? throw new RulesCoreGatewayException("Rules Core returned an empty response.");
 
     public Task<JsonNode> DiscoverNativeOriginMethodsAsync(string fingerprint, string? creatureTypeId, CancellationToken cancellationToken = default) =>
         SendJsonAsync<JsonNode>(HttpMethod.Get, "/api/mechanics/v1/origins/methods?" +

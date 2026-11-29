@@ -95,6 +95,7 @@ public static class InnateSpellLedgerEndpoints
         return Results.Json(new {
             status = result.Status.ToString(),
             revision = result.Revision,
+            reason = result.Reason,
             ledger = result.Ledger is { } ledger
                 ? System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(ledger.LedgerJson)
                 : (System.Text.Json.JsonElement?)null
