@@ -120,7 +120,15 @@ def run_browser():
         expect(save).to_be_enabled()
         save.click()
         dialog.get_by_role("button", name="Done", exact=True).click()
-        expect(class_nav).to_have_attribute("data-guided-builder-status", "resolved")
+        # Authored starting-class Skill slots are now actual native choices.
+        # Choose distinct skills that will not overlap the later Life Experiences.
+        for index, value in enumerate(("skill.religion", "skill.investigation")):
+            card = page.locator('[data-rule-choice-key^="native-class-skill."]').nth(index)
+            expect(card).to_be_visible()
+            card.locator("select").select_option(value)
+            card.get_by_role("button", name="Choose", exact=True).click()
+            expect(card).to_have_attribute("data-rule-choice-state", "resolved", timeout=45000)
+        expect(class_nav).to_have_attribute("data-guided-builder-status", "resolved", timeout=45000)
         snapshot("functional-e-completed-class")
         step("review")
         expect(page.locator("[data-establishment-review]")).to_have_attribute("data-establishment-review", "not-recorded")
@@ -357,6 +365,36 @@ def run_browser():
         assert entries["skill.intimidation"]["effectiveValue"] == 4, entries["skill.intimidation"]
         assert entries["skill.insight"]["effectiveValue"] == 2, entries["skill.insight"]
         event("stale-life-choice-preserves-unaffected-training", True)
+
+        for background in ("background.sage", "background.criminal"):
+            draft = request(page, "street-raised-draft-" + background, life_url)
+            selections = {
+                "upbringing.street-raised/street-raised-formative-skill": ["skill.stealth"],
+                "upbringing.street-raised/street-raised-community-competency": ["cooking"]
+            }
+            if background == "background.criminal":
+                selections["upbringing.street-raised/street-raised-formative-skill/duplicate-skill"] = ["skill.hide"]
+            request(page, "street-raised-save-" + background, life_url, "PUT",
+                    {"expectedRevision": draft["revision"], "rulesetId": catalog["rulesetId"],
+                     "fingerprint": fingerprint,
+                     "proposal": {"upbringingId": "upbringing.street-raised", "backgroundId": background,
+                                  "selections": selections, "startingItemIds": {}}}, 200)
+            view = presentation("street-raised-projection-" + background)
+            entries = {x["key"]: x for x in view["competencies"]["entries"]}
+            assert entries["competency.cooking"]["effectiveValue"] == 0, entries["competency.cooking"]
+            assert entries["competency.cooking"]["training"] == "proficient", entries["competency.cooking"]
+            assert entries["competency.cooking"]["activityCheckModifier"] == 4, entries["competency.cooking"]
+            assert entries["skill.religion"]["effectiveValue"] == 4, entries["skill.religion"]
+            if background == "background.sage":
+                for key in ("skill.arcana", "skill.history"):
+                    assert entries[key]["effectiveValue"] == 4, entries[key]
+                assert any(feature["label"] == "Researcher" for feature in view["features"])
+            else:
+                assert entries["skill.hide"]["effectiveValue"] == 4, entries["skill.hide"]
+                assert entries["skill.move-silently"]["effectiveValue"] == 2, entries["skill.move-silently"]
+            assert any(feature["label"] == "Urban Navigation" for feature in view["features"])
+        event("street-raised-sage-criminal-training-and-features", True)
+
 
 
 
