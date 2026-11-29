@@ -286,7 +286,7 @@ public sealed class CharacterAdvancementService(
         if (!request.ConfigureCurrentLevel)
         {
             eligibility = await native.EvaluateNativeAdvancementAsync(rawRequest, cancellationToken);
-            eligibilityStatus = Text(eligibility, "status");
+            eligibilityStatus = Text(eligibility, "status") ?? "invalid";
             if (Text(eligibility, "rulesetId") != rulesetId ||
                 Text(eligibility, "fingerprint") != fingerprint ||
                 Text(eligibility, "candidateId") != classId ||
@@ -300,6 +300,11 @@ public sealed class CharacterAdvancementService(
 
         var blockers = new List<RulesCoreCharacterProjectionConflictView>();
         var displayChoices = new List<RulesCoreCharacterChoiceView>();
+        var changes = new List<CharacterAdvancementChangeView> {
+            new(request.ConfigureCurrentLevel ? "class-configuration" : "class-level", className,
+                request.ConfigureCurrentLevel ? $"Configure level {currentLevel}" :
+                    $"Level {currentLevel} → {targetLevel}")
+        };
         foreach (var requirement in requirements)
         {
             if (Text(requirement, "status") == "satisfied") continue;
@@ -356,6 +361,19 @@ public sealed class CharacterAdvancementService(
                             Text(issue, "detail") ?? "A selected native option is not valid.",
                             [], [Text(issue, "path") ?? classId]));
                 }
+            // These are resulting native grants and capacities, not a second
+            // mechanical calculation or a mutation of the current resource balance.
+            if (projected["featureIds"] is JsonArray featureIds)
+                foreach (var feature in featureIds)
+                    if (feature is JsonValue value && value.TryGetValue<string>(out var featureId))
+                        changes.Add(new("resulting-feature", "Resulting feature", featureId));
+            if (projected["resources"] is JsonArray resources)
+                foreach (var resource in resources)
+                    if (Text(resource, "id") is string resourceId &&
+                        ReadInt(resource, "maximum") is int maximum)
+                        changes.Add(new("resulting-resource", resourceId,
+                            ReadInt(resource, "slotLevel") is int slotLevel
+                                ? $"Maximum {maximum}; slot level {slotLevel}" : $"Maximum {maximum}"));
             if (projected["requiredChoices"] is not JsonArray required)
                 throw new RulesCoreGatewayException(
                     "Native projection did not describe required advancement choices.");
@@ -439,10 +457,7 @@ public sealed class CharacterAdvancementService(
             Prerequisites: [],
             RequiredChoices: displayChoices,
             BlockingConflicts: blockers,
-            Changes: [new CharacterAdvancementChangeView(
-                request.ConfigureCurrentLevel ? "class-configuration" : "class-level", className,
-                request.ConfigureCurrentLevel ? $"Configure level {currentLevel}" :
-                    $"Level {currentLevel} → {targetLevel}")]);
+            Changes: changes);
     }
 
     private async Task<IReadOnlyList<RulesCoreCharacterChoiceView>> LoadWarlockChoicesAsync(
