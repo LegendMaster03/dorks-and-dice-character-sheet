@@ -229,9 +229,12 @@ function renderSummaryRow(
 }
 
 function summaryState(competency: CompetencyView): string {
-    // Native rows display the numeric Skill modifier or persistent Competency
-    // level. Proficiency remains visible in the adjacent independent marker.
-    if (competency.key.startsWith("skill.") || competency.key.startsWith("competency.")) {
+    // Native Competencies display the Core-owned level name, never a local
+    // numeric-to-name mapping. Proficiency remains a separate marker.
+    if (competency.key.startsWith("competency.")) {
+        return competency.levelName?.trim() || "Unresolved";
+    }
+    if (competency.key.startsWith("skill.")) {
         const value = formatMechanicalValue(competency);
         if (value !== "-") return value;
     }
@@ -316,10 +319,12 @@ function appendCompetencyDetails(
         competency.training ?? (competency.supportsTrainingState === true ? "-" : undefined));
     appendFact(
         stateFacts,
-        "Ranks",
+        competency.key.startsWith("competency.") ? "Level" : "Ranks",
         competency.ranks === undefined
             ? competency.supportsRanks === true ? "-" : undefined
             : String(competency.ranks));
+    appendFact(stateFacts, "Maximum level", competency.maximumLevel === undefined
+        ? undefined : String(competency.maximumLevel));
     appendFact(stateFacts, "Ability", competency.governingAbility);
     appendFact(stateFacts, "Activity check ability", competency.activityCheckAbility);
     appendFact(stateFacts, "Activity check modifier", competency.activityCheckModifier === undefined
@@ -440,7 +445,9 @@ function renderRankEditor(
     input.type = "number";
     input.step = "1";
     input.min = "0";
-    input.max = "2147483647";
+    const maximum = competency.key.startsWith("competency.")
+        ? competency.maximumAllocatedRanks! : 2147483647;
+    input.max = String(maximum);
     input.inputMode = "numeric";
     const editableRanks = competency.allocatedRanks ?? competency.ranks;
     input.value = typeof editableRanks === "number"
@@ -457,10 +464,10 @@ function renderRankEditor(
         saving ? "Saving…" : "Save",
         "dd-button dd-button--secondary",
         () => {
-            const parsed = parseRank(input.value);
+            const parsed = parseRank(input.value, maximum);
             if (parsed === null) {
                 input.setCustomValidity(
-                    "Ranks must be a whole number from 0 through 2147483647.");
+                    `Ranks must be a whole number from 0 through ${maximum}.`);
                 input.reportValidity();
                 return;
             }
@@ -488,19 +495,23 @@ function canEditRank(
     control: CompetencyRankControlOptions
 ): boolean {
     return competency.supportsRanks === true
+        && (!competency.key.startsWith("competency.") ||
+            (typeof competency.maximumAllocatedRanks === "number" &&
+             Number.isSafeInteger(competency.maximumAllocatedRanks) &&
+             competency.maximumAllocatedRanks >= 0))
         && competency.rankInputKey !== undefined
         && competency.rankInputKey.trim().length > 0
         && control.readOnly !== true
         && control.onSetRank !== undefined;
 }
 
-function parseRank(value: string): number | null {
+function parseRank(value: string, maximum: number): number | null {
     const normalized = value.trim();
     if (!/^\d+$/.test(normalized)) return null;
     const parsed = Number(normalized);
     return Number.isSafeInteger(parsed)
         && parsed >= 0
-        && parsed <= 2147483647
+        && parsed <= maximum
         ? parsed
         : null;
 }
@@ -529,6 +540,7 @@ function competencySearchText(item: CompetencyPresentationItem): string {
         .flatMap(value => [
             value.label,
             value.training,
+            value.levelName,
             value.governingAbility,
             ...(value.relatedCompetencies ?? []).map(related => related.targetName)
         ])
