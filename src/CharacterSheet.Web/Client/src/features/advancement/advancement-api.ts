@@ -145,7 +145,7 @@ export async function previewCharacterAdvancement(
         });
     if (!response.ok) {
         throw new CharacterSheetApiError(
-            await readApiError(response, "Unable to preview Character advancement."),
+            await readApiError(response, `Unable to preview Character advancement (HTTP ${response.status}). Reopen the proposal and retry.`),
             response.status);
     }
     return await response.json() as CharacterAdvancementPlan;
@@ -169,7 +169,7 @@ export async function applyCharacterAdvancement(
         });
     if (!response.ok) {
         throw new CharacterSheetApiError(
-            await readApiError(response, "Unable to apply Character advancement."),
+            await readApiError(response, `Unable to apply Character advancement (HTTP ${response.status}). Reload the Character before retrying.`),
             response.status);
     }
     return await response.json() as CharacterAdvancementApplyResponse;
