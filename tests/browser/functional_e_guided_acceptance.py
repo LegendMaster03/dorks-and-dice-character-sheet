@@ -241,6 +241,57 @@ def run_browser():
                        for x in state["rulesInputs"]), state
         event("pact-zero-reload-short-and-long-recovery", True)
 
+        # Owner state is valid input for independently supported native
+        # statistics even when a table is adjudicating item/condition effects.
+        inventory_url = char_api + "/state/inventory"
+        def primary(label):
+            view = presentation(label)
+            return {
+                "abilityValues": view["abilityValues"],
+                "savingThrows": view["savingThrows"],
+                "combatFundamentals": view["combatFundamentals"],
+            }
+        expected_primary = primary("before-manual-state")
+        state = request(page, "manual-item-add", inventory_url, "POST",
+                        {"customName": "QA manual item", "quantity": 1}, 200)
+        item = next(x for x in state["inventoryItemOccurrences"] if x.get("customName") == "QA manual item")
+        for equipped, attuned in ((False, False), (True, False), (True, True), (False, True), (False, False)):
+            label = str(int(equipped)) + str(int(attuned))
+            request(page, "manual-item-" + label, inventory_url + "/" + item["id"], "PUT",
+                    {"quantity": 1, "isCarried": True, "isEquipped": equipped,
+                     "isAttuned": attuned, "containerOccurrenceId": None}, 200)
+            assert primary("manual-item-projection-" + label) == expected_primary
+        request(page, "manual-item-remove", inventory_url + "/" + item["id"], "DELETE")
+        assert primary("manual-item-removed-projection") == expected_primary
+        state = request(page, "manual-condition-add", conditions_url, "POST",
+                        {"customName": "QA table reminder"}, 200)
+        condition = next(x for x in state["conditions"] if x.get("customName") == "QA table reminder")
+        assert primary("manual-condition-projection") == expected_primary
+        request(page, "manual-condition-remove", conditions_url + "/" + condition["id"], "DELETE")
+        assert primary("manual-condition-removed-projection") == expected_primary
+        event("independent-primary-stats-through-manual-state", True)
+
+        # Exercise the saved-source integration with no source, each individual
+        # source, and both. Duplicate Intimidation is not two proficiencies.
+        life_url = char_api + "/life-experiences/draft"
+        for label, upbringing, background, intimidation in (
+                ("none", None, None, 2),
+                ("upbringing", "upbringing.giant-foundling", None, 4),
+                ("background", None, "background.soldier", 4),
+                ("both", "upbringing.giant-foundling", "background.soldier", 4)):
+            draft = request(page, "life-read-" + label, life_url)
+            request(page, "life-save-" + label, life_url, "PUT",
+                    {"expectedRevision": draft["revision"], "rulesetId": catalog["rulesetId"],
+                     "fingerprint": fingerprint,
+                     "proposal": {"upbringingId": upbringing, "backgroundId": background,
+                                  "selections": {}, "startingItemIds": {}}}, 200)
+            entries = {x["key"]: x for x in presentation("life-projection-" + label)["competencies"]["entries"]}
+            assert entries["skill.intimidation"]["effectiveValue"] == intimidation, entries["skill.intimidation"]
+            for key in ("skill.hide", "skill.move-silently", "competency.cooking"):
+                assert entries[key]["effectiveValue"] == 2, entries[key]
+        event("independent-life-experience-training-and-nested-skills", True)
+
+
 
 
         def select_method(method_id):
