@@ -324,11 +324,11 @@ export function renderCharacterWorkspace(
         }
     }
     const classSkillChoices = (mechanics?.ruleChoices ?? []).filter(choice =>
-        choice.kind === "class-skill-proficiency");
+        choice.kind === "class-skill-proficiency" || choice.kind === "skill-duplicate-replacement");
     if (classSkillChoices.length > 0 && !readOnly && !structuralEditing &&
         routine.status === "ready" && routine.state !== null) {
         const trainingChoices = renderRulesChoices({ ...mechanics, ruleChoices: classSkillChoices },
-            routine, handlers, { includeConflicts: false, heading: "Class Skill Proficiencies" });
+            routine, handlers, { includeConflicts: false, heading: "Skill Proficiencies and Replacements" });
         if (trainingChoices) body.append(trainingChoices);
     }
     if (mechanics?.competencies?.entries.some(entry => entry.formattedValue?.endsWith(" (baseline)"))) {

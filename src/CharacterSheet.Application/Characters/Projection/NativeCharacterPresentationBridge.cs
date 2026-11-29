@@ -62,6 +62,29 @@ public static class NativeCharacterPresentationBridge
         return result;
     }
 
+    private static IReadOnlyList<CharacterRuleChoicePresentationView> ReadDuplicateSkillChoices(
+        JsonNode projection, string prefix)
+    {
+        if (projection["skillDuplicateChoices"] is not JsonArray entries) return [];
+        var result = new List<CharacterRuleChoicePresentationView>();
+        foreach (var entry in entries)
+        {
+            if (ReadText(entry, "key") is not { Length: > 0 } key ||
+                ReadText(entry, "originalSkillId") is not { Length: > 0 } original ||
+                ReadText(entry, "status") is not ("resolved" or "incomplete" or "invalid") ||
+                entry?["options"] is not JsonArray options) continue;
+            result.Add(new(prefix + key, prefix, "Replacement for duplicate " +
+                string.Join(" ", original[(original.LastIndexOf('.') + 1)..].Split('-').Select(Display)),
+                "skill-duplicate-replacement", ReadText(entry, "status")!,
+                options.Where(option => ReadText(option, "value") is { Length: > 0 } &&
+                    ReadText(option, "displayName") is { Length: > 0 })
+                    .Select(option => new CharacterRuleChoiceOptionPresentationView(
+                        ReadText(option, "value")!, ReadText(option, "displayName")!)).ToArray(),
+                ReadText(entry, "selectedValue"), SourceConceptKey: ReadText(entry, "sourceId")));
+        }
+        return result;
+    }
+
     private static NativeClassConfigurationPresentationView ReadNativeClassConfiguration(
         JsonNode projection, bool unmappedChoices)
     {
@@ -281,6 +304,33 @@ public static class NativeCharacterPresentationBridge
         var originSkillGrants = originIntrinsics is not null
             ? originProjection?.SkillProficiencies?.Where(grant => skillIds.Contains(grant.SkillId)).ToArray() ?? []
             : [];
+        var composeSourceSkills = !verifiedTraining &&
+            metadata["capabilities"]?["nativeSkillSourceComposition"] is JsonValue compositionCapability &&
+            compositionCapability.TryGetValue<bool>(out var supportsComposition) && supportsComposition;
+        // Stable occurrence keys are ordinary persisted choice identities,
+        // not certificates. Include source path and original target to avoid
+        // changing identity when a source-local duplicate is replaced.
+        static string GrantOccurrence(string kind, params string?[] identity) =>
+            kind + ":" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                JsonSerializer.SerializeToUtf8Bytes(identity))).ToLowerInvariant();
+        var earnedSkillProficiencies = composeSourceSkills
+            ? originSkillGrants.Select(grant => new
+                {
+                    sourceId = grant.SourceId,
+                    occurrenceId = GrantOccurrence("origin", grant.GrantId, grant.SourceId, grant.OccurrencePath),
+                    skillId = grant.SkillId
+                })
+                .Concat(sourceGrants.Where(grant => ReadText(grant, "kind") == "skill-training" &&
+                    grant["proficient"]?.GetValue<bool>() == true)
+                    .Select(grant => new
+                    {
+                        sourceId = ReadText(grant, "sourceId") ?? "",
+                        occurrenceId = GrantOccurrence("life", ReadText(grant, "sourceId"),
+                            ReadText(grant, "occurrenceId"), ReadText(grant, "grantPath"),
+                            ReadText(grant, "originalTargetId") ?? ReadText(grant, "targetId")),
+                        skillId = ReadText(grant, "targetId")!
+                    })).ToArray()
+            : null;
         // The ordinary path can calculate independently established source
         // benefits with manual allocations. A complete composed map, when
         // available, replaces these inputs and must never receive them again.
@@ -291,13 +341,14 @@ public static class NativeCharacterPresentationBridge
             .Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
         if (!verifiedTraining)
         {
-            foreach (var grant in originSkillGrants)
+            foreach (var grant in originSkillGrants.Where(_ => !composeSourceSkills))
                 if (!(state?.RulesInputs.Any(input => input.Kind == CharacterRulesInputKinds.Training &&
                     input.Key == grant.SkillId && input.BooleanValue == false) ?? false))
                     trained.Add(grant.SkillId);
             foreach (var grant in sourceGrants)
             {
                 var id = ReadText(grant, "targetId")!;
+                if (composeSourceSkills && skillIds.Contains(id)) continue;
                 if (grant["proficient"]?.GetValue<bool>() == true &&
                     !(state?.RulesInputs.Any(input => input.Kind == CharacterRulesInputKinds.Training &&
                         input.Key == id && input.BooleanValue == false) ?? false))
@@ -480,6 +531,12 @@ public static class NativeCharacterPresentationBridge
                 group => group.OrderByDescending(input => input.UpdatedAt)
                     .First().IntegerValue!.Value, StringComparer.Ordinal);
         const string classSkillPrefix = "native-class-skill.";
+        const string duplicateSkillPrefix = "native-skill-duplicate.";
+        var skillDuplicateSelections = !composeSourceSkills ? null : (state?.RulesInputs ?? [])
+            .Where(input => input.Kind == CharacterRulesInputKinds.Choice &&
+                input.Key.StartsWith(duplicateSkillPrefix, StringComparison.Ordinal) &&
+                !string.IsNullOrWhiteSpace(input.TextValue))
+            .ToDictionary(input => input.Key[duplicateSkillPrefix.Length..], input => input.TextValue!, StringComparer.Ordinal);
         var classSkillSelections = verifiedTraining ? null : (state?.RulesInputs ?? [])
             .Where(input => input.Kind == CharacterRulesInputKinds.Choice &&
                 input.Key.StartsWith(classSkillPrefix, StringComparison.Ordinal) &&
@@ -512,6 +569,8 @@ public static class NativeCharacterPresentationBridge
             competencies,
             classSkillSelections,
             suppressedSkillProficiencies,
+            earnedSkillProficiencies,
+            skillDuplicateSelections,
             defenseContributions,
             // Supplied only after server-owned Origin and current Rules Core
             // verification; this is not an untrusted Species-ID shortcut.
@@ -610,6 +669,10 @@ public static class NativeCharacterPresentationBridge
         var spellcasting = ProjectNativeResources(projection["resources"] as JsonArray);
         var presentedTraining = ReadTrainingPresentation(projection, trainingCatalog);
         var classSkillChoices = ReadClassSkillChoices(projection, classSkillPrefix);
+        var duplicateSkillChoices = ReadDuplicateSkillChoices(projection, duplicateSkillPrefix);
+        var pendingDuplicateTargets = duplicateSkillChoices.Where(choice => choice.State != "resolved")
+            .SelectMany(choice => choice.Options).Select(option => option.Value).ToHashSet(StringComparer.Ordinal);
+        var effectiveSourceSkills = projection["effectiveSkillGrants"] as JsonArray;
         var classSkillSources = classSkillChoices.Where(choice => choice.State == "resolved" &&
             choice.SelectedValue is not null).ToArray();
         var pendingClassTargets = classSkillChoices.Where(choice => choice.State != "resolved")
@@ -644,8 +707,11 @@ public static class NativeCharacterPresentationBridge
                     return "An established Origin contribution to this training value is not fully projected.";
                 if (!isCompetency && (classTrainingUnavailable || pendingClassTargets.Contains(item.Id)))
                     return "Complete or review the native Class Skill proficiency selections.";
-                if (!isCompetency && duplicateSourceSkills.Count > 0 && Numeric(values, item.Id + ".proficient") != 1)
+                if (!isCompetency && (pendingDuplicateTargets.Contains(item.Id) ||
+                    !composeSourceSkills && duplicateSourceSkills.Count > 0 && Numeric(values, item.Id + ".proficient") != 1))
                     return "A duplicate Origin/Life Experience proficiency needs a replacement Skill.";
+                if (!isCompetency && composeSourceSkills && effectiveSourceSkills is null)
+                    return "Native source Skill composition could not be resolved.";
                 if (unknownTraining && projection["classSkillChoices"] is not JsonArray)
                     return "A saved training identity is unavailable in this native catalog.";
             }
@@ -694,7 +760,8 @@ public static class NativeCharacterPresentationBridge
                         : Numeric(values, item.Id + ".proficient") is int skillProficiency
                             ? skillProficiency == 1 ? "proficient" : "not proficient"
                             : trained.Contains(item.Id) ? "proficient" : dependency is null && total is not null ? "not proficient" : null,
-                    SourceAttributions: sourceGrants.Where(grant => ReadText(grant, "targetId") == item.Id)
+                    SourceAttributions: sourceGrants.Where(grant => ReadText(grant, "targetId") == item.Id &&
+                        (!composeSourceSkills || isCompetency))
                         .Select(grant => new SourceAttributionPresentationView(
                             ReadText(grant, "occurrenceId") + ":" + ReadText(grant, "grantPath"),
                             ReadText(grant, "sourceId") ?? "Life Experiences",
@@ -702,10 +769,17 @@ public static class NativeCharacterPresentationBridge
                                 (grant["proficient"]?.GetValue<bool>() == true ? "yes" : "no") +
                                 "; granted ranks: " + (ReadInt(grant, "ranks") ?? 0),
                             PresentationRequired: true))
-                        .Concat(originSkillGrants.Where(grant => grant.SkillId == item.Id)
+                        .Concat(originSkillGrants.Where(grant => !composeSourceSkills && grant.SkillId == item.Id)
                             .Select(grant => new SourceAttributionPresentationView(
                                 "origin-grant:" + grant.GrantId, grant.SourceId,
                                 Detail: "Origin Skill proficiency; " + grant.OccurrencePath,
+                                PresentationRequired: true)))
+                        .Concat((effectiveSourceSkills ?? new JsonArray()).OfType<JsonObject>()
+                            .Where(grant => ReadText(grant, "skillId") == item.Id)
+                            .Select(grant => new SourceAttributionPresentationView(
+                                ReadText(grant, "occurrenceId") ?? item.Id,
+                                ReadText(grant, "sourceId") ?? "Origin or Life Experiences",
+                                Detail: "Native composed Skill proficiency",
                                 PresentationRequired: true)))
                         .Concat(classSkillSources.Where(choice => choice.SelectedValue == item.Id)
                             .Select(choice => new SourceAttributionPresentationView(
@@ -774,7 +848,7 @@ public static class NativeCharacterPresentationBridge
             }
         }
         var abilityChoices = ReadAbilityImprovementChoices(projection, improvementPrefix);
-        var ruleChoices = abilityChoices.Concat(classSkillChoices).ToArray();
+        var ruleChoices = abilityChoices.Concat(classSkillChoices).Concat(duplicateSkillChoices).ToArray();
         // Preserve Core's reason for each unavailable numeric target. Missing
         // values are never turned into executable zero modifiers.
         var unavailableChecks = new List<UnavailableCheckPresentationView>();
@@ -864,7 +938,9 @@ public static class NativeCharacterPresentationBridge
         if (classAbilityAllocationUnresolved) diagnosticCodes.Add(provisionalAbilityValues
             ? "provisional:class-ability-allocation" : "unverified-authority:class-ability-allocation");
         if (!verifiedTraining)
-            foreach (var id in duplicateSourceSkills)
+            foreach (var id in composeSourceSkills
+                ? duplicateSkillChoices.Where(choice => choice.State != "resolved").Select(choice => choice.ChoiceKey)
+                : duplicateSourceSkills)
                 diagnosticCodes.Add("training-duplicate-choice-required:" + id);
         if (trainingUnresolved) diagnosticCodes.Add("unverified-authority:training");
         else if (trainingBaseline) diagnosticCodes.Add("baseline:training-composition-pending");
