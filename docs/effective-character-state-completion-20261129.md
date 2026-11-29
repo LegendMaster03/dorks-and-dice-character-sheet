@@ -1,6 +1,6 @@
 # Effective Character State Completion — 2026-11-29
 
-**Disposition: current-character implementation accepted by automated validation; ready for independent development acceptance review.** Both development PRs remain drafts. Merge and deployment require explicit approval.
+**Disposition: current-character implementation and subsequent self-review corrections accepted by automated validation; ready for independent development acceptance review.** See §10 for the superseding exact validated code revisions and tests. Both development PRs remain drafts. Merge and deployment require explicit approval.
 
 ## 1. Scope and revisions
 
@@ -131,3 +131,40 @@ Representative workflow commands (full flags, database and service setup in the 
 Ready for independent current-character review of the coordinated candidate, not automatic production approval. The previous compatibility blockers are retired. Remaining unpublished/undefined game mechanics are scope limitations, not grounds to invent substitutes or block independently supported ordinary calculations. The final assessment should concentrate on fresh current Orc Warlock, training composition and rolls, Red/Bronze/Construct feature presentation, Infernal limited-use resources, and representative Harvesting/Manufacturing operation.
 
 Keep both PRs unmerged until explicit approval. If approved, coordinate Rules Core before Character Sheet because the new Sheet consumes the new typed capabilities. Site is unchanged. Main deploys to development; no migration required by these changes. No production or historical character mutation performed.
+
+
+## 10. Self-review and corrections — superseding candidate
+
+The user requested a self-review and correction pass before independent acceptance. The revised code pair below supersedes the earlier candidate in §1; §8 records the previous successful validation, not the latest run.
+
+| Repository | Reviewed and validated code revision |
+| --- | --- |
+| Rules Core | `0183641162002580367ef5075e26a2296f78d250` |
+| Character Sheet | `82775d53eb271aff923059b49e9bb8b14478df05` |
+| Site | Unchanged, `aa15e85c5edf032275320b20442fe6c09501be5f` |
+
+### Findings and fixes
+
+1. The ordinary cross-source Skill duplicate replacement composer discarded all submitted replacements after any rejection and rediscovered the whole choice set. This removed independently valid saved training. Ordinary projection now retains independent valid alternatives, reports rejected selections on their actual slots, and rejects simultaneous otherwise-eligible replacements for the same target together. An ineligible singleton or excess selection cannot block an unrelated valid replacement. Strict complete composition retains its previous rejection contract.
+2. A malformed earned Skill occurrence previously caused all source Skill composition to fail, including valid independent grants. Validate occurrences before reserving Class choices; reject all reuse of a grant occurrence across targets; withhold identified affected proficiency and total where no independent valid proficiency exists. Composite checks inherit unavailable child totals. Valid unrelated grants and ordinary numeric values remain available. Explicit proficiency suppression does not turn an earned original into a free Class choice.
+3. The effective grant list included pending duplicate occurrences as though each were a composed proficiency. It now excludes pending replacement occurrences; the original proficiency is still applied exactly once. Sheet exposes the native reason when an earned proficiency is unresolved. No new rank or proficiency combination policy.
+4. Valid current Halfling and Gnome profiles still withheld primary calculations because the coverage classifier treated scoped rerolls, fear-related advantage, traversal and temporary invisibility as unknown static numeric effects. Reviewed recognized native trait fields and separated these from primary numeric dependencies. Also classified authored natural-weapon and limited wing movement fields as scoped rather than unconditional primary modifiers. No automatic reroll, contextual advantage, invisibility, flight execution or size modifier is implied. Real Halfling and Gnome native and Sheet projection tests prove static Strength and Listen remain available, with Keen Hearing adding +2 to Listen and unknown Small size defense contribution not invented.
+5. Removed the compatibility-only historical Class Skill row qualification. Non-native input remains unmapped rather than automatically interpreted as proficiency. This is consistent with the owner's current-character-only requirement; existing general validation and diagnostic behavior remain.
+
+These changes are deliberately bounded to ordinary calculation and the existing recognized Origin trait shapes. The strict acquisition/authority-sensitive composition path remains distinct. The source-local authored duplicate-selection ordering was not redesigned. Undefined current mechanical effects remain unresolved; no historical migration or obsolete-record repair is required.
+
+### Validation
+
+| Workflow | Exact run | Result |
+| --- | --- | --- |
+| Validate Rules Core Rewrite Structure | [46249702920](https://github.com/LegendMaster03/dorks-and-dice-rules-core/actions/runs/46249702920) | Success |
+| Rules Core Phase 3B Public Native API CI | [46249702935](https://github.com/LegendMaster03/dorks-and-dice-rules-core/actions/runs/46249702935) | Success |
+| Real Native Core / Character Sheet Contract Smoke | [46249819375](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46249819375) | Success |
+| Pillar 2 / Pinned Current Core and Sheet Integration | [46249819405](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46249819405) | Success |
+| Validate Character Sheet | [46249819399](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46249819399) | Success |
+| Integrated Functional Completion / Exact Candidate Validation | [46249819318](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46249819318) | Success |
+| Pillar 2 / Isolated Three-Service Browser Acceptance | [46249819384](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46249819384) | Success |
+
+Latest Core suite: 1,088 Mechanics, 206 Host, 857 Python tests passed (2,151 total). Latest integrated Sheet run [46249819318](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46249819318): native projection (12 ordinary training configurations and new Halfling/Gnome static projection), all 23 PostgreSQL establishment tests, and isolated browser acceptance passed. The prior current Infernal Warlock and defense browser coverage was rerun. Other workflows retain their own dependency pins. Three specialized workflows skipped. Four code commits changed six Core files and three Sheet files relative to the prior reviewed heads. The report commit is documentation only.
+
+**Recommendation:** ready for independent current-character acceptance review on the revised code pair. This is a self-review, not independent live acceptance. No separate authenticated live browser or Harvesting/Manufacturing gameplay walkthrough was performed; existing real-kernel crafting/harvesting contract checks passed. Scoped effects and unfinished rules still require manual adjudication where no approved native execution exists. Historical compatibility remains out of scope. No main branch modification, deployment, live record mutation or database schema migration.
