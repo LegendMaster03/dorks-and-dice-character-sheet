@@ -76,6 +76,12 @@ public static class NativeRulesCoreEndpoints
             [FromServices] INativeRulesCoreGateway gateway, CancellationToken cancellationToken) =>
             Forward(() => gateway.EvaluateNativeAdvancementAsync(request, cancellationToken)));
 
+        // Stateless condition evaluation only; no grant, character mutation or
+        // independent fictional-event certification is involved.
+        group.MapPost("/conditions/roll-mode", (JsonElement request,
+            [FromServices] INativeRulesCoreGateway gateway, CancellationToken cancellationToken) =>
+            Forward(() => gateway.ResolveNativeConditionRollModeAsync(request, cancellationToken)));
+
         group.MapPost("/characters/project", (JsonElement request,
             [FromServices] INativeRulesCoreGateway gateway, CancellationToken cancellationToken) =>
             Forward(() => gateway.ProjectNativeCharacterAsync(request, cancellationToken)));
