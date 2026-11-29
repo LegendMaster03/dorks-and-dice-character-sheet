@@ -87,6 +87,12 @@ public sealed class DelegatedRulesCoreGateway(
             "/api/mechanics/v1/origins/innate-spells/ledger/initialize-preview",
             JsonContent.Create(request, options: JsonOptions), cancellationToken);
 
+    public Task<JsonNode> PreviewDirectInnateSpellLedgerTransitionAsync(
+        JsonElement request, CancellationToken cancellationToken = default) =>
+        SendJsonAsync<JsonNode>(HttpMethod.Post,
+            "/api/mechanics/v1/origins/innate-spells/ledger/transition-preview",
+            JsonContent.Create(request, options: JsonOptions), cancellationToken);
+
     public Task<JsonNode> DiscoverNativeOriginMethodsAsync(string fingerprint, string? creatureTypeId, CancellationToken cancellationToken = default) =>
         SendJsonAsync<JsonNode>(HttpMethod.Get, "/api/mechanics/v1/origins/methods?" +
             "fingerprint=" + Uri.EscapeDataString(fingerprint) + (creatureTypeId is null ? "" : "&creatureTypeId=" + Uri.EscapeDataString(creatureTypeId)), null, cancellationToken);
