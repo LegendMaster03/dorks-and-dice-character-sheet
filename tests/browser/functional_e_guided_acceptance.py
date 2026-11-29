@@ -293,6 +293,18 @@ def run_browser():
         poisoned = next(x for x in state["conditions"] if x.get("ruleConceptKey") == "condition.poisoned")
         request(page, "native-condition-remove", conditions_url + "/" + poisoned["id"], "DELETE")
         assert primary("native-condition-removed-projection") == expected_primary
+
+        # A linked condition whose native definition is unpublished must
+        # retain the baseline just like a manual reminder; known effects
+        # remain native, and automatic mode may not guess the missing effect.
+        state = request(page, "unpublished-condition-add", conditions_url, "POST",
+                        {"conceptKey": "condition.qa-unpublished"}, 200)
+        unpublished = next(x for x in state["conditions"] if x.get("ruleConceptKey") == "condition.qa-unpublished")
+        assert primary("unpublished-condition-projection") == expected_primary
+        view = request(page, "unpublished-condition-message", char_api + "/presentation")
+        assert "unavailable conditions" in view["mechanicsMessage"], view["mechanicsMessage"]
+        request(page, "unpublished-condition-remove", conditions_url + "/" + unpublished["id"], "DELETE")
+        assert primary("unpublished-condition-removed-projection") == expected_primary
         page.reload()
         page.locator('[data-character-sheet-state="rich-character"]').wait_for()
         expect(check).to_be_attached(timeout=45000)
