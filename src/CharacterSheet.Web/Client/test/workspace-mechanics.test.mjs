@@ -1467,13 +1467,17 @@ test("native resource actions expose spend and supported recovery without claimi
     const buttons = byTag(resource, "button");
     const spend = buttons.find(button => button.textContent === "Spend 1");
     const recover = buttons.find(button => button.textContent === "Recover Resource (Short Rest)");
+    const longRest = buttons.find(button => button.textContent === "Recover Resource (Long Rest)");
     assert.ok(spend);
     assert.ok(recover);
+    assert.ok(longRest);
     spend.dispatchEvent({ type: "click" });
     recover.dispatchEvent({ type: "click" });
+    longRest.dispatchEvent({ type: "click" });
     assert.deepEqual(actions, [
         ["spend", "resource.pact-magic", 1],
-        ["recover", "resource.pact-magic", "short-rest"]
+        ["recover", "resource.pact-magic", "short-rest"],
+        ["recover", "resource.pact-magic", "long-rest"]
     ]);
 });
 
