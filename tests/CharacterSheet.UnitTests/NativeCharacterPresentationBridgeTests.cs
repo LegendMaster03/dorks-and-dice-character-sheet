@@ -58,6 +58,24 @@ public sealed class NativeCharacterPresentationBridgeTests
     }
 
     [Fact]
+    public async Task AmbiguousAbilityIdentityDoesNotDiscardIndependentScoreInputs()
+    {
+        var gateway = new FixtureGateway();
+        var build = Build() with { BaseAbilityScoreInputs = [
+            new(Guid.NewGuid(), "strength", 14, Now, Now),
+            new(Guid.NewGuid(), "dexterity", 12, Now, Now),
+            new(Guid.NewGuid(), "dexterity", 16, Now, Now),
+            new(Guid.NewGuid(), "legacy-ability", 18, Now, Now)
+        ] };
+        var result = await NativeCharacterPresentationBridge.ProjectAsync(
+            gateway, build, null, CancellationToken.None);
+        Assert.Equal(14, gateway.LastAbilityScores["strength"]);
+        Assert.Single(gateway.LastAbilityScores);
+        Assert.Equal(14, Assert.Single(result.Mechanics!.AbilityValues!).EffectiveValue);
+        Assert.Contains("invalid-input:ability-score-identities", result.Diagnostics!);
+    }
+
+    [Fact]
     public async Task CommittedOriginAloneIsNotSilentlyPresentedAsAnEmptyCharacter()
     {
         var gateway = new FixtureGateway();
@@ -1002,6 +1020,7 @@ public sealed class NativeCharacterPresentationBridgeTests
         public string? TrainingOutcome { get; init; }
         public Guid TrainingOccurrence { get; set; }
         public int TrainingCalls { get; private set; }
+        public Dictionary<string, int> LastAbilityScores { get; private set; } = [];
         public int LastSkillRanks { get; private set; }
         public bool LastSkillProficient { get; private set; }
 
@@ -1045,6 +1064,7 @@ public sealed class NativeCharacterPresentationBridgeTests
             CancellationToken token)
         {
             Calls++;
+            LastAbilityScores = request.GetProperty("abilityScores").Deserialize<Dictionary<string, int>>()!;
             LastConditionIds = request.GetProperty("conditionIds").EnumerateArray()
                 .Select(value => value.GetString()!).ToArray();
             LastBaseWalkSpeed = request.TryGetProperty("baseWalkSpeed", out var speed) &&

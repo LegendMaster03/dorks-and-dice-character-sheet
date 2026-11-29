@@ -253,12 +253,15 @@ public static class NativeCharacterPresentationBridge
                 hitDieFaces.Add(classId, faces);
         }
 
-        var abilities = build.BaseAbilityScoreInputs
+        var abilityGroups = build.BaseAbilityScoreInputs
             .Where(entry => Abilities.Contains(entry.AbilityKey, StringComparer.Ordinal))
-            .GroupBy(entry => entry.AbilityKey, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key,
-                group => group.OrderByDescending(entry => entry.UpdatedAt).First().Score,
-                StringComparer.Ordinal);
+            .GroupBy(entry => entry.AbilityKey, StringComparer.Ordinal).ToArray();
+        // A duplicate identity is not a license to pick a different score.
+        // Withhold that ambiguous ability only; an unknown legacy key cannot
+        // invalidate the other five independent native ability inputs.
+        var invalidAbilityIdentities = build.BaseAbilityScoreInputs.Count != abilityGroups.Length;
+        var abilities = abilityGroups.Where(group => group.Count() == 1)
+            .ToDictionary(group => group.Key, group => group.Single().Score, StringComparer.Ordinal);
 
         var trainingCatalog = await LoadNativeTrainingCatalogAsync(
             gateway, rulesetId, fingerprint, cancellationToken);
@@ -476,7 +479,7 @@ public static class NativeCharacterPresentationBridge
                     (input.Key == CharacterStartingEquipmentReceipt.Key || input.Key == "inspiration")) &&
                 !(input.Kind == CharacterRulesInputKinds.IntegerFact && IsManualDefenseKey(input.Key))) == true;
         var unmodeledSelections = routineStateUnavailable || unknownFoundation ||
-            unmodeledNativeConditions || build.BaseAbilityScoreInputs.Count != abilities.Count;
+            unmodeledNativeConditions;
         var manualRuleBaseline = manualRulesInputs || nativeChoices.HasUnmappedChoices;
         var abilityUnresolved = unmodeledSelections || hasCommittedOrigin && coverage?.AbilityScores != true;
         var savesUnresolved = abilityUnresolved || hasCommittedOrigin && coverage?.SavingThrows != true;
@@ -990,6 +993,7 @@ public static class NativeCharacterPresentationBridge
         if (manualRulesInputs) diagnosticCodes.Add("manual-adjudication:unmapped-rules-inputs");
         if (nativeChoices.HasUnmappedChoices) diagnosticCodes.Add("native-option:invalid-saved-choice");
         if (invalidHitPointHistory) diagnosticCodes.Add("missing-input:invalid-hit-point-history");
+        if (invalidAbilityIdentities) diagnosticCodes.Add("invalid-input:ability-score-identities");
         if (lifeExperiencePending && !verifiedTraining && pendingLifeTargets is null)
             diagnosticCodes.Add("life-experiences:training-unavailable");
         if (!verifiedTraining && prospectiveLifeTargets is { Count: > 0 })
@@ -1025,7 +1029,7 @@ public static class NativeCharacterPresentationBridge
             !verifiedTraining && (prospectiveLifeTargets is { Count: > 0 } ||
                 classSkillChoices.Any(choice => choice.State != "resolved") ||
                 duplicateSkillChoices.Any(choice => choice.State != "resolved")) ||
-            invalidHitPointHistory ||
+            invalidHitPointHistory || invalidAbilityIdentities ||
             ReadText(projection, "status") != "resolved" ||
             (projection["issues"] is JsonArray issues && issues.Count != 0) ||
             (projection["requiredChoices"] is JsonArray choices && choices.Count != 0);

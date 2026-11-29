@@ -1303,6 +1303,58 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
     }
 
     [Fact]
+    public async Task FunctionalB_SavedGuildTradeProjectsNativeRankAfterReload()
+    {
+        await using var core = await RealCore.StartAsync();
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var catalog = core.App.Services.GetRequiredService<NativeCatalogStore>().Snapshot!;
+        var id = Guid.NewGuid();
+        var gateway = new HttpNativeGateway(core.Client);
+        var access = new OwnerScopedParentAccess(id, id, true);
+        await using (var db = new CharacterSheetDbContext(database.CreateOptions()))
+        {
+            await db.Database.MigrateAsync();
+            await new PostgresCharacterSheetStore(db).GetOrCreateAsync(id);
+            var store = new PostgresCharacterLifeExperienceDraftStore(db);
+            var root = (await store.GetAsync(id, default))!;
+            var proposal = new LifeExperienceDraftProposal(null, "background.guild-artisan",
+                new Dictionary<string, string[]> {
+                    ["background.guild-artisan/guild-artisan-trade"] = ["competency.smithing"]
+                }, new Dictionary<string, string>());
+            var service = new CharacterLifeExperienceDraftService(access, store, gateway, TimeProvider.System);
+            var saved = await service.SaveAsync(id, root.MutationRevision,
+                catalog.RulesetId, catalog.Fingerprint, proposal, default);
+            Assert.Equal(LifeExperienceDraftStatus.Ready, saved.Status);
+            Assert.NotNull(await new PostgresCharacterStateStore(db).SetRulesInputAsync(id,
+                CharacterRulesInputKind.CompetencyRank, "competency.smithing", 2, null, null, DateTimeOffset.UtcNow));
+        }
+        await using var reload = new CharacterSheetDbContext(database.CreateOptions());
+        var drafts = new PostgresCharacterLifeExperienceDraftStore(reload);
+        var life = new CharacterLifeExperienceDraftService(access, drafts, gateway, TimeProvider.System);
+        var before = (await drafts.GetAsync(id, default))!;
+        var revision = before.MutationRevision;
+        var source = await life.ReadSavedTrainingAsync(id, revision, 0, default);
+        Assert.NotNull(source);
+        var grants = source["result"]!["resolvedTrainingGrants"]!.AsArray();
+        var craft = Assert.Single(grants, grant => grant?["targetId"]?.GetValue<string>() == "competency.smithing");
+        Assert.Equal(1, craft!["ranks"]!.GetValue<int>());
+        Assert.False(craft["proficient"]!.GetValue<bool>());
+        var build = (await new CharacterBuildService(access,
+            new PostgresCharacterBuildStore(reload), TimeProvider.System).GetAsync(id)).View!;
+        var state = (await new CharacterStateService(access,
+            new PostgresCharacterStateStore(reload), TimeProvider.System).GetAsync(id)).View!;
+        var projected = await NativeCharacterPresentationBridge.ProjectAsync(gateway, build, state,
+            default, savedLifeTraining: source);
+        var row = Assert.Single(projected.Mechanics!.Competencies!.Entries, entry => entry.Key == "competency.smithing");
+        Assert.Equal("3", row.FormattedValue);
+        Assert.Equal("not proficient", row.Training);
+        Assert.Equal(2, row.AllocatedRanks);
+        Assert.Null(row.TrainingDependency);
+        Assert.Empty(state.InventoryItemOccurrences);
+        Assert.Equal(revision, (await drafts.GetAsync(id, default))!.MutationRevision);
+    }
+
+    [Fact]
     public async Task FunctionalB_RealOrcActivationPreservesConventionalPath()
     {
         await using var core = await RealCore.StartAsync();
@@ -1800,13 +1852,26 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
                 "/tool-host/registrations/rules-core/api/introspect");
         }
 
-        public Task<JsonNode> SearchNativeOptionsAsync(
+        public async Task<JsonNode> SearchNativeOptionsAsync(
             string fingerprint, string category, string? query, int limit, int offset,
-            CancellationToken ct) => throw new NotSupportedException();
+            CancellationToken ct)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get,
+                "/api/mechanics/v1/catalog/options?fingerprint=" + Uri.EscapeDataString(fingerprint) +
+                "&category=" + Uri.EscapeDataString(category) + "&q=" + Uri.EscapeDataString(query ?? "") +
+                "&limit=" + limit + "&offset=" + offset);
+            Authorize(request);
+            using var response = await http.SendAsync(request, ct);
+            response.EnsureSuccessStatusCode();
+            return JsonNode.Parse(await response.Content.ReadAsStringAsync(ct))!;
+        }
+        public Task<JsonNode> VerifyNativeLifeExperiencePlanAsync(JsonElement request, CancellationToken ct) =>
+            SendAsync("/api/mechanics/v1/origins/life-experiences/verified-plan", request, ct, allowUnprocessable: true);
         public Task<JsonNode> EvaluateNativeAdvancementAsync(
             JsonElement request, CancellationToken ct) => throw new NotSupportedException();
         public Task<JsonNode> ProjectNativeCharacterAsync(
-            JsonElement request, CancellationToken ct) => throw new NotSupportedException();
+            JsonElement request, CancellationToken ct) =>
+            SendAsync("/api/mechanics/v1/characters/project", request, ct);
     }
 
     private sealed class SiteTicketHandler : HttpMessageHandler
