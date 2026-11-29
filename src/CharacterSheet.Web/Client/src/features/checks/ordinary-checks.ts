@@ -118,8 +118,8 @@ export function renderOrdinaryChecks(
     if (targets.length === 0) {
         panel.open = true;
         const notice = createElement("p", "dd-stat__detail", mechanics === null
-            ? "Character calculations are loading or unavailable. Reload or review the character configuration."
-            : "No numeric check modifiers are currently resolved. Review outstanding choices and character inputs in Guided Setup or Advancement.");
+            ? "Character calculations are loading or Rules Core is unavailable. Retry the character projection."
+            : "No numeric check modifiers are currently resolved. See the specific missing inputs under Unavailable checks.");
         notice.setAttribute("role", "status");
         panel.append(notice);
         appendDependencies();

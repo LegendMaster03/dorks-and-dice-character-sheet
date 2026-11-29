@@ -847,14 +847,10 @@ public sealed class NativeCharacterPresentationBridgeTests
         Assert.Equal("+3 (baseline)", stale.Mechanics.Competencies!.Entries.First(e => e.Key == "skill.arcana").FormattedValue);
     }
 
-    [Theory]
-    [InlineData("resolved")]
-    [InlineData("stale")]
-    [InlineData("rejected")]
-    [InlineData("mismatched-scores")]
-    public async Task ProductionTrainingConsumesOnlyExactVerifiedPrimaryComposition(string outcome)
+    [Fact]
+    public async Task OrdinaryTrainingUsesIndependentSavedSourceWithoutWholeCharacterAuthority()
     {
-        var gateway = new FixtureGateway { TrainingOutcome = outcome };
+        var gateway = new FixtureGateway { TrainingOutcome = "rejected" };
         var entry = new CharacterAdvancementEntryView(Guid.NewGuid(), 0, "class", "class.warlock", null, Now, Now, 1);
         var build = Build(entry) with
         {
@@ -865,30 +861,27 @@ public sealed class NativeCharacterPresentationBridgeTests
         };
         var state = new CharacterStateView(build.CharacterId, false, 5,
             new CharacterDeathSavesView(0, 0), [], [], [], MutationRevision: 12);
-        gateway.TrainingOccurrence = entry.Id;
         var origin = new VerifiedOriginProjectionContext("first-party-001", Fingerprint,
             new VerifiedOriginIntrinsics("humanoid", "medium", 30), CommittedRevision: 1,
             NumericCoverage: new(true, true, true, true, true, true));
+        var life = JsonNode.Parse("""
+            {"rulesetId":"first-party-001","result":{"resolvedTrainingGrants":[
+              {"kind":"skill-training","targetId":"skill.arcana","proficient":true,
+               "sourceId":"background.sage","occurrenceId":"sage","grantPath":"sage/arcana"}],
+              "unresolvedTrainingTargetIds":[]}}
+            """)!.AsObject();
+        life["fingerprint"] = Fingerprint;
         var result = await NativeCharacterPresentationBridge.ProjectAsync(gateway, build, state,
-            CancellationToken.None, true, origin, 1);
-        Assert.Equal(1, gateway.TrainingCalls);
+            CancellationToken.None, true, origin, 1, savedLifeTraining: life);
+        Assert.Equal(0, gateway.TrainingCalls);
+        Assert.True(gateway.LastSkillProficient);
         Assert.Equal(14, Assert.Single(result.Mechanics!.AbilityValues!).EffectiveValue);
         Assert.Equal(5, Assert.Single(result.Mechanics.HealthTracks!).Current);
-        var skill = result.Mechanics.Competencies!.Entries.Single(x => x.Key == "skill.arcana");
-        if (outcome == "resolved")
-        {
-            Assert.Equal(3, skill.EffectiveValue);
-            Assert.Equal(1, skill.Ranks);
-            Assert.False(gateway.LastSkillProficient);
-            Assert.Equal(1, gateway.LastSkillRanks);
-        }
-        else
-        {
-            Assert.Equal("+3 (baseline)", skill.FormattedValue);
-            Assert.Contains(result.Diagnostics!, d => d.EndsWith("training", StringComparison.Ordinal) ||
-                d.Contains("training-primary", StringComparison.Ordinal));
-        }
+        var cooking = result.Mechanics.Competencies!.Entries.Single(x => x.Key == "competency.alchemy");
+        Assert.Equal("0", cooking.FormattedValue);
+        Assert.Null(cooking.TrainingDependency);
     }
+
 
     private sealed class FixtureGateway : INativeRulesCoreGateway
     {

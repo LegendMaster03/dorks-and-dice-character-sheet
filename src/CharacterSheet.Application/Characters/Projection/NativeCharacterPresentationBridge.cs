@@ -253,22 +253,10 @@ public static class NativeCharacterPresentationBridge
         var competencyIds = trainingCatalog.Where(item => item.Kind == "competency")
             .Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
         var trainingIds = skillIds.Concat(competencyIds).ToHashSet(StringComparer.Ordinal);
-        // The production read path requests composed training only for a
-        // revision-bound committed character. Missing host authority is a
-        // training-specific blocker, never a reason to discard class values.
-        string? trainingDiagnostic = null;
-        if (verifiedInputs is null && hasCommittedOrigin && originIntrinsics is not null &&
-            committedOriginRevision is > 0 && state is not null && build.MutationRevision is >= 0 &&
-            build.MutationRevision == state.MutationRevision && !nativeChoices.HasUnmappedChoices &&
-            build.UpbringingId is not null && build.FoundationalSelections.Any(s =>
-                s.Category == CharacterBuildSelectionCategories.Background))
-        {
-            var resolvedTraining = await NativeVerifiedTrainingReader.ResolveAsync(gateway, build, state,
-                rulesetId, fingerprint, committedOriginRevision.Value, abilities, classEntries,
-                nativeChoices.Ids, cancellationToken);
-            verifiedInputs = resolvedTraining.Inputs;
-            trainingDiagnostic = resolvedTraining.Diagnostic;
-        }
+        // The ordinary owner-held projection does not require a full-character
+        // authority provider. Explicitly supplied complete inputs remain a
+        // supported contract for existing integrations; otherwise consume
+        // independent native grants and saved allocations below.
         var verified = verifiedInputs is not null && state is not null &&
             ReferenceEquals(verifiedInputs.Build, build) && ReferenceEquals(verifiedInputs.State, state) &&
             state.CharacterId == build.CharacterId && verifiedInputs.RulesetId == rulesetId &&
@@ -790,23 +778,38 @@ public static class NativeCharacterPresentationBridge
         // Preserve Core's reason for each unavailable numeric target. Missing
         // values are never turned into executable zero modifiers.
         var unavailableChecks = new List<UnavailableCheckPresentationView>();
-        void ExplainCheck(string key, string label, string nativeKey, bool withheld, string fallback)
+        void ExplainCheck(string key, string label, string nativeKey, bool withheld, string fallback,
+            string? ability = null)
         {
             if (!withheld && Numeric(values, nativeKey, provisionalAbilityValues) is not null) return;
-            unavailableChecks.Add(new(key, label, withheld
-                ? "Required character inputs or Origin effects are unresolved. Review Guided Setup and outstanding choices."
-                : ReadText(values[nativeKey], "reason") ?? fallback));
+            var reason = ReadText(values[nativeKey], "reason");
+            if (ability is not null && !(effectiveScores ?? abilities).ContainsKey(ability))
+                reason = "Enter the " + Display(ability) + " base score in Guided Setup > Abilities.";
+            else if (withheld)
+                reason = routineStateUnavailable ? "Saved routine state is unavailable; reload the character." :
+                    allocationWithholdsValues ? "Complete the outstanding ability improvement in Advancement." :
+                    originCatalogChanged || originRevisionUnverified ? "Review and revalidate the committed Origin against the active rules." :
+                    hasCommittedOrigin && coverage is null ? "The committed Origin contribution is not available from Rules Core." :
+                    unmodeledNativeConditions ? "Native condition effects are unavailable; review the active conditions." :
+                    fallback;
+            else if (reason == "Proficiency bonus unresolved.")
+                reason = "The native Class proficiency progression is unavailable; review Class and Advancement.";
+            unavailableChecks.Add(new(key, label, reason ?? fallback));
         }
         foreach (var ability in Abilities)
             ExplainCheck("ability:" + ability, Display(ability) + " Check",
-                "ability." + ability + ".modifier", abilityUnresolved, "Enter the governing base ability score.");
+                "ability." + ability + ".modifier", abilityUnresolved, "Review the unresolved Origin ability contribution.", ability);
         foreach (var save in Saves)
             ExplainCheck("save:save." + save, Display(save) + " Save", "save." + save,
-                savesUnresolved, "The governing ability or native saving throw progression is unavailable.");
-        ExplainCheck("initiative", "Initiative", "initiative", initiativeUnresolved, "Enter Dexterity and review applicable conditions.");
+                savesUnresolved, "The governing ability or native saving throw progression is unavailable.",
+                save switch { "fortitude" => "constitution", "reflex" => "dexterity", "will" => "wisdom", _ => save });
+        ExplainCheck("initiative", "Initiative", "initiative", initiativeUnresolved,
+            "Review the active Origin or conditions affecting initiative.", "dexterity");
         foreach (var item in presentedTraining.Where(item => !item.IsFamily && item.Kind != "competency"))
             ExplainCheck("training:" + item.Id, item.Name, item.Id + ".total", trainingUnresolved,
-                "Review the governing ability, training, and component Skills.");
+                TrainingDependency(item) ?? (item.ComponentIds is { Count: > 0 }
+                    ? "Review the required component Skills; native composite proficiency may be unavailable."
+                    : "Review this native Skill's training profile and governing ability."), item.GoverningAbility);
         var classFeatures = ReadGrantedFeatures(projection);
         var lifeFeatures = ReadLifeFeatures(savedSourceResult);
         var establishedFeatures = classFeatures is null && lifeFeatures is null
@@ -850,16 +853,16 @@ public static class NativeCharacterPresentationBridge
         if (manualRulesInputs) diagnosticCodes.Add("manual-adjudication:unmapped-rules-inputs");
         if (nativeChoices.HasUnmappedChoices) diagnosticCodes.Add("native-option:invalid-saved-choice");
         if (invalidHitPointHistory) diagnosticCodes.Add("missing-input:invalid-hit-point-history");
-        if (lifeExperiencePending && !verifiedTraining) diagnosticCodes.Add(sourceGrants.Length > 0
-            ? "life-experiences:source-training-resolved-composition-pending"
-            : "unverified-authority:life-experiences");
+        if (lifeExperiencePending && !verifiedTraining && pendingLifeTargets is null)
+            diagnosticCodes.Add("life-experiences:training-unavailable");
+        else if (!verifiedTraining && pendingLifeTargets is { Count: > 0 })
+            diagnosticCodes.Add("life-experiences:training-choices-pending");
         if (defenseContributions is null) diagnosticCodes.Add(validManualDefense
             ? "missing-input:defense-contributions" : "invalid-input:manual-defense-contribution");
         else if (defenseBaseline) diagnosticCodes.Add("baseline:defenses");
         if (verifiedInputs is not null && verified is null) diagnosticCodes.Add("unverified-authority:primary-input-snapshot");
         if (classAbilityAllocationUnresolved) diagnosticCodes.Add(provisionalAbilityValues
             ? "provisional:class-ability-allocation" : "unverified-authority:class-ability-allocation");
-        if (trainingDiagnostic is not null) diagnosticCodes.Add(trainingDiagnostic);
         if (!verifiedTraining)
             foreach (var id in duplicateSourceSkills)
                 diagnosticCodes.Add("training-duplicate-choice-required:" + id);
