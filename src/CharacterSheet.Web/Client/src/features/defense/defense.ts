@@ -19,9 +19,11 @@ import {
 } from "../../core/mechanics/mechanic-value.js";
 
 export const ARMOR_CLASS_SCAFFOLD: readonly MechanicalScaffoldSlot[] = [
-    { id: "armor-class", label: "Armor Class", keys: ["defense.ac"], labels: ["Armor Class", "AC"] },
-    { id: "touch-armor-class", label: "Touch Armor Class", keys: ["defense.ac.touch"], labels: ["Touch", "Touch AC"] },
-    { id: "flat-footed-armor-class", label: "Flat-Footed Armor Class", keys: ["defense.ac.flat-footed"], labels: ["Flat-Footed", "Flat-Footed AC"] }
+    { id: "armor-class", label: "Armor Class", keys: ["ac.normal", "defense.ac"], labels: ["Armor Class", "AC"] },
+    { id: "touch-armor-class", label: "Touch Armor Class", keys: ["ac.touch", "defense.ac.touch"], labels: ["Touch", "Touch AC"] },
+    { id: "flat-footed-armor-class", label: "Flat-Footed Armor Class", keys: ["ac.flat-footed", "defense.ac.flat-footed"], labels: ["Flat-Footed", "Flat-Footed AC"] },
+    { id: "touch-flat-footed-armor-class", label: "Touch Flat-Footed Armor Class",
+        keys: ["ac.touch-flat-footed", "defense.ac.touch-flat-footed"], labels: ["Touch Flat-Footed AC"] }
 ];
 
 export const SECONDARY_DEFENSE_SCAFFOLD: readonly MechanicalScaffoldSlot[] = [
@@ -45,6 +47,8 @@ export function renderArmorClassQuickCard(
     const touch = findScaffoldValue(values, ARMOR_CLASS_SCAFFOLD[1], usedKeys);
     if (touch !== undefined) usedKeys.add(touch.key);
     const flatFooted = findScaffoldValue(values, ARMOR_CLASS_SCAFFOLD[2], usedKeys);
+    if (flatFooted !== undefined) usedKeys.add(flatFooted.key);
+    const touchFlatFooted = findScaffoldValue(values, ARMOR_CLASS_SCAFFOLD[3], usedKeys);
 
     const card = createElement("article", "dd-stat dd-stat--armor-class");
     card.setAttribute("data-armor-class-card", "true");
@@ -64,7 +68,12 @@ export function renderArmorClassQuickCard(
                 label: "Flat-Footed AC",
                 value: flatFooted === undefined ? "-" : formatMechanicalValue(flatFooted),
                 attributes: metricAttributes(flatFooted, ARMOR_CLASS_SCAFFOLD[2])
-            }
+            },
+            ...(touchFlatFooted === undefined ? [] : [{
+                label: "Touch Flat-Footed AC",
+                value: formatMechanicalValue(touchFlatFooted),
+                attributes: metricAttributes(touchFlatFooted, ARMOR_CLASS_SCAFFOLD[3])
+            }])
         ]
     }));
     return card;
@@ -80,6 +89,8 @@ export function renderArmorClassCombatCard(
     const touch = findScaffoldValue(values, ARMOR_CLASS_SCAFFOLD[1], usedKeys);
     if (touch !== undefined) usedKeys.add(touch.key);
     const flatFooted = findScaffoldValue(values, ARMOR_CLASS_SCAFFOLD[2], usedKeys);
+    if (flatFooted !== undefined) usedKeys.add(flatFooted.key);
+    const touchFlatFooted = findScaffoldValue(values, ARMOR_CLASS_SCAFFOLD[3], usedKeys);
 
     const card = createElement("article", "dd-combat-band__ac");
     card.setAttribute("data-armor-class-card", "true");
@@ -104,10 +115,12 @@ export function renderArmorClassCombatCard(
         renderArmorClassSecondary("Touch AC", touch, ARMOR_CLASS_SCAFFOLD[1]),
         renderArmorClassSecondary("Flat-Footed AC", flatFooted, ARMOR_CLASS_SCAFFOLD[2])
     );
+    if (touchFlatFooted !== undefined)
+        secondary.append(renderArmorClassSecondary("Touch Flat-Footed AC", touchFlatFooted, ARMOR_CLASS_SCAFFOLD[3]));
     layout.append(shield, secondary);
     card.append(layout);
 
-    const details = renderArmorClassDetails([primary, touch, flatFooted]);
+    const details = renderArmorClassDetails([primary, touch, flatFooted, touchFlatFooted]);
     if (details !== null) card.append(details);
     return card;
 }
@@ -221,7 +234,9 @@ function resolveArmorClassValues(
         values,
         ARMOR_CLASS_SCAFFOLD[2],
         usedKeys);
-    return [primary, touch, flatFooted];
+    if (flatFooted !== undefined) usedKeys.add(flatFooted.key);
+    const touchFlatFooted = findScaffoldValue(values, ARMOR_CLASS_SCAFFOLD[3], usedKeys);
+    return [primary, touch, flatFooted, touchFlatFooted];
 }
 
 function findPrimaryArmorClassValue(

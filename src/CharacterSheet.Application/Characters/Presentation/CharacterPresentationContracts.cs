@@ -237,7 +237,11 @@ public sealed record CompetencyPresentationView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? RankInputKey = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    int? AllocatedRanks = null);
+    int? AllocatedRanks = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    int? ActivityCheckModifier = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? ActivityCheckAbility = null);
 
 public sealed record CompetencyRelationshipPresentationView(
     string ParentKey,

@@ -575,23 +575,34 @@ public static class NativeCharacterPresentationBridge
             presentedTraining.Select(item => {
                 // Unknown training identities can influence training totals, not
                 // the independently resolved class proficiency or base abilities.
-                var total = trainingUnresolved
+                var isCompetency = item.Kind == "competency";
+                var activityTotal = trainingUnresolved
                     ? null : Numeric(values, item.Id + ".total", provisionalAbilityValues);
+                var level = isCompetency ? Numeric(values, item.Id + ".level") : null;
+                var nativeProficiency = isCompetency ? Numeric(values, item.Id + ".proficient") : null;
+                var total = item.IsFamily ? null : isCompetency ? level : activityTotal;
+                var taskAbility = isCompetency
+                    ? declaredCompetencyAbilities.GetValueOrDefault(item.Id) ??
+                        (verifiedTraining ? verified!.Competencies!.GetValueOrDefault(item.Id)?.Ability : null)
+                    : null;
                 return new CompetencyPresentationView(
                     item.Id, item.Name, (object?)total ?? "—",
-                    FormattedValue: total is null ? "Unresolved" :
-                        trainingBaseline ? $"{total.Value:+0;-0;0} (baseline)" : null,
+                    FormattedValue: item.IsFamily ? null : total is null ? "Unresolved" :
+                        trainingBaseline ? (isCompetency ? $"{total.Value} (baseline)" :
+                            $"{total.Value:+0;-0;0} (baseline)") :
+                        isCompetency ? total.Value.ToString() : $"{total.Value:+0;-0;0}",
                     Kind: item.Kind,
-                    Ranks: item.IsFamily ? null : storedRanks.GetValueOrDefault(item.Id),
+                    Ranks: item.IsFamily ? null : isCompetency ? (object?)level :
+                        storedRanks.GetValueOrDefault(item.Id),
                     // Composite totals derive from child results; an old task declaration
                     // for the parent must not masquerade as its governing ability.
-                    GoverningAbility: item.ComponentIds?.Count > 0 ? item.GoverningAbility :
+                    GoverningAbility: isCompetency ? null : item.ComponentIds?.Count > 0 ? item.GoverningAbility :
                         declaredSkillAbilities.GetValueOrDefault(item.Id) ??
-                        declaredCompetencyAbilities.GetValueOrDefault(item.Id) ??
-                        (verifiedTraining ? verified!.Skills!.GetValueOrDefault(item.Id)?.Ability ??
-                            verified.Competencies!.GetValueOrDefault(item.Id)?.Ability : null) ??
+                        (verifiedTraining ? verified!.Skills!.GetValueOrDefault(item.Id)?.Ability : null) ??
                         item.GoverningAbility,
-                    Training: trained.Contains(item.Id) ? "proficient" : null,
+                    Training: item.IsFamily ? null : isCompetency
+                        ? nativeProficiency == 1 ? "proficient" : nativeProficiency == 0 ? "not proficient" : null
+                        : trained.Contains(item.Id) ? "proficient" : !trainingBaseline && total is not null ? "not proficient" : null,
                     SourceAttributions: sourceGrants.Where(grant => ReadText(grant, "targetId") == item.Id)
                         .Select(grant => new SourceAttributionPresentationView(
                             ReadText(grant, "occurrenceId") + ":" + ReadText(grant, "grantPath"),
@@ -610,7 +621,9 @@ public static class NativeCharacterPresentationBridge
                     PresentationCategory: item.Kind is "skill" or "skill-family" ? "skill" : "competency",
                     RankInputKey: item.SupportsRanks == false ? null : item.Id,
                     AllocatedRanks: item.IsFamily || item.SupportsRanks == false ? null :
-                        allocatedRanks.GetValueOrDefault(item.Id));
+                        allocatedRanks.GetValueOrDefault(item.Id),
+                    ActivityCheckModifier: isCompetency ? activityTotal : null,
+                    ActivityCheckAbility: taskAbility);
             }).ToArray(),
             presentedTraining.Where(item => item.ComponentIds?.Count > 0)
                 .Select(item => new CompetencyRelationshipPresentationView(
@@ -675,10 +688,9 @@ public static class NativeCharacterPresentationBridge
             ExplainCheck("save:save." + save, Display(save) + " Save", "save." + save,
                 savesUnresolved, "The governing ability or native saving throw progression is unavailable.");
         ExplainCheck("initiative", "Initiative", "initiative", initiativeUnresolved, "Enter Dexterity and review applicable conditions.");
-        foreach (var item in presentedTraining.Where(item => !item.IsFamily))
+        foreach (var item in presentedTraining.Where(item => !item.IsFamily && item.Kind != "competency"))
             ExplainCheck("training:" + item.Id, item.Name, item.Id + ".total", trainingUnresolved,
-                item.Kind == "competency" ? "Choose the task ability and review the Competency training."
-                    : "Review the governing ability, training, and component Skills.");
+                "Review the governing ability, training, and component Skills.");
         var mechanics = new CharacterMechanicsPresentationView(
             Defenses: defenses.Count == 0 ? null : new DefenseGroupPresentationView(defenses,
                 defenses.Any(d => d.Key == "ac.normal") ? "ac.normal" : null),

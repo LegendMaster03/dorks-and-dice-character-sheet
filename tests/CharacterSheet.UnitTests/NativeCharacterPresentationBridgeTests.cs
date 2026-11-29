@@ -394,7 +394,7 @@ public sealed class NativeCharacterPresentationBridgeTests
         Assert.Equal(14, Assert.Single(result.Mechanics!.AbilityValues!).EffectiveValue);
         Assert.Equal(2, Assert.Single(result.Mechanics.Training!).EffectiveValue);
         Assert.Equal("+3 (baseline)", result.Mechanics.Competencies!.Entries.First(e => e.Key == "skill.arcana").FormattedValue);
-        Assert.Equal("Unresolved", result.Mechanics.Competencies!.Entries.First(e => e.Key == "competency.alchemy").FormattedValue);
+        Assert.Equal(0, result.Mechanics.Competencies!.Entries.First(e => e.Key == "competency.alchemy").EffectiveValue);
     }
 
     [Fact]
@@ -611,7 +611,10 @@ public sealed class NativeCharacterPresentationBridgeTests
         Assert.Equal(3, skill.EffectiveValue);
         var competency = Assert.Single(items, item => item.PresentationCategory == "competency");
         Assert.Equal("Alchemy", competency.Label);
-        Assert.Equal("Unresolved", competency.FormattedValue);
+        Assert.Equal(0, competency.EffectiveValue);
+        Assert.Equal("0", competency.FormattedValue);
+        Assert.Equal("not proficient", competency.Training);
+        Assert.Null(competency.ActivityCheckModifier);
         Assert.Equal("competency.alchemy", competency.RankInputKey);
     }
 
@@ -928,6 +931,8 @@ public sealed class NativeCharacterPresentationBridgeTests
                     ["proficiency.bonus"] = new { status = "resolved", value = 2 },
                     ["skill.arcana.total"] = new { status = "resolved", value = 3 },
                     ["competency.alchemy.total"] = new { status = "unsupported", value = (int?)null },
+                    ["competency.alchemy.level"] = new { status = "resolved", value = request.GetProperty("competencies").GetProperty("competency.alchemy").GetProperty("ranks").GetInt32() },
+                    ["competency.alchemy.proficient"] = new { status = "resolved", value = request.GetProperty("competencies").GetProperty("competency.alchemy").GetProperty("proficient").GetBoolean() ? 1 : 0 },
                     ["ac.normal"] = new { status = "unsupported", value = (int?)null }
                 },
                 issues = new[] { new { code = "defense-input-required" } },

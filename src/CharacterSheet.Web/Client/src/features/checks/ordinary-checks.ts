@@ -45,11 +45,14 @@ export function ordinaryCheckTargets(mechanics: CharacterMechanicsView | null): 
     for (const competency of mechanics?.competencies?.entries ?? []) {
         // A family is a container, not an individual check. Unresolved native
         // training and unknown ability values do not become a zero modifier.
-        if (!competency.isFamily && numeric(competency.effectiveValue))
+        const isCompetency = competency.key.startsWith("competency.");
+        const modifier = isCompetency ? competency.activityCheckModifier : competency.effectiveValue;
+        if (!competency.isFamily && numeric(modifier))
             result.push({ key: "training:" + competency.key,
-                label: competency.label + (competency.formattedValue?.endsWith(" (baseline)") ? " (baseline)" : ""),
-                modifier: competency.effectiveValue, appliesTo: "ability-check",
-                ability: competency.governingAbility });
+                label: competency.label + (isCompetency ? " activity check" : "") +
+                    (competency.formattedValue?.endsWith(" (baseline)") ? " (baseline)" : ""),
+                modifier, appliesTo: "ability-check",
+                ability: isCompetency ? competency.activityCheckAbility : competency.governingAbility });
     }
     return result;
 }
@@ -98,7 +101,8 @@ export function renderOrdinaryChecks(
                 ability.append(option);
             }
             function showCurrent(): void {
-                ability.value = trainingTasks.find(entry => entry.key === competency.value)?.governingAbility ?? "";
+                const entry = trainingTasks.find(entry => entry.key === competency.value);
+                ability.value = entry?.activityCheckAbility ?? entry?.governingAbility ?? "";
             }
             showCurrent();
             competency.addEventListener("change", showCurrent);
