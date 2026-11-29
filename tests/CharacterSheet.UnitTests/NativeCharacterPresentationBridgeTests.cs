@@ -654,6 +654,37 @@ public sealed class NativeCharacterPresentationBridgeTests
     }
 
     [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    public async Task ManualOccurrencesPreserveIndependentNativeValues(bool equipped, bool attuned, bool condition)
+    {
+        var gateway = new FixtureGateway();
+        var entry = new CharacterAdvancementEntryView(Guid.NewGuid(), 0, "class", "class.warlock", null, Now, Now, 1);
+        var build = Build(entry) with { BaseAbilityScoreInputs = [
+            new BaseAbilityScoreInputView(Guid.NewGuid(), "strength", 14, Now, Now)] };
+        var state = new CharacterStateView(build.CharacterId, false, 5,
+            new CharacterDeathSavesView(0, 0),
+            [new CharacterInventoryItemOccurrenceView(Guid.NewGuid(), null, Now,
+                IsEquipped: equipped, IsAttuned: attuned, CustomName: "Manual item")], [],
+            condition ? [new CharacterConditionOccurrenceView(Guid.NewGuid(), null, "Reminder",
+                null, null, null, null, null, Now, Now)] : [],
+            HitPointGains: [new CharacterHitPointGainStateView(Guid.NewGuid(), entry.Id, 1, 8, Now, Now)]);
+        var origin = new VerifiedOriginProjectionContext("first-party-001", Fingerprint,
+            new VerifiedOriginIntrinsics("humanoid", "medium", 30), CommittedRevision: 1,
+            NumericCoverage: new(true, true, true, true, true, true));
+        var result = await NativeCharacterPresentationBridge.ProjectAsync(gateway, build, state,
+            CancellationToken.None, true, origin, 1);
+        Assert.Equal(14, Assert.Single(result.Mechanics!.AbilityValues!).EffectiveValue);
+        Assert.Equal(10, Assert.Single(result.Mechanics.HealthTracks!).Maximum);
+        Assert.Equal(30, Assert.Single(result.Mechanics.Movement!).EffectiveValue);
+        Assert.Empty(gateway.LastConditionIds);
+        Assert.Contains(condition ? "manual-adjudication:conditions" : "manual-adjudication:equipment",
+            result.Diagnostics!);
+    }
+
+    [Theory]
     [InlineData("class.warlock", 1, 8, true)]
     [InlineData("class.warlock", 5, 8, true)]
     [InlineData("class.rogue", 1, 9, false)]
