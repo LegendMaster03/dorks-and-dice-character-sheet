@@ -209,11 +209,13 @@ def run_browser():
             return {v["key"]: v["effectiveValue"] for v in presentation(label)["defenses"]["values"]}
 
         before = armor("medium-unarmored")
-        assert before["ac.normal"] == 12 and before["ac.touch"] == 12, before
+        assert before == {"ac.normal": 12, "ac.touch": 12,
+                          "ac.flat-footed": 10, "ac.touch-flat-footed": 10}, before
         request(page, "declared-armor", char_api + "/state/rules-inputs", "PUT",
                 {"kind": "integerFact", "key": "native-defense.armor", "integerValue": 4}, 200)
         after = armor("declared-armor-projection")
-        assert after["ac.normal"] == 16 and after["ac.touch"] == 12, after
+        assert after == {"ac.normal": 16, "ac.touch": 12,
+                         "ac.flat-footed": 14, "ac.touch-flat-footed": 10}, after
         event("native-unarmored-and-manual-defense", True)
 
         request(page, "cooking-task-ability", char_api + "/state/rules-inputs", "PUT",
@@ -250,6 +252,12 @@ def run_browser():
                 "abilityValues": view["abilityValues"],
                 "savingThrows": view["savingThrows"],
                 "combatFundamentals": view["combatFundamentals"],
+                "movement": view.get("movement"),
+                "healthTracks": view.get("healthTracks"),
+                "training": {entry["key"]: entry["effectiveValue"]
+                             for entry in view["competencies"]["entries"]},
+                "defenses": {entry["key"]: entry["effectiveValue"]
+                             for entry in view["defenses"]["values"]},
             }
         expected_primary = primary("before-manual-state")
         state = request(page, "manual-item-add", inventory_url, "POST",
@@ -267,9 +275,34 @@ def run_browser():
                         {"customName": "QA table reminder"}, 200)
         condition = next(x for x in state["conditions"] if x.get("customName") == "QA table reminder")
         assert primary("manual-condition-projection") == expected_primary
+        page.reload()
+        page.locator('[data-character-sheet-state="rich-character"]').wait_for()
+        expect(check).to_be_attached(timeout=45000)
+        if panel.get_attribute("open") is None:
+            panel.locator("summary").first.click()
+        check.select_option("ability:strength")
+        panel.get_by_label("Check roll mode").select_option("automatic")
+        panel.get_by_role("button", name="Roll", exact=True).click()
+        expect(result).to_contain_text("player-declared roll mode", timeout=45000)
+        panel.get_by_label("Check roll mode").select_option("normal")
+        panel.get_by_role("button", name="Roll", exact=True).click()
+        expect(result).to_contain_text("Strength Check: d20")
         request(page, "manual-condition-remove", conditions_url + "/" + condition["id"], "DELETE")
         assert primary("manual-condition-removed-projection") == expected_primary
-        event("independent-primary-stats-through-manual-state", True)
+        state = request(page, "native-condition-state", char_api + "/state")
+        poisoned = next(x for x in state["conditions"] if x.get("ruleConceptKey") == "condition.poisoned")
+        request(page, "native-condition-remove", conditions_url + "/" + poisoned["id"], "DELETE")
+        assert primary("native-condition-removed-projection") == expected_primary
+        page.reload()
+        page.locator('[data-character-sheet-state="rich-character"]').wait_for()
+        expect(check).to_be_attached(timeout=45000)
+        if panel.get_attribute("open") is None:
+            panel.locator("summary").first.click()
+        check.select_option("ability:strength")
+        panel.get_by_label("Check roll mode").select_option("automatic")
+        panel.get_by_role("button", name="Roll", exact=True).click()
+        expect(result).to_contain_text("Strength Check: d20")
+        event("independent-primary-stats-through-manual-state-and-condition-removal", True)
 
         for key in ("skill.hide", "skill.move-silently"):
             request(page, "declare-task-" + key, char_api + "/state/rules-inputs", "PUT",
@@ -295,6 +328,19 @@ def run_browser():
             for key in ("skill.hide", "skill.move-silently", "competency.cooking"):
                 assert entries[key]["effectiveValue"] == 2, entries[key]
         event("independent-life-experience-training-and-nested-skills", True)
+
+        # Retained invalid choice evidence must not discard otherwise valid
+        # fixed source benefits. It remains visible for explicit review.
+        draft = request(page, "life-read-stale-choice", life_url)
+        proposal = draft["proposal"]
+        proposal["selections"]["upbringing.giant-foundling/stale-choice"] = ["skill.insight"]
+        request(page, "life-save-stale-choice", life_url, "PUT",
+                {"expectedRevision": draft["revision"], "rulesetId": catalog["rulesetId"],
+                 "fingerprint": fingerprint, "proposal": proposal}, 200)
+        entries = {x["key"]: x for x in presentation("life-projection-stale-choice")["competencies"]["entries"]}
+        assert entries["skill.intimidation"]["effectiveValue"] == 4, entries["skill.intimidation"]
+        assert entries["skill.insight"]["effectiveValue"] == 2, entries["skill.insight"]
+        event("stale-life-choice-preserves-unaffected-training", True)
 
 
 
