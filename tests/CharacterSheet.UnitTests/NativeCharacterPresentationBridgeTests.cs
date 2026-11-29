@@ -565,10 +565,13 @@ public sealed class NativeCharacterPresentationBridgeTests
         Assert.Equal(["patron.warlock.fiend"], selected.Ids);
     }
 
-    [Fact]
-    public async Task NativeResourceProjectionKeepsPactSlotsAndSpellSlotsSeparate()
+    [Theory]
+    [InlineData("short-rest")]
+    [InlineData("long-rest")]
+    [InlineData("short-or-long-rest")]
+    public async Task NativeResourceProjectionKeepsPactSlotsAndSpellSlotsSeparate(string recovery)
     {
-        var gateway = new FixtureGateway { IncludeResources = true };
+        var gateway = new FixtureGateway { IncludeResources = true, PactRecovery = recovery };
         var occurrence = new CharacterAdvancementEntryView(
             Guid.NewGuid(), 0, "class", "class.warlock", null, Now, Now, 1);
         var state = new CharacterStateView(
@@ -586,6 +589,7 @@ public sealed class NativeCharacterPresentationBridgeTests
         Assert.Equal("resource.pact-magic", pactResource.Key);
         Assert.Equal(1, pactResource.Current);
         Assert.Equal(2, pactResource.Maximum);
+        Assert.Equal(recovery, pactResource.RecoveryProcedureKey);
         var slots = Assert.Single(profiles, profile => profile.Key == "native.spell-slots");
         Assert.Equal("resource.spell-slot.1", Assert.Single(slots.Resources!).Key);
         Assert.Null(Assert.Single(slots.Resources!).RecoveryProcedureKey);
@@ -843,6 +847,7 @@ public sealed class NativeCharacterPresentationBridgeTests
         public int Calls { get; private set; }
         public bool ReturnClass { get; init; } = true;
         public bool IncludeResources { get; init; }
+        public string PactRecovery { get; init; } = "short-or-long-rest";
         public bool IncludeHierarchy { get; init; }
         public Dictionary<string, int> LastCurrentResources { get; private set; } = [];
         public string? LastAdvancementClassId { get; private set; }
@@ -930,7 +935,7 @@ public sealed class NativeCharacterPresentationBridgeTests
                 resources = IncludeResources
                     ? new[] {
                         new { id = "resource.pact-magic", maximum = 2,
-                            current = (int?)1, recovery = "short-or-long-rest",
+                            current = (int?)1, recovery = PactRecovery,
                             spellLevel = (int?)1 },
                         new { id = "resource.spell-slot.1", maximum = 4,
                             current = (int?)null, recovery = "unsupported",
