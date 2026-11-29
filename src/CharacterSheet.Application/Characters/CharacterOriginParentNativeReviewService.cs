@@ -63,7 +63,8 @@ public sealed record CharacterOriginParentNativeReviewResult(
     // heritability proof, never included in the endpoint response.
     [property: JsonIgnore] CharacterOriginParentInitialEvidence? PersistenceEvidence = null,
     [property: JsonIgnore] JsonElement? EvaluatedPrimaryProjectionCoverage = null,
-    [property: JsonIgnore] JsonElement? EvaluatedInnateSpells = null);
+    [property: JsonIgnore] JsonElement? EvaluatedInnateSpells = null,
+    [property: JsonIgnore] JsonElement? EvaluatedSkillProficiencies = null);
 
 public sealed class CharacterOriginParentNativeReviewService(
     CharacterOriginParentSnapshotService snapshots,
@@ -199,6 +200,9 @@ public sealed class CharacterOriginParentNativeReviewService(
                 response.RootElement.TryGetProperty("innateSpells", out var evaluatedSpells) &&
                 evaluatedSpells.ValueKind == JsonValueKind.Object
                 ? evaluatedSpells.Clone() : (JsonElement?)null;
+            var skillProficiencies = response.RootElement.TryGetProperty("skillProficiencies", out var skillView) &&
+                skillView.ValueKind == JsonValueKind.Object
+                ? skillView.Clone() : (JsonElement?)null;
             var evidence = new CharacterOriginParentInitialEvidence(
                 saved.Fingerprint, saved.UpdatedAt, revision, draft.ProposalJson,
                 draft.Fingerprint, draft.UpdatedAt,
@@ -206,7 +210,7 @@ public sealed class CharacterOriginParentNativeReviewService(
             return new(CharacterOriginParentNativeReviewStatus.Ready,
                 new(parentCharacterId, saved.RulesetId, saved.Revision,
                     latestFingerprint!, proposalId!), intrinsics, vision,
-                verifiedProfile, evidence, coverage, innateSpells);
+                verifiedProfile, evidence, coverage, innateSpells, skillProficiencies);
         }
         catch (JsonException)
         {

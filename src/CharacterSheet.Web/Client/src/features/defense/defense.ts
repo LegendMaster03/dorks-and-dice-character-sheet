@@ -19,9 +19,11 @@ import {
 } from "../../core/mechanics/mechanic-value.js";
 
 export const ARMOR_CLASS_SCAFFOLD: readonly MechanicalScaffoldSlot[] = [
-    { id: "armor-class", label: "Armor Class", keys: ["defense.ac"], labels: ["Armor Class", "AC"] },
-    { id: "touch-armor-class", label: "Touch Armor Class", keys: ["defense.ac.touch"], labels: ["Touch", "Touch AC"] },
-    { id: "flat-footed-armor-class", label: "Flat-Footed Armor Class", keys: ["defense.ac.flat-footed"], labels: ["Flat-Footed", "Flat-Footed AC"] }
+    { id: "armor-class", label: "Armor Class", keys: ["ac.normal", "defense.ac"], labels: ["Armor Class", "AC"] },
+    { id: "touch-armor-class", label: "Touch Armor Class", keys: ["ac.touch", "defense.ac.touch"], labels: ["Touch", "Touch AC"] },
+    { id: "flat-footed-armor-class", label: "Flat-Footed Armor Class", keys: ["ac.flat-footed", "defense.ac.flat-footed"], labels: ["Flat-Footed", "Flat-Footed AC"] },
+    { id: "touch-flat-footed-armor-class", label: "Touch Flat-Footed Armor Class",
+        keys: ["ac.touch-flat-footed", "defense.ac.touch-flat-footed"], labels: ["Touch Flat-Footed AC"] }
 ];
 
 export const SECONDARY_DEFENSE_SCAFFOLD: readonly MechanicalScaffoldSlot[] = [
@@ -45,26 +47,33 @@ export function renderArmorClassQuickCard(
     const touch = findScaffoldValue(values, ARMOR_CLASS_SCAFFOLD[1], usedKeys);
     if (touch !== undefined) usedKeys.add(touch.key);
     const flatFooted = findScaffoldValue(values, ARMOR_CLASS_SCAFFOLD[2], usedKeys);
+    if (flatFooted !== undefined) usedKeys.add(flatFooted.key);
+    const touchFlatFooted = findScaffoldValue(values, ARMOR_CLASS_SCAFFOLD[3], usedKeys);
 
     const card = createElement("article", "dd-stat dd-stat--armor-class");
     card.setAttribute("data-armor-class-card", "true");
 
     card.append(renderSplitStat({
-        label: "Armor Class",
+        label: qualifiedLabel("Armor Class", primary),
         primaryValue: primary === undefined ? "-" : formatMechanicalValue(primary),
         primaryAttributes: metricAttributes(primary, ARMOR_CLASS_SCAFFOLD[0]),
         className: "dd-armor-class__presentation",
         secondary: [
             {
-                label: "Touch AC",
+                label: qualifiedLabel("Touch AC", touch),
                 value: touch === undefined ? "-" : formatMechanicalValue(touch),
                 attributes: metricAttributes(touch, ARMOR_CLASS_SCAFFOLD[1])
             },
             {
-                label: "Flat-Footed AC",
+                label: qualifiedLabel("Flat-Footed AC", flatFooted),
                 value: flatFooted === undefined ? "-" : formatMechanicalValue(flatFooted),
                 attributes: metricAttributes(flatFooted, ARMOR_CLASS_SCAFFOLD[2])
-            }
+            },
+            ...(touchFlatFooted === undefined ? [] : [{
+                label: qualifiedLabel("Touch Flat-Footed AC", touchFlatFooted),
+                value: formatMechanicalValue(touchFlatFooted),
+                attributes: metricAttributes(touchFlatFooted, ARMOR_CLASS_SCAFFOLD[3])
+            }])
         ]
     }));
     return card;
@@ -80,11 +89,13 @@ export function renderArmorClassCombatCard(
     const touch = findScaffoldValue(values, ARMOR_CLASS_SCAFFOLD[1], usedKeys);
     if (touch !== undefined) usedKeys.add(touch.key);
     const flatFooted = findScaffoldValue(values, ARMOR_CLASS_SCAFFOLD[2], usedKeys);
+    if (flatFooted !== undefined) usedKeys.add(flatFooted.key);
+    const touchFlatFooted = findScaffoldValue(values, ARMOR_CLASS_SCAFFOLD[3], usedKeys);
 
     const card = createElement("article", "dd-combat-band__ac");
     card.setAttribute("data-armor-class-card", "true");
     card.setAttribute("data-armor-class-location", "combat");
-    card.append(createElement("h3", "dd-combat-band__heading", "Armor Class"));
+    card.append(createElement("h3", "dd-combat-band__heading", qualifiedLabel("Armor Class", primary)));
 
     const layout = createElement("div", "dd-combat-ac__layout");
     const shield = createElement("div", "dd-combat-ac__shield");
@@ -104,10 +115,12 @@ export function renderArmorClassCombatCard(
         renderArmorClassSecondary("Touch AC", touch, ARMOR_CLASS_SCAFFOLD[1]),
         renderArmorClassSecondary("Flat-Footed AC", flatFooted, ARMOR_CLASS_SCAFFOLD[2])
     );
+    if (touchFlatFooted !== undefined)
+        secondary.append(renderArmorClassSecondary("Touch Flat-Footed AC", touchFlatFooted, ARMOR_CLASS_SCAFFOLD[3]));
     layout.append(shield, secondary);
     card.append(layout);
 
-    const details = renderArmorClassDetails([primary, touch, flatFooted]);
+    const details = renderArmorClassDetails([primary, touch, flatFooted, touchFlatFooted]);
     if (details !== null) card.append(details);
     return card;
 }
@@ -159,7 +172,7 @@ function renderArmorClassSecondary(
         row.setAttribute(name, attribute);
     }
     row.append(
-        createElement("span", "dd-combat-ac__secondary-label", label),
+        createElement("span", "dd-combat-ac__secondary-label", qualifiedLabel(label, value)),
         createElement(
             "strong",
             "dd-combat-ac__secondary-value",
@@ -221,7 +234,9 @@ function resolveArmorClassValues(
         values,
         ARMOR_CLASS_SCAFFOLD[2],
         usedKeys);
-    return [primary, touch, flatFooted];
+    if (flatFooted !== undefined) usedKeys.add(flatFooted.key);
+    const touchFlatFooted = findScaffoldValue(values, ARMOR_CLASS_SCAFFOLD[3], usedKeys);
+    return [primary, touch, flatFooted, touchFlatFooted];
 }
 
 function findPrimaryArmorClassValue(
@@ -236,6 +251,10 @@ function findPrimaryArmorClassValue(
         if (primary !== undefined) return primary;
     }
     return findScaffoldValue(values, ARMOR_CLASS_SCAFFOLD[0], usedKeys);
+}
+
+function qualifiedLabel(label: string, value: CalculatedMechanicalValueView | undefined): string {
+    return value?.label.endsWith(" (baseline)") ? label + " (baseline)" : label;
 }
 
 function metricAttributes(

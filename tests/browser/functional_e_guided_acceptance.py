@@ -47,13 +47,43 @@ def run_browser():
             assert result["activeGrants"] is False
             return result
 
-        for name in ("direct", "red", "mixed"):
+        for name in ("direct", "red", "mixed", "drow"):
             request(page, "bootstrap-" + name, API + "/characters/" + ids[name] + "/sheet",
                     "POST", {}, 200)
         catalog = request(page, "native-catalog", API + "/native-rules/ruleset")
         fingerprint = catalog["fingerprint"]
         methods = request(page, "native-methods", API + "/native-rules/origins/methods?" +
                           urlencode({"fingerprint": fingerprint}))["methods"]
+
+        # Fresh disposable character: reproduce the Infernal initialization path
+        # through the actual owner UI, native Core, and PostgreSQL ledger.
+        open_guided("drow")
+        step("class")
+        page.locator('[data-builder-choice="startingClass"]').get_by_role("button", name="Choose", exact=True).click()
+        page.locator('[data-rule-chooser="startingClass"]').get_by_role("button", name="Rogue", exact=True).click()
+        step("species")
+        page.get_by_label("Search Species and Ancestries").fill("Infernal Tiefling")
+        page.get_by_role("button", name="Infernal Tiefling", exact=True).click()
+        save_draft("drow", lambda: page.get_by_role("button", name="Select preset", exact=True).click())
+        size = page.get_by_role("checkbox", name="Medium", exact=True)
+        expect(size).to_be_enabled()
+        save_draft("drow", size.click)
+        ability = page.get_by_role("checkbox", name="Charisma", exact=True)
+        expect(ability).to_be_enabled()
+        save_draft("drow", ability.click)
+        page.get_by_role("button", name="Activate Native Origin").click()
+        page.get_by_text("Origin construction is committed at revision 1", exact=False).wait_for()
+        ledger_url = API + "/characters/" + ids["drow"] + "/state/innate-spells"
+        assert request(page, "infernal-before-initialize", ledger_url)["ledger"] is None
+        applied = request(page, "infernal-initialize", ledger_url, "POST",
+                          {"action": "initialize", "grantId": None, "expectedRevision": None})
+        assert applied["status"] == "Applied" and applied["revision"] == 0, applied
+        initialized = request(page, "infernal-initialized", ledger_url)
+        assert initialized["ledger"]["characterLevel"] == 1, initialized
+        assert initialized["ledger"]["remainingFreeCasts"] == {}, initialized
+        page.reload()
+        assert request(page, "infernal-reload", ledger_url)["ledger"] == initialized["ledger"]
+        event("infernal-initialization-and-persistence", True)
 
         open_guided("direct")
         class_nav = page.locator('[data-guided-builder-section="class"]')
@@ -120,7 +150,15 @@ def run_browser():
         expect(save).to_be_enabled()
         save.click()
         dialog.get_by_role("button", name="Done", exact=True).click()
-        expect(class_nav).to_have_attribute("data-guided-builder-status", "resolved")
+        # Authored starting-class Skill slots are now actual native choices.
+        # Choose distinct skills that will not overlap the later Life Experiences.
+        for index, value in enumerate(("skill.religion", "skill.investigation")):
+            card = page.locator('[data-rule-choice-key^="native-class-skill."]').nth(index)
+            expect(card).to_be_visible()
+            card.locator("select").select_option(value)
+            card.get_by_role("button", name="Choose", exact=True).click()
+            expect(card).to_have_attribute("data-rule-choice-state", "resolved", timeout=45000)
+        expect(class_nav).to_have_attribute("data-guided-builder-status", "resolved", timeout=45000)
         snapshot("functional-e-completed-class")
         step("review")
         expect(page.locator("[data-establishment-review]")).to_have_attribute("data-establishment-review", "not-recorded")
@@ -223,7 +261,22 @@ def run_browser():
                  "textValue": "intelligence"}, 200)
         mechanics = presentation("declared-cooking-projection")
         cooking = next(x for x in mechanics["competencies"]["entries"] if x["key"] == "competency.cooking")
-        assert cooking["effectiveValue"] == 2, cooking
+        assert cooking["effectiveValue"] == 0, cooking
+        assert cooking["activityCheckModifier"] == 2, cooking
+        assert cooking["activityCheckAbility"] == "intelligence", cooking
+        # A transient task read uses a different ability without changing
+        # persistent level, ordinary Skill defaults, or the saved declaration.
+        before_task = request(page, "before-transient-task", char_api + "/state")
+        transient = request(page, "transient-cooking", char_api + "/presentation?" +
+            urlencode({"taskTrainingKey": "competency.cooking", "taskAbility": "strength"}))["mechanics"]
+        cooking = next(x for x in transient["competencies"]["entries"] if x["key"] == "competency.cooking")
+        assert cooking["effectiveValue"] == 0 and cooking["activityCheckModifier"] == 0, cooking
+        assert cooking["activityCheckAbility"] == "strength", cooking
+        after_task = request(page, "after-transient-task", char_api + "/state")
+        assert before_task["rulesInputs"] == after_task["rulesInputs"], after_task
+        ordinary = presentation("ordinary-cooking-after-task")
+        cooking = next(x for x in ordinary["competencies"]["entries"] if x["key"] == "competency.cooking")
+        assert cooking["activityCheckAbility"] == "intelligence" and cooking["activityCheckModifier"] == 2, cooking
         event("competency-task-ability-native-calculation", True)
 
         request(page, "initialize-pact-magic", char_api + "/state/rules-inputs", "PUT",
@@ -337,8 +390,10 @@ def run_browser():
                                   "selections": {}, "startingItemIds": {}}}, 200)
             entries = {x["key"]: x for x in presentation("life-projection-" + label)["competencies"]["entries"]}
             assert entries["skill.intimidation"]["effectiveValue"] == intimidation, entries["skill.intimidation"]
-            for key in ("skill.hide", "skill.move-silently", "competency.cooking"):
+            for key in ("skill.hide", "skill.move-silently"):
                 assert entries[key]["effectiveValue"] == 2, entries[key]
+            assert entries["competency.cooking"]["effectiveValue"] == 0, entries["competency.cooking"]
+            assert entries["competency.cooking"]["activityCheckModifier"] == 2, entries["competency.cooking"]
         event("independent-life-experience-training-and-nested-skills", True)
 
         # Retained invalid choice evidence must not discard otherwise valid
@@ -353,6 +408,36 @@ def run_browser():
         assert entries["skill.intimidation"]["effectiveValue"] == 4, entries["skill.intimidation"]
         assert entries["skill.insight"]["effectiveValue"] == 2, entries["skill.insight"]
         event("stale-life-choice-preserves-unaffected-training", True)
+
+        for background in ("background.sage", "background.criminal"):
+            draft = request(page, "street-raised-draft-" + background, life_url)
+            selections = {
+                "upbringing.street-raised/street-raised-formative-skill": ["skill.stealth"],
+                "upbringing.street-raised/street-raised-community-competency": ["cooking"]
+            }
+            if background == "background.criminal":
+                selections["upbringing.street-raised/street-raised-formative-skill/duplicate-skill"] = ["skill.hide"]
+            request(page, "street-raised-save-" + background, life_url, "PUT",
+                    {"expectedRevision": draft["revision"], "rulesetId": catalog["rulesetId"],
+                     "fingerprint": fingerprint,
+                     "proposal": {"upbringingId": "upbringing.street-raised", "backgroundId": background,
+                                  "selections": selections, "startingItemIds": {}}}, 200)
+            view = presentation("street-raised-projection-" + background)
+            entries = {x["key"]: x for x in view["competencies"]["entries"]}
+            assert entries["competency.cooking"]["effectiveValue"] == 0, entries["competency.cooking"]
+            assert entries["competency.cooking"]["training"] == "proficient", entries["competency.cooking"]
+            assert entries["competency.cooking"]["activityCheckModifier"] == 4, entries["competency.cooking"]
+            assert entries["skill.religion"]["effectiveValue"] == 4, entries["skill.religion"]
+            if background == "background.sage":
+                for key in ("skill.arcana", "skill.history"):
+                    assert entries[key]["effectiveValue"] == 4, entries[key]
+                assert any(feature["label"] == "Researcher" for feature in view["features"])
+            else:
+                assert entries["skill.hide"]["effectiveValue"] == 4, entries["skill.hide"]
+                assert entries["skill.move-silently"]["effectiveValue"] == 2, entries["skill.move-silently"]
+            assert any(feature["label"] == "Urban Navigation" for feature in view["features"])
+        event("street-raised-sage-criminal-training-and-features", True)
+
 
 
 

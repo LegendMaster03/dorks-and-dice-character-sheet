@@ -14,6 +14,7 @@ import {
     renderRecoveryControls,
     renderSavingThrowsCard
 } from "../.test-dist/ui/mechanics-components.js";
+import { ordinaryCheckTargets } from "../.test-dist/features/checks/ordinary-checks.js";
 import { renderChecksAndProceduresPresentation, renderProcedure } from "../.test-dist/ui/procedure-components.js";
 import { getSafeExternalSourceUrl, renderSourceAttributions } from "../.test-dist/ui/source-attribution.js";
 
@@ -507,4 +508,31 @@ test("source attribution only links valid HTTPS external URLs and retains invali
     assert.match(visibleText(rendered), /Unsafe source/);
     assert.match(visibleText(rendered), /Attribution remains/);
     assert.match(visibleText(rendered), /Malformed source/);
+});
+
+
+test("native AC profile identities survive baseline-qualified labels", () => {
+    const card = renderArmorClassQuickCard({
+        defenses: { primaryKey: "ac.normal", values: [
+            mechanical("ac.normal", "Armor Class (baseline)", "12"),
+            mechanical("ac.touch", "Touch AC (baseline)", "12"),
+            mechanical("ac.flat-footed", "Flat-Footed AC (baseline)", "10"),
+            mechanical("ac.touch-flat-footed", "Touch Flat-Footed AC (baseline)", "10")
+        ] }
+    });
+    for (const key of ["ac.normal", "ac.touch", "ac.flat-footed", "ac.touch-flat-footed"])
+        assert.equal(byAttribute(card, "data-mechanic-key", key).length, 1);
+});
+
+test("persistent Competency levels are not ordinary check modifiers", () => {
+    const targets = ordinaryCheckTargets({ competencies: { entries: [
+        { key: "skill.arcana", label: "Arcana", effectiveValue: 3 },
+        { key: "competency.cooking", label: "Cooking", effectiveValue: 0 },
+        { key: "competency.smithing", label: "Smithing", effectiveValue: 2,
+            activityCheckModifier: 5, activityCheckAbility: "intelligence" }
+    ] } });
+    assert.deepEqual(targets.map(target => [target.key, target.modifier]), [
+        ["training:skill.arcana", 3], ["training:competency.smithing", 5]
+    ]);
+    assert.equal(targets[1].ability, "intelligence");
 });

@@ -41,9 +41,12 @@ export function buildCharacterPresentationUrl(
 export async function loadCharacterPresentation(
     environment: HostEnvironment,
     characterId: string,
-    fetcher: FetchLike = window.fetch.bind(window)
+    fetcher: FetchLike = window.fetch.bind(window),
+    task?: { trainingKey: string; ability: string }
 ): Promise<CharacterPresentationResponse> {
-    const response = await fetcher(buildCharacterPresentationUrl(environment, characterId), {
+    const url = buildCharacterPresentationUrl(environment, characterId);
+    const query = task ? "?" + new URLSearchParams({ taskTrainingKey: task.trainingKey, taskAbility: task.ability }) : "";
+    const response = await fetcher(url + query, {
         method: "GET",
         headers: { Accept: "application/json" }
     });

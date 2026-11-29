@@ -4,6 +4,8 @@
  */
 import { renderInnateLedger } from "./features/spells/innate-ledger.js";
 import { resolveNativeOrdinaryCheckMode } from "./rules-core-native-api.js";
+import { loadCharacterPresentation } from "./character-presentation-api.js";
+import { ordinaryCheckTargets } from "./features/checks/ordinary-checks.js";
 import "./styles.css";
 import { createInitialState } from "./app-state.js";
 import {
@@ -228,6 +230,17 @@ function renderWorkspace(
                     return Promise.reject(new Error("Character conditions are unavailable. Reload the sheet."));
                 return resolveNativeOrdinaryCheckMode(environment,
                     state.routine.state.conditions.map(condition => condition.ruleConceptKey), target, fearVisibility);
+            },
+            resolveTaskCheck: async (trainingKey, ability) => {
+                const projection = await loadCharacterPresentation(environment, character.characterId,
+                    undefined, { trainingKey, ability });
+                const entry = ordinaryCheckTargets(projection.mechanics)
+                    .find(target => target.key === "training:" + trainingKey && target.ability === ability);
+                if (!entry)
+                    throw new Error(projection.mechanics?.unavailableChecks?.find(check =>
+                        check.key === "training:" + trainingKey)?.reason ??
+                        "This task modifier is unavailable for the selected ability.");
+                return entry;
             },
             renderLifeExperiences: mode => guidedExperiences(character.characterId).render(
                 forceReadOnly || character.lifecycle === "Archived" || state.builder.build?.readOnly !== false,

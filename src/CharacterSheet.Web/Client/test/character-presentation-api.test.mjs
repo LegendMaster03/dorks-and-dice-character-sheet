@@ -99,3 +99,13 @@ test("native availability status remains distinct from an unconfigured character
     assert.match(response.mechanicsMessage, /Saved character data is unchanged/);
 });
 
+
+test("task projection is a read-only request with explicit activity parameters", async () => {
+    const calls = [];
+    await loadCharacterPresentation(embedded, characterId, async (url, init) => {
+        calls.push([String(url), init]);
+        return new Response(JSON.stringify({ advancement: { occurrences: [] }, mechanics: null }), { status: 200 });
+    }, { trainingKey: "competency.cooking", ability: "wisdom" });
+    assert.equal(calls[0][1].method, "GET");
+    assert.match(calls[0][0], /\/presentation\?taskTrainingKey=competency\.cooking&taskAbility=wisdom$/);
+});

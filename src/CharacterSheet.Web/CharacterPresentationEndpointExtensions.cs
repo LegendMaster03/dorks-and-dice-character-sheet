@@ -14,9 +14,19 @@ public static class CharacterPresentationEndpointExtensions
             Guid characterId,
             CharacterPresentationService service,
             ILogger<CharacterPresentationService> logger,
-            CancellationToken cancellationToken) =>
+            CancellationToken cancellationToken,
+            string? taskTrainingKey = null,
+            string? taskAbility = null) =>
         {
-            var result = await service.GetAsync(characterId, cancellationToken);
+            if ((taskTrainingKey is null) != (taskAbility is null) ||
+                taskTrainingKey is not null &&
+                (taskTrainingKey.Length > 160 ||
+                 !(taskTrainingKey.StartsWith("skill.", StringComparison.Ordinal) ||
+                   taskTrainingKey.StartsWith("competency.", StringComparison.Ordinal)) ||
+                 taskAbility is not ("strength" or "dexterity" or "constitution" or "intelligence" or "wisdom" or "charisma")))
+                return Results.BadRequest(new { error = "A native training identity and valid task ability are required." });
+            // This read-only task projection never changes the stored character.
+            var result = await service.GetAsync(characterId, cancellationToken, taskTrainingKey, taskAbility);
             foreach (var diagnostic in result.IntegrationDiagnostics ?? [])
             {
                 logger.LogWarning(

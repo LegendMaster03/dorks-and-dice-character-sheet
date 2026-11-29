@@ -394,7 +394,7 @@ public sealed class NativeCharacterPresentationBridgeTests
         Assert.Equal(14, Assert.Single(result.Mechanics!.AbilityValues!).EffectiveValue);
         Assert.Equal(2, Assert.Single(result.Mechanics.Training!).EffectiveValue);
         Assert.Equal("+3 (baseline)", result.Mechanics.Competencies!.Entries.First(e => e.Key == "skill.arcana").FormattedValue);
-        Assert.Equal("Unresolved", result.Mechanics.Competencies!.Entries.First(e => e.Key == "competency.alchemy").FormattedValue);
+        Assert.Equal(0, result.Mechanics.Competencies!.Entries.First(e => e.Key == "competency.alchemy").EffectiveValue);
     }
 
     [Fact]
@@ -597,6 +597,52 @@ public sealed class NativeCharacterPresentationBridgeTests
     }
 
     [Fact]
+    public async Task KnownOriginSkillProficiencyAndLifeFeatureReachOrdinaryProjection()
+    {
+        var gateway = new FixtureGateway();
+        var build = Build(new CharacterAdvancementEntryView(Guid.NewGuid(), 0,
+            "class", "class.warlock", null, Now, Now, 1));
+        var context = new VerifiedOriginProjectionContext("first-party-001", Fingerprint,
+            new VerifiedOriginIntrinsics("humanoid", "medium", 30),
+            CommittedRevision: 1, NumericCoverage: new(true, true, true, true, false, true),
+            SkillProficiencies: [new("skill.arcana", "origin-arcana", "species.human", "/traits/0")]);
+        var life = JsonSerializer.SerializeToNode(new
+        {
+            rulesetId = "first-party-001", fingerprint = Fingerprint,
+            result = new { resolvedFeatureGrants = new[] { new {
+                kind = "manual-feature", sourceId = "background.sage",
+                occurrenceId = "sage", grantPath = "sage/researcher",
+                authoredEffect = new { name = "Researcher", description = "Find a source of lore." }
+            }}}
+        })!.AsObject();
+        var result = await NativeCharacterPresentationBridge.ProjectAsync(
+            gateway, build, null, CancellationToken.None,
+            hasCommittedOrigin: true, originProjection: context, committedOriginRevision: 1,
+            savedLifeTraining: life);
+        Assert.True(gateway.LastSkillProficient);
+        Assert.Contains(result.Mechanics!.Competencies!.Entries.Single(x => x.Key == "skill.arcana")
+            .SourceAttributions!, attribution => attribution.Detail!.Contains("Origin Skill proficiency"));
+        Assert.Equal("Researcher", Assert.Single(result.Mechanics.Features!).Label);
+    }
+
+    [Fact]
+    public async Task EstablishedClassFeaturesArePresentedFromNativeGrantDetailsOnly()
+    {
+        var gateway = new FixtureGateway { IncludeGrantedFeatures = true };
+        var build = Build(new CharacterAdvancementEntryView(Guid.NewGuid(), 0,
+            "class", "class.warlock", null, Now, Now, 1));
+        var result = await NativeCharacterPresentationBridge.ProjectAsync(
+            gateway, build, null, CancellationToken.None);
+        var feature = Assert.Single(result.Mechanics!.Features!);
+        Assert.Equal("class-feature.warlock.pact-magic", feature.Key);
+        Assert.Equal("Pact Magic", feature.Label);
+        Assert.Equal("established", feature.State);
+        Assert.Equal("class.warlock", feature.SourceConceptKey);
+        Assert.Equal(1, feature.AcquisitionLevel);
+        Assert.Equal("Native descriptive rules.", Assert.Single(feature.Effects!).Value);
+    }
+
+    [Fact]
     public async Task NativeSkillsAndCompetenciesStaySeparateAndUnresolvedValuesStayExplicit()
     {
         var gateway = new FixtureGateway();
@@ -611,7 +657,10 @@ public sealed class NativeCharacterPresentationBridgeTests
         Assert.Equal(3, skill.EffectiveValue);
         var competency = Assert.Single(items, item => item.PresentationCategory == "competency");
         Assert.Equal("Alchemy", competency.Label);
-        Assert.Equal("Unresolved", competency.FormattedValue);
+        Assert.Equal(0, competency.EffectiveValue);
+        Assert.Equal("0", competency.FormattedValue);
+        Assert.Equal("not proficient", competency.Training);
+        Assert.Null(competency.ActivityCheckModifier);
         Assert.Equal("competency.alchemy", competency.RankInputKey);
     }
 
@@ -798,14 +847,10 @@ public sealed class NativeCharacterPresentationBridgeTests
         Assert.Equal("+3 (baseline)", stale.Mechanics.Competencies!.Entries.First(e => e.Key == "skill.arcana").FormattedValue);
     }
 
-    [Theory]
-    [InlineData("resolved")]
-    [InlineData("stale")]
-    [InlineData("rejected")]
-    [InlineData("mismatched-scores")]
-    public async Task ProductionTrainingConsumesOnlyExactVerifiedPrimaryComposition(string outcome)
+    [Fact]
+    public async Task OrdinaryTrainingUsesIndependentSavedSourceWithoutWholeCharacterAuthority()
     {
-        var gateway = new FixtureGateway { TrainingOutcome = outcome };
+        var gateway = new FixtureGateway { TrainingOutcome = "rejected" };
         var entry = new CharacterAdvancementEntryView(Guid.NewGuid(), 0, "class", "class.warlock", null, Now, Now, 1);
         var build = Build(entry) with
         {
@@ -816,33 +861,31 @@ public sealed class NativeCharacterPresentationBridgeTests
         };
         var state = new CharacterStateView(build.CharacterId, false, 5,
             new CharacterDeathSavesView(0, 0), [], [], [], MutationRevision: 12);
-        gateway.TrainingOccurrence = entry.Id;
         var origin = new VerifiedOriginProjectionContext("first-party-001", Fingerprint,
             new VerifiedOriginIntrinsics("humanoid", "medium", 30), CommittedRevision: 1,
             NumericCoverage: new(true, true, true, true, true, true));
+        var life = JsonNode.Parse("""
+            {"rulesetId":"first-party-001","result":{"resolvedTrainingGrants":[
+              {"kind":"skill-training","targetId":"skill.arcana","proficient":true,
+               "sourceId":"background.sage","occurrenceId":"sage","grantPath":"sage/arcana"}],
+              "unresolvedTrainingTargetIds":[]}}
+            """)!.AsObject();
+        life["fingerprint"] = Fingerprint;
         var result = await NativeCharacterPresentationBridge.ProjectAsync(gateway, build, state,
-            CancellationToken.None, true, origin, 1);
-        Assert.Equal(1, gateway.TrainingCalls);
+            CancellationToken.None, true, origin, 1, savedLifeTraining: life);
+        Assert.Equal(0, gateway.TrainingCalls);
+        Assert.True(gateway.LastSkillProficient);
         Assert.Equal(14, Assert.Single(result.Mechanics!.AbilityValues!).EffectiveValue);
         Assert.Equal(5, Assert.Single(result.Mechanics.HealthTracks!).Current);
-        var skill = result.Mechanics.Competencies!.Entries.Single(x => x.Key == "skill.arcana");
-        if (outcome == "resolved")
-        {
-            Assert.Equal(3, skill.EffectiveValue);
-            Assert.Equal(1, skill.Ranks);
-            Assert.False(gateway.LastSkillProficient);
-            Assert.Equal(1, gateway.LastSkillRanks);
-        }
-        else
-        {
-            Assert.Equal("+3 (baseline)", skill.FormattedValue);
-            Assert.Contains(result.Diagnostics!, d => d.EndsWith("training", StringComparison.Ordinal) ||
-                d.Contains("training-primary", StringComparison.Ordinal));
-        }
+        var cooking = result.Mechanics.Competencies!.Entries.Single(x => x.Key == "competency.alchemy");
+        Assert.Equal("0", cooking.FormattedValue);
+        Assert.Null(cooking.TrainingDependency);
     }
+
 
     private sealed class FixtureGateway : INativeRulesCoreGateway
     {
+        public bool IncludeGrantedFeatures { get; init; }
         public bool IncludeConditionValueIsolation { get; init; } = true;
         public int Calls { get; private set; }
         public bool ReturnClass { get; init; } = true;
@@ -928,6 +971,8 @@ public sealed class NativeCharacterPresentationBridgeTests
                     ["proficiency.bonus"] = new { status = "resolved", value = 2 },
                     ["skill.arcana.total"] = new { status = "resolved", value = 3 },
                     ["competency.alchemy.total"] = new { status = "unsupported", value = (int?)null },
+                    ["competency.alchemy.level"] = new { status = "resolved", value = request.GetProperty("competencies").GetProperty("competency.alchemy").GetProperty("ranks").GetInt32() },
+                    ["competency.alchemy.proficient"] = new { status = "resolved", value = request.GetProperty("competencies").GetProperty("competency.alchemy").GetProperty("proficient").GetBoolean() ? 1 : 0 },
                     ["ac.normal"] = new { status = "unsupported", value = (int?)null }
                 },
                 issues = new[] { new { code = "defense-input-required" } },
@@ -965,6 +1010,15 @@ public sealed class NativeCharacterPresentationBridgeTests
                         : JsonSerializer.Serialize(new {
                             status = "resolved", value = (int?)walk
                         }));
+            if (IncludeGrantedFeatures)
+            {
+                projection["featureIds"] = JsonNode.Parse("""["class-feature.warlock.pact-magic"]""");
+                projection["grantedFeatures"] = JsonNode.Parse("""
+                    [{"id":"class-feature.warlock.pact-magic","name":"Pact Magic","kind":"classFeature",
+                      "sourceId":"class.warlock","acquisitionLevel":1,"description":"Native descriptive rules."},
+                     {"id":"class-feature.warlock.unearned","name":"Unearned","kind":"classFeature"}]
+                    """);
+            }
             if (IncludeHierarchy)
                 projection["training"] = JsonNode.Parse("""
                     [{"id":"skill.arcana","name":"Arcana","kind":"skill","governingAbility":"intelligence","supportsRanks":true},

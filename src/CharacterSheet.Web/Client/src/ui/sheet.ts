@@ -323,9 +323,17 @@ export function renderCharacterWorkspace(
             if (pendingChoices) body.append(pendingChoices);
         }
     }
+    const classSkillChoices = (mechanics?.ruleChoices ?? []).filter(choice =>
+        choice.kind === "class-skill-proficiency" || choice.kind === "skill-duplicate-replacement");
+    if (classSkillChoices.length > 0 && !readOnly && !structuralEditing &&
+        routine.status === "ready" && routine.state !== null) {
+        const trainingChoices = renderRulesChoices({ ...mechanics, ruleChoices: classSkillChoices },
+            routine, handlers, { includeConflicts: false, heading: "Skill Proficiencies and Replacements" });
+        if (trainingChoices) body.append(trainingChoices);
+    }
     if (mechanics?.competencies?.entries.some(entry => entry.formattedValue?.endsWith(" (baseline)"))) {
         body.append(createInlineState(
-            "Training baselines include saved ranks and known proficiency only. Outstanding or uncomposed training benefits must be adjudicated separately.",
+            "Values marked baseline exclude a specific unresolved contribution. Inspect the affected value for its dependency.",
             "warning"));
     }
     // Manual occurrences have no automatic contribution. The displayed
@@ -347,11 +355,7 @@ export function renderCharacterWorkspace(
         // Do not execute against an unloaded routine-state snapshot.
         const checkMechanics = routine.status === "ready" && routine.state !== null ? mechanics : null;
         body.append(renderOrdinaryChecks(checkMechanics, handlers.resolveOrdinaryCheckMode,
-            (key, ability) => {
-                const slot = (key.startsWith("skill.") ? "native-skill-ability." : "native-competency-ability.") + key;
-                if (ability === null) handlers.rules.clearChoice(slot);
-                else handlers.rules.setChoice(slot, ability);
-            }));
+            handlers.resolveTaskCheck));
     }
     body.append(dashboard);
     shell.append(body);

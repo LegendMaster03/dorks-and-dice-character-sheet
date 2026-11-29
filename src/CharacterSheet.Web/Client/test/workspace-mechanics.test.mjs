@@ -2190,27 +2190,37 @@ test("ordinary checks only use resolved numeric modifiers and skip family contai
     })[0].modifier, 0);
 });
 
-test("task ability editor excludes composite parents and supports clearing an individual declaration", () => {
-    const changes = [];
+test("task checks use a transient native modifier and exclude composite parents", async () => {
+    const calls = [];
     const panel = renderOrdinaryChecks({
         competencies: { entries: [
             { key: "skill.stealth", label: "Stealth", effectiveValue: 4, childCompetencyKeys: ["skill.hide", "skill.move-silently"] },
             { key: "skill.hide", label: "Hide", effectiveValue: 4, governingAbility: "dexterity" },
             { key: "skill.move-silently", label: "Move Silently", effectiveValue: "—" },
-            { key: "competency.cooking", label: "Cooking", effectiveValue: "—" }
+            { key: "competency.cooking", label: "Cooking", effectiveValue: 0 }
         ], relationships: [{ parentKey: "skill.stealth", componentKeys: ["skill.hide", "skill.move-silently"] }] }
-    }, async () => "normal", (key, ability) => changes.push([key, ability]));
-    const task = byAttribute(panel, "aria-label", "Skill or Competency task")[0];
+    }, async () => "normal", async (key, ability) => {
+        calls.push([key, ability]);
+        return { key: "training:" + key, label: "Cooking activity check", modifier: 3, appliesTo: "ability-check", ability };
+    });
+    const target = byAttribute(panel, "aria-label", "Check or saving throw")[0];
     const ability = byAttribute(panel, "aria-label", "Task ability")[0];
-    assert.deepEqual(byTag(task, "option").map(option => option.value),
-        ["skill.hide", "skill.move-silently", "competency.cooking"]);
-    assert.equal(task.value, "skill.hide");
-    assert.equal(ability.value, "dexterity");
-    ability.value = "";
-    byTag(panel, "button").find(button => button.textContent === "Set task ability").dispatchEvent({ type: "click" });
+    assert.deepEqual(byTag(target, "option").filter(option => option.value.startsWith("task:")).map(option => option.value),
+        ["task:skill.hide", "task:skill.move-silently", "task:competency.cooking"]);
+    target.value = "task:competency.cooking";
+    target.dispatchEvent({ type: "change" });
+    assert.equal(ability.value, "");
     ability.value = "wisdom";
-    byTag(panel, "button").find(button => button.textContent === "Set task ability").dispatchEvent({ type: "click" });
-    assert.deepEqual(changes, [["skill.hide", null], ["skill.hide", "wisdom"]]);
+    byTag(panel, "button").find(button => button.textContent === "Roll").dispatchEvent({ type: "click" });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(calls, [["competency.cooking", "wisdom"]]);
+    assert.match(byAttribute(panel, "data-ordinary-check-result", "true")[0].textContent, /Cooking activity check:.*\+ 3 =/);
+    target.value = "training:skill.hide";
+    target.dispatchEvent({ type: "change" });
+    byTag(panel, "button").find(button => button.textContent === "Roll").dispatchEvent({ type: "click" });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls.length, 1);
+    assert.match(byAttribute(panel, "data-ordinary-check-result", "true")[0].textContent, /Hide:.*\+ 4 =/);
 });
 
 test("ordinary roll uses native condition selection and does not invent missing modifiers", async () => {

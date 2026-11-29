@@ -62,7 +62,11 @@ public sealed record TrustedInnateSpellLedgerCandidate(
 public sealed record CharacterInnateSpellLedgerResult(
     CharacterInnateSpellLedgerStatus Status,
     CharacterInnateSpellLedgerState? Ledger = null,
-    long? Revision = null);
+    long? Revision = null,
+    string? Reason = null);
+
+/// <summary>A bounded native ledger dependency failure, without exposing source payloads.</summary>
+public sealed class NativeInnateSpellUnresolvedException(string reason) : Exception(reason);
 
 /// <summary>
 /// Character Sheet's owner/actor and application-to-persistence gate.
@@ -182,6 +186,10 @@ public sealed class CharacterInnateSpellLedgerService(
             candidate = await native.CalculateAsync(
                 new(characterId, origin, stored, action, grantId, siteActor),
                 cancellationToken);
+        }
+        catch (NativeInnateSpellUnresolvedException error)
+        {
+            return new(CharacterInnateSpellLedgerStatus.NativeUnresolved, Reason: error.Message);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

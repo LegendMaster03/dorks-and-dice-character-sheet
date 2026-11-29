@@ -60,10 +60,18 @@ public sealed class CharacterLifeExperienceDraftService(
             (draft.Proposal.UpbringingId is not null) != draft.UpbringingSelectionId.HasValue ||
             (draft.Proposal.BackgroundId is not null) != draft.BackgroundSelectionId.HasValue)
             return null;
+        // A saved fingerprint records when the choices were made. Re-evaluate
+        // the unchanged saved IDs and choices against the active native rules
+        // instead of discarding all previously selected training on a content update.
+        var active = await rules.GetNativeRulesetAsync(cancellationToken);
+        if (active is not JsonObject ||
+            active["rulesetId"]?.GetValue<string>() != draft.RulesetId ||
+            active["fingerprint"]?.GetValue<string>() is not { Length: > 0 } fingerprint)
+            return null;
         var response = await rules.VerifyNativeLifeExperiencePlanAsync(JsonSerializer.SerializeToElement(new
         {
             characterId, characterRevision = revision, originRevision,
-            draft.RulesetId, draft.Fingerprint,
+            draft.RulesetId, fingerprint,
             proposal = draft.Proposal with
             {
                 UpbringingId = draft.Proposal.UpbringingId ?? "",
@@ -79,7 +87,7 @@ public sealed class CharacterLifeExperienceDraftService(
             response[key]?.ToJsonString() == JsonSerializer.Serialize(value, JsonOptions);
         if (!Matches("contractVersion", 1) || !Matches("characterId", characterId) ||
             !Matches("characterRevision", revision) || !Matches("originRevision", originRevision) ||
-            !Matches("rulesetId", draft.RulesetId) || !Matches("fingerprint", draft.Fingerprint) ||
+            !Matches("rulesetId", draft.RulesetId) || !Matches("fingerprint", fingerprint) ||
             !Matches("committed", false) || !Matches("previewOnly", true) ||
             !Matches("supportedScope", "saved-source-training") ||
             response["result"] is not JsonObject result ||

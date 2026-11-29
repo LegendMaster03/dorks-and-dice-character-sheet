@@ -15,6 +15,7 @@ export interface OrdinaryCheckTarget {
     ability?: string;
 }
 export type OrdinaryCheckMode = "normal" | "advantage" | "disadvantage";
+export type ResolveTaskCheck = (trainingKey: string, ability: string) => Promise<OrdinaryCheckTarget>;
 export type ResolveOrdinaryCheckMode = (
     target: OrdinaryCheckTarget, fearSourceWithinLineOfSight?: boolean
 ) => Promise<OrdinaryCheckMode>;
@@ -45,11 +46,14 @@ export function ordinaryCheckTargets(mechanics: CharacterMechanicsView | null): 
     for (const competency of mechanics?.competencies?.entries ?? []) {
         // A family is a container, not an individual check. Unresolved native
         // training and unknown ability values do not become a zero modifier.
-        if (!competency.isFamily && numeric(competency.effectiveValue))
+        const isCompetency = competency.key.startsWith("competency.");
+        const modifier = isCompetency ? competency.activityCheckModifier : competency.effectiveValue;
+        if (!competency.isFamily && numeric(modifier))
             result.push({ key: "training:" + competency.key,
-                label: competency.label + (competency.formattedValue?.endsWith(" (baseline)") ? " (baseline)" : ""),
-                modifier: competency.effectiveValue, appliesTo: "ability-check",
-                ability: competency.governingAbility });
+                label: competency.label + (isCompetency ? " activity check" : "") +
+                    (competency.formattedValue?.endsWith(" (baseline)") ? " (baseline)" : ""),
+                modifier, appliesTo: "ability-check",
+                ability: isCompetency ? competency.activityCheckAbility : competency.governingAbility });
     }
     return result;
 }
@@ -57,7 +61,7 @@ export function ordinaryCheckTargets(mechanics: CharacterMechanicsView | null): 
 export function renderOrdinaryChecks(
     mechanics: CharacterMechanicsView | null,
     resolveMode: ResolveOrdinaryCheckMode,
-    declareTaskAbility?: (trainingKey: string, ability: string | null) => void
+    resolveTaskCheck?: ResolveTaskCheck
 ): HTMLElement {
     const targets = ordinaryCheckTargets(mechanics);
     const panel = createElement("details", "dd-support-card dd-ordinary-checks");
@@ -72,50 +76,18 @@ export function renderOrdinaryChecks(
                 details.append(createElement("p", undefined, entry.label + ": " + entry.reason));
             panel.append(details);
         }
-        const trainingTasks = mechanics?.competencies?.entries.filter(entry =>
-            !entry.isFamily && !(entry.childCompetencyKeys?.length) &&
-            !mechanics?.competencies?.relationships?.some(relation => relation.parentKey === entry.key) &&
-            (entry.key.startsWith("competency.") || entry.key.startsWith("skill."))) ?? [];
-        if (declareTaskAbility && trainingTasks.length > 0) {
-            const configuration = createElement("details", "dd-stat__detail");
-            configuration.append(createElement("summary", undefined, "Declare skill or Competency task ability"));
-            const competency = createElement("select", "dd-rule-chooser__input");
-            competency.setAttribute("aria-label", "Skill or Competency task");
-            for (const entry of trainingTasks) {
-                const option = createElement("option", undefined, entry.label);
-                option.value = entry.key;
-                competency.append(option);
-            }
-            competency.value = trainingTasks[0].key;
-            const ability = createElement("select", "dd-rule-chooser__input");
-            ability.setAttribute("aria-label", "Task ability");
-            const defaultOption = createElement("option", undefined, "Use native default (if defined)");
-            defaultOption.value = "";
-            ability.append(defaultOption);
-            for (const name of ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"]) {
-                const option = createElement("option", undefined, name[0].toUpperCase() + name.slice(1));
-                option.value = name;
-                ability.append(option);
-            }
-            function showCurrent(): void {
-                ability.value = trainingTasks.find(entry => entry.key === competency.value)?.governingAbility ?? "";
-            }
-            showCurrent();
-            competency.addEventListener("change", showCurrent);
-            configuration.append(createElement("p", undefined,
-                "Choose the governing ability for the current task as adjudicated at the table. This saves the task ability and requests a native recalculation; change it for a different task."),
-                competency, ability, createButton("Set task ability", "dd-button", () => {
-                    declareTaskAbility(competency.value, ability.value || null);
-                }));
-            panel.append(configuration);
-        }
+
     };
+    const trainingTasks = resolveTaskCheck ? mechanics?.competencies?.entries.filter(entry =>
+        !entry.isFamily && !entry.childCompetencyKeys?.length &&
+        !mechanics?.competencies?.relationships?.some(relation => relation.parentKey === entry.key) &&
+        (entry.key.startsWith("competency.") || entry.key.startsWith("skill."))) ?? [] : [];
     // Keep the panel visible without manufacturing a missing modifier.
-    if (targets.length === 0) {
+    if (targets.length === 0 && trainingTasks.length === 0) {
         panel.open = true;
         const notice = createElement("p", "dd-stat__detail", mechanics === null
-            ? "Character calculations are loading or unavailable. Reload or review the character configuration."
-            : "No numeric check modifiers are currently resolved. Review outstanding choices and character inputs in Guided Setup or Advancement.");
+            ? "Character calculations are loading or unavailable. Retry the Rules Core projection."
+            : "No numeric check modifiers are currently resolved. See the specific missing inputs under Unavailable checks.");
         notice.setAttribute("role", "status");
         panel.append(notice);
         appendDependencies();
@@ -130,7 +102,32 @@ export function renderOrdinaryChecks(
         option.textContent = entry.label + " (" + (entry.modifier >= 0 ? "+" : "") + entry.modifier + ")";
         target.append(option);
     }
-    target.value = targets[0].key;
+    for (const entry of trainingTasks) {
+        const option = createElement("option", undefined, entry.label + " — task-specific ability");
+        option.value = "task:" + entry.key;
+        target.append(option);
+    }
+    target.value = targets[0]?.key ?? "task:" + trainingTasks[0].key;
+    const ability = createElement("select", "dd-rule-chooser__input");
+    ability.setAttribute("aria-label", "Task ability");
+    const prompt = createElement("option", undefined, "Select the activity's ability");
+    prompt.value = "";
+    ability.append(prompt);
+    for (const name of ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"]) {
+        const option = createElement("option", undefined, name[0].toUpperCase() + name.slice(1));
+        option.value = name;
+        ability.append(option);
+    }
+    const taskContext = createElement("div", "dd-stat__detail");
+    taskContext.append(ability, createElement("p", undefined,
+        "Select the ability appropriate to the activity or approved by the table. This check does not save a character setting."));
+    function showTaskContext(): void {
+        const entry = trainingTasks.find(value => "task:" + value.key === target.value);
+        taskContext.hidden = entry === undefined;
+        ability.value = entry?.governingAbility ?? "";
+    }
+    target.addEventListener("change", showTaskContext);
+    showTaskContext();
     const mode = createElement("select", "dd-rule-chooser__input");
     mode.setAttribute("aria-label", "Check roll mode");
     const automatic = createElement("option");
@@ -169,8 +166,13 @@ export function renderOrdinaryChecks(
     const roll = createButton("Roll", "dd-stat__button", () => { void execute(); });
     async function execute(): Promise<void> {
         if (pending) return;
-        const entry = targets.find(value => value.key === target.value);
-        if (!entry) return;
+        const ordinary = targets.find(value => value.key === target.value);
+        const task = trainingTasks.find(value => "task:" + value.key === target.value);
+        if (!ordinary && !task) return;
+        if (task && !ability.value) {
+            status.textContent = "Select the activity's governing ability before rolling.";
+            return;
+        }
         const requestedMode = mode.value;
         const visible = fear.value === "unknown" ? undefined : fear.value === "yes";
         pending = true;
@@ -178,8 +180,10 @@ export function renderOrdinaryChecks(
         target.disabled = true;
         mode.disabled = true;
         fear.disabled = true;
+        ability.disabled = true;
         status.textContent = "Resolving check…";
         try {
+            const entry = task ? await resolveTaskCheck!(task.key, ability.value) : ordinary!;
             const selected = requestedMode === "automatic"
                 ? await resolveMode(entry, visible) : requestedMode;
             const fixed = selected === "take-10" ? 10 : selected === "take-20" ? 20 : null;
@@ -201,9 +205,12 @@ export function renderOrdinaryChecks(
             target.disabled = false;
             mode.disabled = false;
             fear.disabled = false;
+            ability.disabled = false;
         }
     }
-    controls.append(target, mode, fear, roll, status);
+    controls.append(target);
+    if (trainingTasks.length > 0) controls.append(taskContext);
+    controls.append(mode, fear, roll, status);
     panel.append(controls);
     panel.append(createElement("p", "dd-stat__detail",
         "Only checks with calculated numeric modifiers are executable. Declare a final roll mode when automatic adjudication is unavailable. Take 10 and Take 20 require table approval for the task; the sheet does not determine time, risk, retries, or eligibility."));

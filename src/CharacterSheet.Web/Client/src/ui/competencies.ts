@@ -150,7 +150,8 @@ function renderPresentationItem(
     const summary = createElement("summary", "dd-competency-disclosure__summary");
     summary.append(renderSummaryRow(
         item.parent,
-        `${item.components.length} ${item.components.length === 1 ? "component" : "components"}`));
+        item.parent.key.startsWith("skill.") ? summaryState(item.parent) :
+            `${item.components.length} ${item.components.length === 1 ? "component" : "components"}`));
     disclosure.append(summary);
 
     const body = createElement("div", "dd-competency-disclosure__body");
@@ -218,11 +219,22 @@ function renderSummaryRow(
         createElement("span", "dd-competency-row__name", competency.label));
 
     const state = trailingText ?? summaryState(competency);
-    row.append(createElement("span", "dd-competency-row__state", state));
+    const value = createElement("span", "dd-competency-row__state", state);
+    if (competency.trainingDependency) {
+        value.title = competency.trainingDependency;
+        value.setAttribute("aria-label", state + ". " + competency.trainingDependency);
+    }
+    row.append(value);
     return row;
 }
 
 function summaryState(competency: CompetencyView): string {
+    // Native rows display the numeric Skill modifier or persistent Competency
+    // level. Proficiency remains visible in the adjacent independent marker.
+    if (competency.key.startsWith("skill.") || competency.key.startsWith("competency.")) {
+        const value = formatMechanicalValue(competency);
+        if (value !== "-") return value;
+    }
     const training = competency.training?.trim();
     if (training !== undefined && training.length > 0) {
         return training;
@@ -309,6 +321,9 @@ function appendCompetencyDetails(
             ? competency.supportsRanks === true ? "-" : undefined
             : String(competency.ranks));
     appendFact(stateFacts, "Ability", competency.governingAbility);
+    appendFact(stateFacts, "Activity check ability", competency.activityCheckAbility);
+    appendFact(stateFacts, "Activity check modifier", competency.activityCheckModifier === undefined
+        ? undefined : String(competency.activityCheckModifier));
     if (competency.classSkill !== undefined) {
         appendFact(stateFacts, "Class skill", competency.classSkill ? "Yes" : "No");
     } else if (competency.supportsClassSkillState === true) {

@@ -38,6 +38,53 @@ public static class NativeCharacterPresentationBridge
         return choices;
     }
 
+    private static IReadOnlyList<CharacterRuleChoicePresentationView> ReadClassSkillChoices(
+        JsonNode projection, string prefix)
+    {
+        if (projection["classSkillChoices"] is not JsonArray entries) return [];
+        var result = new List<CharacterRuleChoicePresentationView>();
+        foreach (var entry in entries)
+        {
+            if (ReadText(entry, "key") is not { Length: > 0 } key ||
+                ReadText(entry, "classId") is not { Length: > 0 } classId ||
+                ReadText(entry, "occurrenceId") is not { Length: > 0 } occurrence ||
+                ReadText(entry, "status") is not ("resolved" or "incomplete" or "invalid" or "source-unavailable") ||
+                entry?["options"] is not JsonArray options) continue;
+            var slot = key[(key.LastIndexOf(':') + 1)..];
+            result.Add(new(prefix + key, prefix + occurrence, "Class Skill Proficiency " + slot,
+                "class-skill-proficiency", ReadText(entry, "status")!,
+                options.Where(option => ReadText(option, "value") is { Length: > 0 } &&
+                    ReadText(option, "displayName") is { Length: > 0 })
+                    .Select(option => new CharacterRuleChoiceOptionPresentationView(
+                        ReadText(option, "value")!, ReadText(option, "displayName")!)).ToArray(),
+                ReadText(entry, "selectedValue"), SourceConceptKey: classId));
+        }
+        return result;
+    }
+
+    private static IReadOnlyList<CharacterRuleChoicePresentationView> ReadDuplicateSkillChoices(
+        JsonNode projection, string prefix)
+    {
+        if (projection["skillDuplicateChoices"] is not JsonArray entries) return [];
+        var result = new List<CharacterRuleChoicePresentationView>();
+        foreach (var entry in entries)
+        {
+            if (ReadText(entry, "key") is not { Length: > 0 } key ||
+                ReadText(entry, "originalSkillId") is not { Length: > 0 } original ||
+                ReadText(entry, "status") is not ("resolved" or "incomplete" or "invalid") ||
+                entry?["options"] is not JsonArray options) continue;
+            result.Add(new(prefix + key, prefix, "Replacement for duplicate " +
+                string.Join(" ", original[(original.LastIndexOf('.') + 1)..].Split('-').Select(Display)),
+                "skill-duplicate-replacement", ReadText(entry, "status")!,
+                options.Where(option => ReadText(option, "value") is { Length: > 0 } &&
+                    ReadText(option, "displayName") is { Length: > 0 })
+                    .Select(option => new CharacterRuleChoiceOptionPresentationView(
+                        ReadText(option, "value")!, ReadText(option, "displayName")!)).ToArray(),
+                ReadText(entry, "selectedValue"), SourceConceptKey: ReadText(entry, "sourceId")));
+        }
+        return result;
+    }
+
     private static NativeClassConfigurationPresentationView ReadNativeClassConfiguration(
         JsonNode projection, bool unmappedChoices)
     {
@@ -106,7 +153,9 @@ public static class NativeCharacterPresentationBridge
         long? committedOriginRevision = null,
         bool routineStateUnavailable = false,
         VerifiedPrimaryProjectionInputs? verifiedInputs = null,
-        JsonObject? savedLifeTraining = null)
+        JsonObject? savedLifeTraining = null,
+        string? taskTrainingKey = null,
+        string? taskAbility = null)
     {
         ArgumentNullException.ThrowIfNull(gateway);
         ArgumentNullException.ThrowIfNull(build);
@@ -229,22 +278,10 @@ public static class NativeCharacterPresentationBridge
         var competencyIds = trainingCatalog.Where(item => item.Kind == "competency")
             .Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
         var trainingIds = skillIds.Concat(competencyIds).ToHashSet(StringComparer.Ordinal);
-        // The production read path requests composed training only for a
-        // revision-bound committed character. Missing host authority is a
-        // training-specific blocker, never a reason to discard class values.
-        string? trainingDiagnostic = null;
-        if (verifiedInputs is null && hasCommittedOrigin && originIntrinsics is not null &&
-            committedOriginRevision is > 0 && state is not null && build.MutationRevision is >= 0 &&
-            build.MutationRevision == state.MutationRevision && !nativeChoices.HasUnmappedChoices &&
-            build.UpbringingId is not null && build.FoundationalSelections.Any(s =>
-                s.Category == CharacterBuildSelectionCategories.Background))
-        {
-            var resolvedTraining = await NativeVerifiedTrainingReader.ResolveAsync(gateway, build, state,
-                rulesetId, fingerprint, committedOriginRevision.Value, abilities, classEntries,
-                nativeChoices.Ids, cancellationToken);
-            verifiedInputs = resolvedTraining.Inputs;
-            trainingDiagnostic = resolvedTraining.Diagnostic;
-        }
+        // The ordinary owner-held projection does not require a full-character
+        // authority provider. Explicitly supplied complete inputs remain a
+        // supported contract for existing integrations; otherwise consume
+        // independent native grants and saved allocations below.
         var verified = verifiedInputs is not null && state is not null &&
             ReferenceEquals(verifiedInputs.Build, build) && ReferenceEquals(verifiedInputs.State, state) &&
             state.CharacterId == build.CharacterId && verifiedInputs.RulesetId == rulesetId &&
@@ -266,13 +303,56 @@ public static class NativeCharacterPresentationBridge
             ? sourceArray.OfType<JsonObject>().Where(grant =>
                 ReadText(grant, "targetId") is { } id && trainingIds.Contains(id)).ToArray()
             : [];
+        var originSkillGrants = originIntrinsics is not null
+            ? originProjection?.SkillProficiencies?.Where(grant => skillIds.Contains(grant.SkillId)).ToArray() ?? []
+            : [];
+        var composeSourceSkills = !verifiedTraining &&
+            metadata["capabilities"]?["nativeSkillSourceComposition"] is JsonValue compositionCapability &&
+            compositionCapability.TryGetValue<bool>(out var supportsComposition) && supportsComposition;
+        // Stable occurrence keys are ordinary persisted choice identities,
+        // not certificates. Include source path and original target to avoid
+        // changing identity when a source-local duplicate is replaced.
+        static string GrantOccurrence(string kind, params string?[] identity) =>
+            kind + ":" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                JsonSerializer.SerializeToUtf8Bytes(identity))).ToLowerInvariant();
+        var earnedSkillProficiencies = composeSourceSkills
+            ? originSkillGrants.Select(grant => new
+                {
+                    sourceId = grant.SourceId,
+                    occurrenceId = GrantOccurrence("origin", grant.GrantId, grant.SourceId, grant.OccurrencePath),
+                    skillId = grant.SkillId
+                })
+                .Concat(sourceGrants.Where(grant => ReadText(grant, "kind") == "skill-training" &&
+                    grant["proficient"]?.GetValue<bool>() == true)
+                    .Select(grant => new
+                    {
+                        sourceId = ReadText(grant, "sourceId") ?? "",
+                        occurrenceId = GrantOccurrence("life", ReadText(grant, "sourceId"),
+                            ReadText(grant, "occurrenceId"), ReadText(grant, "grantPath"),
+                            ReadText(grant, "originalTargetId") ?? ReadText(grant, "targetId")),
+                        skillId = ReadText(grant, "targetId")!
+                    })).ToArray()
+            : null;
+        // The ordinary path can calculate independently established source
+        // benefits with manual allocations. A complete composed map, when
+        // available, replaces these inputs and must never receive them again.
+        var duplicateSourceSkills = originSkillGrants.Select(grant => grant.SkillId)
+            .Concat(sourceGrants.Where(grant => ReadText(grant, "kind") == "skill-training")
+                .Select(grant => ReadText(grant, "targetId")!))
+            .GroupBy(id => id, StringComparer.Ordinal).Where(group => group.Count() > 1)
+            .Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
         if (!verifiedTraining)
         {
+            foreach (var grant in originSkillGrants.Where(_ => !composeSourceSkills))
+                if (!(state?.RulesInputs?.Any(input => input.Kind == CharacterRulesInputKinds.Training &&
+                    input.Key == grant.SkillId && input.BooleanValue == false) ?? false))
+                    trained.Add(grant.SkillId);
             foreach (var grant in sourceGrants)
             {
                 var id = ReadText(grant, "targetId")!;
+                if (composeSourceSkills && skillIds.Contains(id)) continue;
                 if (grant["proficient"]?.GetValue<bool>() == true &&
-                    !(state?.RulesInputs.Any(input => input.Kind == CharacterRulesInputKinds.Training &&
+                    !(state?.RulesInputs?.Any(input => input.Kind == CharacterRulesInputKinds.Training &&
                         input.Key == id && input.BooleanValue == false) ?? false))
                     trained.Add(id);
             }
@@ -303,8 +383,18 @@ public static class NativeCharacterPresentationBridge
                 ids.Contains(input.Key[prefix.Length..]) &&
                 Abilities.Contains(input.TextValue, StringComparer.Ordinal))
                 .ToDictionary(input => input.Key[prefix.Length..], input => input.TextValue!, StringComparer.Ordinal);
-        var declaredSkillAbilities = ReadTaskAbilities("native-skill-ability.", skillIds);
+        // Ordinary Skills always use their authored governing ability. Old
+        // saved task declarations are not silently applied to unrelated checks.
+        var declaredSkillAbilities = new Dictionary<string, string>(StringComparer.Ordinal);
+        // Retain the previous explicit activity projection for existing API
+        // consumers; the ordinary UI no longer saves these declarations.
         var declaredCompetencyAbilities = ReadTaskAbilities("native-competency-ability.", competencyIds);
+        if (taskTrainingKey is not null && taskAbility is not null &&
+            Abilities.Contains(taskAbility, StringComparer.Ordinal))
+        {
+            if (skillIds.Contains(taskTrainingKey)) declaredSkillAbilities[taskTrainingKey] = taskAbility;
+            if (competencyIds.Contains(taskTrainingKey)) declaredCompetencyAbilities[taskTrainingKey] = taskAbility;
+        }
         var skills = skillIds.ToDictionary(id => id,
             id => (object)new VerifiedPrimaryTrainingInput(storedRanks.GetValueOrDefault(id),
                 trained.Contains(id), Ability: declaredSkillAbilities.GetValueOrDefault(id)),
@@ -452,6 +542,21 @@ public static class NativeCharacterPresentationBridge
             .ToDictionary(group => group.Key,
                 group => group.OrderByDescending(input => input.UpdatedAt)
                     .First().IntegerValue!.Value, StringComparer.Ordinal);
+        const string classSkillPrefix = "native-class-skill.";
+        const string duplicateSkillPrefix = "native-skill-duplicate.";
+        var skillDuplicateSelections = !composeSourceSkills ? null : (state?.RulesInputs ?? [])
+            .Where(input => input.Kind == CharacterRulesInputKinds.Choice &&
+                input.Key.StartsWith(duplicateSkillPrefix, StringComparison.Ordinal) &&
+                !string.IsNullOrWhiteSpace(input.TextValue))
+            .ToDictionary(input => input.Key[duplicateSkillPrefix.Length..], input => input.TextValue!, StringComparer.Ordinal);
+        var classSkillSelections = verifiedTraining ? null : (state?.RulesInputs ?? [])
+            .Where(input => input.Kind == CharacterRulesInputKinds.Choice &&
+                input.Key.StartsWith(classSkillPrefix, StringComparison.Ordinal) &&
+                !string.IsNullOrWhiteSpace(input.TextValue))
+            .ToDictionary(input => input.Key[classSkillPrefix.Length..], input => input.TextValue!, StringComparer.Ordinal);
+        var suppressedSkillProficiencies = (state?.RulesInputs ?? [])
+            .Where(input => input.Kind == CharacterRulesInputKinds.Training && input.BooleanValue == false &&
+                skillIds.Contains(input.Key)).Select(input => input.Key).ToArray();
         var request = JsonSerializer.SerializeToElement(new
         {
             rulesetId,
@@ -474,6 +579,10 @@ public static class NativeCharacterPresentationBridge
             currentResources,
             skills,
             competencies,
+            classSkillSelections,
+            suppressedSkillProficiencies,
+            earnedSkillProficiencies,
+            skillDuplicateSelections,
             defenseContributions,
             // Supplied only after server-owned Origin and current Rules Core
             // verification; this is not an untrusted Species-ID shortcut.
@@ -571,35 +680,124 @@ public static class NativeCharacterPresentationBridge
 
         var spellcasting = ProjectNativeResources(projection["resources"] as JsonArray);
         var presentedTraining = ReadTrainingPresentation(projection, trainingCatalog);
+        var classSkillChoices = ReadClassSkillChoices(projection, classSkillPrefix);
+        var duplicateSkillChoices = ReadDuplicateSkillChoices(projection, duplicateSkillPrefix);
+        var pendingDuplicateTargets = duplicateSkillChoices.Where(choice => choice.State != "resolved")
+            .SelectMany(choice => choice.Options).Select(option => option.Value).ToHashSet(StringComparer.Ordinal);
+        var effectiveSourceSkills = projection["effectiveSkillGrants"] as JsonArray;
+        var classSkillSources = classSkillChoices.Where(choice => choice.State == "resolved" &&
+            choice.SelectedValue is not null).ToArray();
+        var pendingClassTargets = classSkillChoices.Where(choice => choice.State != "resolved")
+            .SelectMany(choice => choice.Options).Select(option => option.Value)
+            .ToHashSet(StringComparer.Ordinal);
+        var pendingLifeTargets = savedSourceResult?["unresolvedTrainingTargetIds"] is JsonArray pendingLife
+            ? pendingLife.OfType<JsonValue>().Where(value => value.TryGetValue<string>(out _))
+                .Select(value => value.GetValue<string>()).ToHashSet(StringComparer.Ordinal)
+            : null;
+        var classTrainingUnavailable = classEntries.Length > 0 &&
+            (projection["classSkillChoices"] is not JsonArray ||
+             classSkillChoices.Any(choice => choice.State == "source-unavailable") ||
+             projection["issues"] is JsonArray classTrainingIssues && classTrainingIssues.Any(issue =>
+                 ReadText(issue, "code") is "class-skill-multiclass-unresolved" or
+                    "class-skill-definition-unavailable" or "class-skill-option-unavailable"));
+        // Unknown provenance is not an excuse to relabel every row. Only
+        // actual dependencies, including unresolved eligible choices, qualify
+        // the known value. Persistent Competency level never depends on ASI
+        // or an activity's governing ability.
+        string? TrainingDependency(NativeTrainingSummary item)
+        {
+            if (item.IsFamily) return null;
+            var isCompetency = item.Kind == "competency";
+            if (routineStateUnavailable) return "Saved training state is unavailable; reload the character.";
+            if (!verifiedTraining)
+            {
+                if (lifeExperiencePending && pendingLifeTargets is null)
+                    return "Saved Life Experience training could not be evaluated; review the selected Upbringing or Background.";
+                if (pendingLifeTargets?.Contains(item.Id) == true)
+                    return "An unresolved Life Experience training choice can affect this value.";
+                if (hasCommittedOrigin && (coverage is null || !isCompetency && !coverage.TrainingTotals))
+                    return "An established Origin contribution to this training value is not fully projected.";
+                if (!isCompetency && (classTrainingUnavailable || pendingClassTargets.Contains(item.Id)))
+                    return "Complete or review the native Class Skill proficiency selections.";
+                if (!isCompetency && (pendingDuplicateTargets.Contains(item.Id) ||
+                    !composeSourceSkills && duplicateSourceSkills.Count > 0 && Numeric(values, item.Id + ".proficient") != 1))
+                    return "A duplicate Origin/Life Experience proficiency needs a replacement Skill.";
+                if (!isCompetency && composeSourceSkills && effectiveSourceSkills is null)
+                    return "Native source Skill composition could not be resolved.";
+                if (unknownTraining && projection["classSkillChoices"] is not JsonArray)
+                    return "A saved training identity is unavailable in this native catalog.";
+            }
+            if (!isCompetency && (manualRuleBaseline || manualNativeCondition))
+                return "This check excludes unmapped routine rule or condition effects; adjudicate them at the table.";
+            if (!isCompetency && ReadText(values[item.Id + ".total"], "status") == "provisional")
+                return "Complete the outstanding ability improvement to finalize this Skill modifier.";
+            return null;
+        }
         var calculatedTraining = new CompetencyCollectionPresentationView(
             presentedTraining.Select(item => {
                 // Unknown training identities can influence training totals, not
                 // the independently resolved class proficiency or base abilities.
-                var total = trainingUnresolved
+                var isCompetency = item.Kind == "competency";
+                var activityTotal = trainingUnresolved
                     ? null : Numeric(values, item.Id + ".total", provisionalAbilityValues);
+                var level = isCompetency ? Numeric(values, item.Id + ".level") : null;
+                var nativeProficiency = isCompetency ? Numeric(values, item.Id + ".proficient") : null;
+                var total = item.IsFamily ? null : isCompetency ? level : activityTotal;
+                var dependency = TrainingDependency(item);
+                if (dependency is null && item.ComponentIds is { Count: > 0 })
+                    foreach (var child in presentedTraining.Where(child => item.ComponentIds.Contains(child.Id)))
+                        if (TrainingDependency(child) is { } componentDependency)
+                        { dependency = child.Name + ": " + componentDependency; break; }
+                var taskAbility = isCompetency
+                    ? declaredCompetencyAbilities.GetValueOrDefault(item.Id) ??
+                        (verifiedTraining ? verified!.Competencies!.GetValueOrDefault(item.Id)?.Ability : null)
+                    : null;
                 return new CompetencyPresentationView(
                     item.Id, item.Name, (object?)total ?? "—",
-                    FormattedValue: total is null ? "Unresolved" :
-                        trainingBaseline ? $"{total.Value:+0;-0;0} (baseline)" : null,
+                    FormattedValue: item.IsFamily ? null : total is null ? "Unresolved" :
+                        dependency is not null ? (isCompetency ? $"{total.Value} (baseline)" :
+                            $"{total.Value:+0;-0;0} (baseline)") :
+                        isCompetency ? total.Value.ToString() : $"{total.Value:+0;-0;0}",
                     Kind: item.Kind,
-                    Ranks: item.IsFamily ? null : storedRanks.GetValueOrDefault(item.Id),
+                    Ranks: item.IsFamily ? null : isCompetency ? (object?)level :
+                        storedRanks.GetValueOrDefault(item.Id),
                     // Composite totals derive from child results; an old task declaration
                     // for the parent must not masquerade as its governing ability.
-                    GoverningAbility: item.ComponentIds?.Count > 0 ? item.GoverningAbility :
+                    GoverningAbility: isCompetency ? null : item.ComponentIds?.Count > 0 ? item.GoverningAbility :
                         declaredSkillAbilities.GetValueOrDefault(item.Id) ??
-                        declaredCompetencyAbilities.GetValueOrDefault(item.Id) ??
-                        (verifiedTraining ? verified!.Skills!.GetValueOrDefault(item.Id)?.Ability ??
-                            verified.Competencies!.GetValueOrDefault(item.Id)?.Ability : null) ??
+                        (verifiedTraining ? verified!.Skills!.GetValueOrDefault(item.Id)?.Ability : null) ??
                         item.GoverningAbility,
-                    Training: trained.Contains(item.Id) ? "proficient" : null,
-                    SourceAttributions: sourceGrants.Where(grant => ReadText(grant, "targetId") == item.Id)
+                    Training: item.IsFamily ? null : isCompetency
+                        ? nativeProficiency == 1 ? "proficient" : nativeProficiency == 0 ? "not proficient" : null
+                        : Numeric(values, item.Id + ".proficient") is int skillProficiency
+                            ? skillProficiency == 1 ? "proficient" : "not proficient"
+                            : trained.Contains(item.Id) ? "proficient" : dependency is null && total is not null ? "not proficient" : null,
+                    SourceAttributions: sourceGrants.Where(grant => ReadText(grant, "targetId") == item.Id &&
+                        (!composeSourceSkills || isCompetency))
                         .Select(grant => new SourceAttributionPresentationView(
                             ReadText(grant, "occurrenceId") + ":" + ReadText(grant, "grantPath"),
                             ReadText(grant, "sourceId") ?? "Life Experiences",
                             Detail: "Native source benefit; proficiency: " +
                                 (grant["proficient"]?.GetValue<bool>() == true ? "yes" : "no") +
                                 "; granted ranks: " + (ReadInt(grant, "ranks") ?? 0),
-                            PresentationRequired: true)).ToArray(),
+                            PresentationRequired: true))
+                        .Concat(originSkillGrants.Where(grant => !composeSourceSkills && grant.SkillId == item.Id)
+                            .Select(grant => new SourceAttributionPresentationView(
+                                "origin-grant:" + grant.GrantId, grant.SourceId,
+                                Detail: "Origin Skill proficiency; " + grant.OccurrencePath,
+                                PresentationRequired: true)))
+                        .Concat((effectiveSourceSkills ?? new JsonArray()).OfType<JsonObject>()
+                            .Where(grant => ReadText(grant, "skillId") == item.Id)
+                            .Select(grant => new SourceAttributionPresentationView(
+                                ReadText(grant, "occurrenceId") ?? item.Id,
+                                ReadText(grant, "sourceId") ?? "Origin or Life Experiences",
+                                Detail: "Native composed Skill proficiency",
+                                PresentationRequired: true)))
+                        .Concat(classSkillSources.Where(choice => choice.SelectedValue == item.Id)
+                            .Select(choice => new SourceAttributionPresentationView(
+                                choice.ChoiceKey, choice.SourceConceptKey ?? "Class",
+                                Detail: "Native Class Skill proficiency",
+                                PresentationRequired: true))).ToArray(),
                     Family: item.IsFamily ? item.Id : item.FamilyId,
                     SupportsRanks: item.SupportsRanks,
                     IsFamily: item.IsFamily,
@@ -610,11 +808,15 @@ public static class NativeCharacterPresentationBridge
                     PresentationCategory: item.Kind is "skill" or "skill-family" ? "skill" : "competency",
                     RankInputKey: item.SupportsRanks == false ? null : item.Id,
                     AllocatedRanks: item.IsFamily || item.SupportsRanks == false ? null :
-                        allocatedRanks.GetValueOrDefault(item.Id));
+                        allocatedRanks.GetValueOrDefault(item.Id),
+                    ActivityCheckModifier: isCompetency ? activityTotal : null,
+                    ActivityCheckAbility: taskAbility,
+                    TrainingDependency: dependency);
             }).ToArray(),
             presentedTraining.Where(item => item.ComponentIds?.Count > 0)
                 .Select(item => new CompetencyRelationshipPresentationView(
                     item.Id, item.ComponentIds!, Composition: item.Composition)).ToArray());
+        trainingBaseline = calculatedTraining.Entries.Any(entry => entry.TrainingDependency is not null);
         var resolvedWalkingSpeed = originIntrinsics is null || routineStateUnavailable ||
             unmodeledNativeConditions
             ? null : Numeric(values, "movement.walk");
@@ -658,27 +860,46 @@ public static class NativeCharacterPresentationBridge
             }
         }
         var abilityChoices = ReadAbilityImprovementChoices(projection, improvementPrefix);
+        var ruleChoices = abilityChoices.Concat(classSkillChoices).Concat(duplicateSkillChoices).ToArray();
         // Preserve Core's reason for each unavailable numeric target. Missing
         // values are never turned into executable zero modifiers.
         var unavailableChecks = new List<UnavailableCheckPresentationView>();
-        void ExplainCheck(string key, string label, string nativeKey, bool withheld, string fallback)
+        void ExplainCheck(string key, string label, string nativeKey, bool withheld, string fallback,
+            string? ability = null)
         {
             if (!withheld && Numeric(values, nativeKey, provisionalAbilityValues) is not null) return;
-            unavailableChecks.Add(new(key, label, withheld
-                ? "Required character inputs or Origin effects are unresolved. Review Guided Setup and outstanding choices."
-                : ReadText(values[nativeKey], "reason") ?? fallback));
+            var reason = ReadText(values[nativeKey], "reason");
+            if (ability is not null && !(effectiveScores ?? abilities).ContainsKey(ability))
+                reason = "Enter the " + Display(ability) + " base score in Guided Setup > Abilities.";
+            else if (withheld)
+                reason = routineStateUnavailable ? "Saved routine state is unavailable; reload the character." :
+                    allocationWithholdsValues ? "Complete the outstanding ability improvement in Advancement." :
+                    originCatalogChanged || originRevisionUnverified ? "Review and revalidate the committed Origin against the active rules." :
+                    hasCommittedOrigin && coverage is null ? "The committed Origin contribution is not available from Rules Core." :
+                    unmodeledNativeConditions ? "Native condition effects are unavailable; review the active conditions." :
+                    fallback;
+            else if (reason == "Proficiency bonus unresolved.")
+                reason = "The native Class proficiency progression is unavailable; review Class and Advancement.";
+            unavailableChecks.Add(new(key, label, reason ?? fallback));
         }
         foreach (var ability in Abilities)
             ExplainCheck("ability:" + ability, Display(ability) + " Check",
-                "ability." + ability + ".modifier", abilityUnresolved, "Enter the governing base ability score.");
+                "ability." + ability + ".modifier", abilityUnresolved, "Review the unresolved Origin ability contribution.", ability);
         foreach (var save in Saves)
             ExplainCheck("save:save." + save, Display(save) + " Save", "save." + save,
-                savesUnresolved, "The governing ability or native saving throw progression is unavailable.");
-        ExplainCheck("initiative", "Initiative", "initiative", initiativeUnresolved, "Enter Dexterity and review applicable conditions.");
-        foreach (var item in presentedTraining.Where(item => !item.IsFamily))
+                savesUnresolved, "The governing ability or native saving throw progression is unavailable.",
+                save switch { "fortitude" => "constitution", "reflex" => "dexterity", "will" => "wisdom", _ => save });
+        ExplainCheck("initiative", "Initiative", "initiative", initiativeUnresolved,
+            "Review the active Origin or conditions affecting initiative.", "dexterity");
+        foreach (var item in presentedTraining.Where(item => !item.IsFamily && item.Kind != "competency"))
             ExplainCheck("training:" + item.Id, item.Name, item.Id + ".total", trainingUnresolved,
-                item.Kind == "competency" ? "Choose the task ability and review the Competency training."
-                    : "Review the governing ability, training, and component Skills.");
+                TrainingDependency(item) ?? (item.ComponentIds is { Count: > 0 }
+                    ? "Review the required component Skills; native composite proficiency may be unavailable."
+                    : "Review this native Skill's training profile and governing ability."), item.GoverningAbility);
+        var classFeatures = ReadGrantedFeatures(projection);
+        var lifeFeatures = ReadLifeFeatures(savedSourceResult);
+        var establishedFeatures = classFeatures is null && lifeFeatures is null
+            ? null : (classFeatures ?? []).Concat(lifeFeatures ?? []).ToArray();
         var mechanics = new CharacterMechanicsPresentationView(
             Defenses: defenses.Count == 0 ? null : new DefenseGroupPresentationView(defenses,
                 defenses.Any(d => d.Key == "ac.normal") ? "ac.normal" : null),
@@ -688,6 +909,7 @@ public static class NativeCharacterPresentationBridge
             CombatFundamentals: combat,
             HealthTracks: health,
             Competencies: calculatedTraining,
+            Features: establishedFeatures,
             SpellcastingProfiles: spellcasting,
             Senses: lowLightVision is null
                 ? null : [new CalculatedMechanicalValuePresentationView(
@@ -705,7 +927,7 @@ public static class NativeCharacterPresentationBridge
                 : null,
             CharacterMetadata: originIntrinsics is null
                 ? null : IntrinsicMetadata(originIntrinsics),
-            RuleChoices: abilityChoices.Count == 0 ? null : abilityChoices,
+            RuleChoices: ruleChoices.Length == 0 ? null : ruleChoices,
             NativeClassConfiguration: configuration,
             UnavailableChecks: unavailableChecks);
         var diagnosticCodes = new List<string>();
@@ -717,16 +939,21 @@ public static class NativeCharacterPresentationBridge
         if (manualRulesInputs) diagnosticCodes.Add("manual-adjudication:unmapped-rules-inputs");
         if (nativeChoices.HasUnmappedChoices) diagnosticCodes.Add("native-option:invalid-saved-choice");
         if (invalidHitPointHistory) diagnosticCodes.Add("missing-input:invalid-hit-point-history");
-        if (lifeExperiencePending && !verifiedTraining) diagnosticCodes.Add(sourceGrants.Length > 0
-            ? "life-experiences:source-training-resolved-composition-pending"
-            : "unverified-authority:life-experiences");
+        if (lifeExperiencePending && !verifiedTraining && pendingLifeTargets is null)
+            diagnosticCodes.Add("life-experiences:training-unavailable");
+        else if (!verifiedTraining && pendingLifeTargets is { Count: > 0 })
+            diagnosticCodes.Add("life-experiences:training-choices-pending");
         if (defenseContributions is null) diagnosticCodes.Add(validManualDefense
             ? "missing-input:defense-contributions" : "invalid-input:manual-defense-contribution");
         else if (defenseBaseline) diagnosticCodes.Add("baseline:defenses");
         if (verifiedInputs is not null && verified is null) diagnosticCodes.Add("unverified-authority:primary-input-snapshot");
         if (classAbilityAllocationUnresolved) diagnosticCodes.Add(provisionalAbilityValues
             ? "provisional:class-ability-allocation" : "unverified-authority:class-ability-allocation");
-        if (trainingDiagnostic is not null) diagnosticCodes.Add(trainingDiagnostic);
+        if (!verifiedTraining)
+            foreach (var id in composeSourceSkills
+                ? duplicateSkillChoices.Where(choice => choice.State != "resolved").Select(choice => choice.ChoiceKey)
+                : duplicateSourceSkills)
+                diagnosticCodes.Add("training-duplicate-choice-required:" + id);
         if (trainingUnresolved) diagnosticCodes.Add("unverified-authority:training");
         else if (trainingBaseline) diagnosticCodes.Add("baseline:training-composition-pending");
         if (projection["issues"] is JsonArray nativeIssues)
@@ -917,6 +1144,57 @@ public static class NativeCharacterPresentationBridge
             ResourceSystem: new DisplayFieldPresentationView(
                 "native-resource-system", "Resource System", group.Key),
             Resources: group.Value)).ToArray();
+    }
+
+    private static IReadOnlyList<CharacterFeaturePresentationView>? ReadLifeFeatures(JsonNode? sourceResult)
+    {
+        if (sourceResult?["resolvedFeatureGrants"] is not JsonArray grants) return null;
+        var features = new List<CharacterFeaturePresentationView>();
+        foreach (var grant in grants.OfType<JsonObject>())
+        {
+            if (ReadText(grant, "kind") != "manual-feature" ||
+                ReadText(grant, "sourceId") is not { Length: > 0 } source ||
+                ReadText(grant, "occurrenceId") is not { Length: > 0 } occurrence ||
+                ReadText(grant, "grantPath") is not { Length: > 0 } path ||
+                grant["authoredEffect"] is not JsonObject effect ||
+                ReadText(effect, "name") is not { Length: > 0 } name) continue;
+            var key = "life-feature:" + occurrence + ":" + path;
+            features.Add(new(key, name, "life-feature", "established",
+                SourceConceptKey: source, GrantingSourceKind: "Life Experiences",
+                Effects: ReadText(effect, "description") is { Length: > 0 } description
+                    ? [new("description", "Rules", description),
+                       new("execution", "Execution", "Manual adjudication")] : null,
+                SourceAttributions: [new(key, source, Detail: path, PresentationRequired: true)]));
+        }
+        return features;
+    }
+
+    // The exact-fingerprint projection has already validated progression.
+    // Do not turn arbitrary selected IDs, or descriptive effects, into executable grants.
+    private static IReadOnlyList<CharacterFeaturePresentationView>? ReadGrantedFeatures(JsonNode projection)
+    {
+        if (projection["grantedFeatures"] is not JsonArray features ||
+            projection["featureIds"] is not JsonArray ids)
+            return null;
+        var grantedIds = ids.OfType<JsonValue>()
+            .Where(value => value.TryGetValue<string>(out _))
+            .Select(value => value.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
+        var result = new List<CharacterFeaturePresentationView>();
+        foreach (var feature in features.OfType<JsonObject>())
+        {
+            if (ReadText(feature, "id") is not { Length: > 0 } id ||
+                !grantedIds.Remove(id) ||
+                ReadText(feature, "name") is not { Length: > 0 } name ||
+                ReadText(feature, "kind") is not ("classFeature" or "subclassFeature"))
+                continue;
+            result.Add(new(id, name, ReadText(feature, "kind")!, "established",
+                SourceConceptKey: ReadText(feature, "sourceId"),
+                GrantingSourceKind: "Class progression",
+                AcquisitionLevel: ReadInt(feature, "acquisitionLevel"),
+                Effects: ReadText(feature, "description") is { Length: > 0 } description
+                    ? [new("description", "Rules", description)] : null));
+        }
+        return result;
     }
 
     private static string Display(string key) =>
