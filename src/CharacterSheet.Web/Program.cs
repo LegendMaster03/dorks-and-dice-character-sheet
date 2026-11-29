@@ -211,6 +211,7 @@ app.MapCharacterEstablishmentEndpoints();
 app.MapCustomOriginEstablishmentEndpoints();
 app.MapCharacterLifeExperienceDraftEndpoints();
 app.MapNativeCharacterResourceEndpoints();
+app.MapInnateSpellLedgerEndpoints();
 
 app.MapGet("/api/characters/{characterId:guid}/sheet", async (
     Guid characterId,
