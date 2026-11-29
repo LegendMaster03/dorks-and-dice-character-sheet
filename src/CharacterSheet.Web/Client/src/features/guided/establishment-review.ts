@@ -73,7 +73,7 @@ export function createEstablishmentReviewReader(environment: HostEnvironment, no
 }
 
 export function renderEstablishmentReview(view: EstablishmentReview, refresh?: () => void): HTMLElement {
-    const card = createSectionCard("Establishment and gameplay readiness");
+    const card = createSectionCard("Setup status and gameplay readiness");
     card.setAttribute("data-establishment-review", view.kind);
     if (view.kind === "established") {
         card.append(createInlineState("Establishment recorded.", "neutral"),
@@ -87,12 +87,12 @@ export function renderEstablishmentReview(view: EstablishmentReview, refresh?: (
             card.append(list);
         }
     } else if (view.kind === "not-recorded") {
-        card.append(createInlineState("No establishment receipt is recorded. This does not determine creation eligibility or existing character status.", "neutral"),
-            createElement("p", undefined, "Authorized establishment and gameplay readiness have not been verified."));
+        card.append(createInlineState("No whole-character establishment receipt is recorded. Saved choices and independently applied Origins remain usable.", "neutral"),
+            createElement("p", undefined, "Unresolved choices and unsupported mechanics remain subject to their own validation."));
     } else if (view.kind === "blocked") {
         const labels: Record<string, string> = {
-            VerificationUnavailable: "Establishment verification is unavailable.",
-            Blocked: "Mandatory establishment requirements remain.",
+            VerificationUnavailable: "Whole-character establishment status is unavailable.",
+            Blocked: "Some setup requirements remain unresolved.",
             Conflict: "Character configuration changed. Refresh the review.",
             ProjectionUnavailable: "Current character verification is unavailable.",
             ArchivedReadOnly: "This character is read only.",

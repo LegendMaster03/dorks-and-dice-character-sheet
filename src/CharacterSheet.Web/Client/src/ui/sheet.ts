@@ -676,7 +676,7 @@ function renderGuidedBuilder(
             review.append(createElement(
                 "p",
                 "dd-guided-builder__section-copy",
-                "Review the saved setup and outstanding requirements. Returning to the sheet does not establish the character or confirm gameplay readiness."));
+                "Review saved setup and outstanding requirements. Return to the sheet to use supported mechanics; incomplete choices can be revisited later. This does not certify rules compliance."));
             const list = createElement("ul", "dd-guided-builder__review-list");
             for (const section of sectionStates.filter(value => value.id !== "review")) {
                 const item = createElement("li", "dd-guided-builder__review-item");
