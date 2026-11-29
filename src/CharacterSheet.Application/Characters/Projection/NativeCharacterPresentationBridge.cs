@@ -180,7 +180,9 @@ public static class NativeCharacterPresentationBridge
         // suppress or change effective movement. Never display a raw base
         // speed in the effective Movement collection as a shortcut.
         if (build.ProgressionEntries.Count == 0 && build.BaseAbilityScoreInputs.Count == 0 &&
-            build.FoundationalSelections.Count == 0 &&
+            build.FoundationalSelections.Count == 0 && build.UpbringingId is null &&
+            !(state?.RulesInputs?.Any(input => input.Kind is
+                CharacterRulesInputKinds.CompetencyRank or CharacterRulesInputKinds.Training) ?? false) &&
             !(hasCommittedOrigin && originIntrinsics is not null))
             return hasCommittedOrigin
                 ? new("partial", null,
@@ -484,11 +486,8 @@ public static class NativeCharacterPresentationBridge
         // produce a native check baseline without certifying composition.
         // An unknown Origin contribution or unknown training identity remains
         // a genuine dependency; no missing rank or modifier is fabricated.
-        var trainingBaseline = manualRuleBaseline ||
-            !verifiedTraining && (hasCommittedOrigin || lifeExperiencePending || unknownTraining);
-        // Unknown source grants/legacy training identities qualify the
-        // baseline, not every otherwise supported check. Core still withholds
-        // individual totals whose governing ability or native rule is missing.
+        // Core calculates each governing ability and native total separately.
+        // Collection status is derived from actual row dependencies below.
         var trainingUnresolved = abilityUnresolved;
         // Use the existing native typed defense calculation. Medium is the
         // neutral size reference; other size modifiers require an applicable
@@ -626,7 +625,6 @@ public static class NativeCharacterPresentationBridge
         var manualNativeCondition = projection["issues"] is JsonArray conditionIssues &&
             conditionIssues.Any(issue => ReadText(issue, "code") == "condition-manual-adjudication");
         manualConditions |= manualNativeCondition;
-        trainingBaseline |= manualNativeCondition;
 
         // Compatibility with a Core deployment that predates raw-score
         // isolation: the known ASI feature identity still must not turn
@@ -704,18 +702,28 @@ public static class NativeCharacterPresentationBridge
         var presentedTraining = ReadTrainingPresentation(projection, trainingCatalog);
         var classSkillChoices = ReadClassSkillChoices(projection, classSkillPrefix);
         var duplicateSkillChoices = ReadDuplicateSkillChoices(projection, duplicateSkillPrefix);
-        var pendingDuplicateTargets = duplicateSkillChoices.Where(choice => choice.State != "resolved")
-            .SelectMany(choice => choice.Options).Select(option => option.Value).ToHashSet(StringComparer.Ordinal);
+        // A choice without a submitted value is not an earned modifier.
+        // Keep the choice visible but distinguish an actual rejected target.
+        var pendingDuplicateTargets = duplicateSkillChoices.Where(choice => choice.State == "invalid" &&
+                choice.SelectedValue is not null)
+            .Select(choice => choice.SelectedValue!).ToHashSet(StringComparer.Ordinal);
         var effectiveSourceSkills = projection["effectiveSkillGrants"] as JsonArray;
         var classSkillSources = classSkillChoices.Where(choice => choice.State == "resolved" &&
             choice.SelectedValue is not null).ToArray();
-        var pendingClassTargets = classSkillChoices.Where(choice => choice.State != "resolved")
-            .SelectMany(choice => choice.Options).Select(option => option.Value)
-            .ToHashSet(StringComparer.Ordinal);
-        var pendingLifeTargets = savedSourceResult?["unresolvedTrainingTargetIds"] is JsonArray pendingLife
-            ? pendingLife.OfType<JsonValue>().Where(value => value.TryGetValue<string>(out _))
+        var pendingClassTargets = classSkillChoices.Where(choice => choice.State == "invalid" &&
+                choice.SelectedValue is not null)
+            .Select(choice => choice.SelectedValue!).ToHashSet(StringComparer.Ordinal);
+        HashSet<string>? TargetSet(JsonNode? targetList) => targetList is JsonArray targets
+            ? targets.OfType<JsonValue>().Where(value => value.TryGetValue<string>(out _))
                 .Select(value => value.GetValue<string>()).ToHashSet(StringComparer.Ordinal)
             : null;
+        var prospectiveLifeTargets = TargetSet(savedSourceResult?["unresolvedTrainingTargetIds"]);
+        // Preserve the older conservative contract on an old deployment.
+        // A new contract's explicit null means unknown coverage, not no effect.
+        var pendingLifeTargets = savedSourceResult is JsonObject sourceResult &&
+            sourceResult.ContainsKey("unresolvedAppliedTrainingTargetIds")
+            ? TargetSet(sourceResult["unresolvedAppliedTrainingTargetIds"])
+            : prospectiveLifeTargets;
         var classTrainingUnavailable = classEntries.Length > 0 &&
             (projection["classSkillChoices"] is not JsonArray ||
              classSkillChoices.Any(choice => choice.State == "source-unavailable") ||
@@ -748,15 +756,15 @@ public static class NativeCharacterPresentationBridge
                     return "The active native rules do not support ordinary earned Competency composition; update Rules Core.";
                 if (isCompetency && ReadText(values[item.Id + ".level"], "status") == "unsupported")
                     return ReadText(values[item.Id + ".level"], "reason") ?? "Native Competency composition is unavailable.";
-                if (!isCompetency && (classTrainingUnavailable || pendingClassTargets.Contains(item.Id)))
+                if (!isCompetency && (classTrainingUnavailable ||
+                    pendingClassTargets.Contains(item.Id) && Numeric(values, item.Id + ".proficient") != 1))
                     return "Complete or review the native Class Skill proficiency selections.";
-                if (!isCompetency && (pendingDuplicateTargets.Contains(item.Id) ||
+                if (!isCompetency && (pendingDuplicateTargets.Contains(item.Id) &&
+                    Numeric(values, item.Id + ".proficient") != 1 ||
                     !composeSourceSkills && duplicateSourceSkills.Count > 0 && Numeric(values, item.Id + ".proficient") != 1))
                     return "A duplicate Origin/Life Experience proficiency needs a replacement Skill.";
                 if (!isCompetency && composeSourceSkills && effectiveSourceSkills is null)
                     return "Native source Skill composition could not be resolved.";
-                if (unknownTraining && projection["classSkillChoices"] is not JsonArray)
-                    return "A saved training identity is unavailable in this native catalog.";
             }
             // Unmapped records and manual conditions have their own
             // diagnostics. They do not establish that every Skill has an
@@ -857,7 +865,7 @@ public static class NativeCharacterPresentationBridge
             presentedTraining.Where(item => item.ComponentIds?.Count > 0)
                 .Select(item => new CompetencyRelationshipPresentationView(
                     item.Id, item.ComponentIds!, Composition: item.Composition)).ToArray());
-        trainingBaseline = calculatedTraining.Entries.Any(entry => entry.TrainingDependency is not null);
+        var trainingBaseline = calculatedTraining.Entries.Any(entry => entry.TrainingDependency is not null);
         var resolvedWalkingSpeed = originIntrinsics?.BaseWalkingSpeedFeet is null || routineStateUnavailable ||
             unmodeledNativeConditions
             ? null : Numeric(values, "movement.walk");
@@ -984,8 +992,14 @@ public static class NativeCharacterPresentationBridge
         if (invalidHitPointHistory) diagnosticCodes.Add("missing-input:invalid-hit-point-history");
         if (lifeExperiencePending && !verifiedTraining && pendingLifeTargets is null)
             diagnosticCodes.Add("life-experiences:training-unavailable");
-        else if (!verifiedTraining && pendingLifeTargets is { Count: > 0 })
+        if (!verifiedTraining && prospectiveLifeTargets is { Count: > 0 })
             diagnosticCodes.Add("life-experiences:training-choices-pending");
+        if (!verifiedTraining && pendingLifeTargets is { Count: > 0 })
+            diagnosticCodes.Add("life-experiences:applied-training-unresolved");
+        if (classSkillChoices.Any(choice => choice.State == "incomplete"))
+            diagnosticCodes.Add("class:skill-choices-pending");
+        if (unknownTraining)
+            diagnosticCodes.Add("training:unknown-saved-identity");
         if (defenseContributions is null) diagnosticCodes.Add(validManualDefense
             ? "missing-input:defense-contributions" : "invalid-input:manual-defense-contribution");
         if (verifiedInputs is not null && verified is null) diagnosticCodes.Add("unverified-authority:primary-input-snapshot");
@@ -1008,6 +1022,9 @@ public static class NativeCharacterPresentationBridge
             !coverage.TrainingTotals || !coverage.Defenses) ||
             unmodeledSelections || manualRuleBaseline || manualEquipment ||
             manualConditions || trainingUnresolved || trainingBaseline || unknownTraining ||
+            !verifiedTraining && (prospectiveLifeTargets is { Count: > 0 } ||
+                classSkillChoices.Any(choice => choice.State != "resolved") ||
+                duplicateSkillChoices.Any(choice => choice.State != "resolved")) ||
             invalidHitPointHistory ||
             ReadText(projection, "status") != "resolved" ||
             (projection["issues"] is JsonArray issues && issues.Count != 0) ||

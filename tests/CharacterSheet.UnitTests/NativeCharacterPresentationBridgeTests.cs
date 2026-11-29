@@ -23,6 +23,41 @@ public sealed class NativeCharacterPresentationBridgeTests
     }
 
     [Fact]
+    public async Task ManualTrainingAndUpbringingAloneReachNativeProjection()
+    {
+        var gateway = new FixtureGateway();
+        var build = Build();
+        var state = new CharacterStateView(build.CharacterId, false, null,
+            new CharacterDeathSavesView(0, 0), [], [], [],
+            RulesInputs: [new(Guid.NewGuid(), CharacterRulesInputKinds.CompetencyRank,
+                "competency.alchemy", 3, null, null, Now, Now)]);
+        var manual = await NativeCharacterPresentationBridge.ProjectAsync(gateway, build, state, CancellationToken.None);
+        Assert.Equal(3, manual.Mechanics!.Competencies!.Entries.Single(x => x.Key == "competency.alchemy").EffectiveValue);
+        var life = JsonNode.Parse("""
+            {"rulesetId":"first-party-001","result":{"resolvedTrainingGrants":[
+              {"kind":"skill-training","targetId":"skill.arcana","proficient":true,
+               "sourceId":"upbringing.test","occurrenceId":"test","grantPath":"test/arcana"}],
+              "unresolvedTrainingTargetIds":["competency.alchemy"],
+              "unresolvedAppliedTrainingTargetIds":[]}}
+            """)!.AsObject();
+        life["fingerprint"] = Fingerprint;
+        var upbringing = await NativeCharacterPresentationBridge.ProjectAsync(gateway,
+            build with { UpbringingId = "upbringing.test" }, state with { RulesInputs = [] },
+            CancellationToken.None, savedLifeTraining: life);
+        Assert.True(gateway.LastSkillProficient);
+        var alchemy = upbringing.Mechanics!.Competencies!.Entries.Single(x => x.Key == "competency.alchemy");
+        Assert.Equal("0", alchemy.FormattedValue);
+        Assert.Null(alchemy.TrainingDependency);
+        Assert.Contains("life-experiences:training-choices-pending", upbringing.Diagnostics!);
+        life["result"]!["unresolvedAppliedTrainingTargetIds"] = new JsonArray(JsonValue.Create("competency.alchemy"));
+        var applied = await NativeCharacterPresentationBridge.ProjectAsync(gateway,
+            build with { UpbringingId = "upbringing.test" }, state with { RulesInputs = [] },
+            CancellationToken.None, savedLifeTraining: life);
+        Assert.Equal("0 (baseline)", applied.Mechanics!.Competencies!.Entries.Single(x => x.Key == "competency.alchemy").FormattedValue);
+        Assert.Contains("life-experiences:applied-training-unresolved", applied.Diagnostics!);
+    }
+
+    [Fact]
     public async Task CommittedOriginAloneIsNotSilentlyPresentedAsAnEmptyCharacter()
     {
         var gateway = new FixtureGateway();
