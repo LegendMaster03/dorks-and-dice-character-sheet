@@ -169,6 +169,29 @@ def run_browser():
                 ("invocation.1", "invocation.eldritch-mind")]))
             page.reload()
             page.locator('[data-character-sheet-state="rich-character"]').wait_for()
+            if level == 4:
+                page.locator('[data-sheet-mode-control="guided"]').click()
+                step("class")
+                asi_key = "native-asi." + entry["id"] + ":4"
+                asi = page.locator('[data-rule-choice-key="' + asi_key + '"]')
+                expect(asi).to_be_visible(timeout=45000)
+                expect(asi).to_have_attribute("data-rule-choice-state", "incomplete")
+                asi.locator("select").select_option("constitution,constitution")
+                asi.get_by_role("button", name="Choose", exact=True).click()
+                expect(asi).to_have_attribute("data-rule-choice-state", "resolved", timeout=45000)
+                expect(class_nav).to_have_attribute("data-guided-builder-status", "resolved")
+                snapshot("functional-a-level-four-ability-improvement")
+                page.locator('[data-sheet-mode-control="guided-close"]').click()
+            if level >= 4:
+                presentation = request(page, f"effective-level-{level}", char_api + "/presentation")["mechanics"]
+                con = next(a for a in presentation["abilityValues"] if a["key"] == "constitution")
+                hp = next(h for h in presentation["healthTracks"] if h["role"] == "hit-points")
+                event(f"effective-constitution-{level}", con["effectiveValue"] == 16)
+                event(f"effective-maximum-hp-{level}", hp["maximum"] == 8 + 5 * (level - 1) + 3 * level)
+                saved_state = request(page, f"saved-asi-{level}", char_api + "/state")
+                event(f"persisted-level-four-allocation-{level}", any(
+                    i["key"] == "native-asi." + entry["id"] + ":4" and
+                    i.get("textValue") == "constitution,constitution" for i in saved_state["rulesInputs"]))
         snapshot("functional-a-level-five")
         event("no-page-errors", not errors, errors)
         browser.close()
