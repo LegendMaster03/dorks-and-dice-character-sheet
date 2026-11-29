@@ -710,7 +710,7 @@ public sealed class NativeCharacterPresentationBridgeTests
         if (valid) Assert.Equal(10, Assert.Single(result.Mechanics.HealthTracks!).Maximum);
         else Assert.Null(Assert.Single(result.Mechanics.HealthTracks!).Maximum);
         Assert.Null(result.Mechanics.Defenses);
-        Assert.Equal("Unresolved", result.Mechanics.Competencies!.Entries.First(e => e.Key == "skill.arcana").FormattedValue);
+        Assert.Equal("+3 (baseline)", result.Mechanics.Competencies!.Entries.First(e => e.Key == "skill.arcana").FormattedValue);
     }
 
     [Fact]
@@ -735,7 +735,7 @@ public sealed class NativeCharacterPresentationBridgeTests
             CancellationToken.None, true, origin, 1, verifiedInputs: inputs with { Fingerprint = new string('b', 64) });
         Assert.False(gateway.SentDefenses);
         Assert.Null(stale.Mechanics!.Defenses);
-        Assert.Equal("Unresolved", stale.Mechanics.Competencies!.Entries.First(e => e.Key == "skill.arcana").FormattedValue);
+        Assert.Equal("+3 (baseline)", stale.Mechanics.Competencies!.Entries.First(e => e.Key == "skill.arcana").FormattedValue);
     }
 
     [Theory]
@@ -775,7 +775,7 @@ public sealed class NativeCharacterPresentationBridgeTests
         }
         else
         {
-            Assert.Equal("Unresolved", skill.FormattedValue);
+            Assert.Equal("+3 (baseline)", skill.FormattedValue);
             Assert.Contains(result.Diagnostics!, d => d.EndsWith("training", StringComparison.Ordinal) ||
                 d.Contains("training-primary", StringComparison.Ordinal));
         }
