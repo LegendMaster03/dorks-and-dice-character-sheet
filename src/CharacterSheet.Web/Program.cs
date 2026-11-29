@@ -583,7 +583,7 @@ static IResult ToAdvancementPreviewApiResult(CharacterAdvancementPreviewResult r
 {
     CharacterAdvancementAccessStatus.Ready => Results.Ok(result.Plan),
     CharacterAdvancementAccessStatus.NotFoundOrNotOwned => Results.NotFound(new { error = "Character unavailable." }),
-    CharacterAdvancementAccessStatus.ProjectionUnavailable => Results.Json(new { error = "Character advancement rules are unavailable for this request." }, statusCode: StatusCodes.Status503ServiceUnavailable),
+    CharacterAdvancementAccessStatus.ProjectionUnavailable => Results.Json(new { error = result.Message ?? "Character advancement rules are unavailable for this request." }, statusCode: StatusCodes.Status503ServiceUnavailable),
     CharacterAdvancementAccessStatus.Unauthenticated => Results.Unauthorized(),
     CharacterAdvancementAccessStatus.SheetNotInitialized => Results.NotFound(new { error = "Digital Character Sheet is not initialized." }),
     CharacterAdvancementAccessStatus.ArchivedReadOnly => Results.Conflict(new { error = "Archived Characters are read-only." }),
@@ -596,7 +596,7 @@ static IResult ToAdvancementApplyApiResult(CharacterAdvancementApplyResult resul
 {
     CharacterAdvancementAccessStatus.Ready => Results.Ok(new { plan = result.Plan, build = result.Build }),
     CharacterAdvancementAccessStatus.NotFoundOrNotOwned => Results.NotFound(new { error = "Character unavailable." }),
-    CharacterAdvancementAccessStatus.ProjectionUnavailable => Results.Json(new { error = "Character advancement rules are unavailable for this request." }, statusCode: StatusCodes.Status503ServiceUnavailable),
+    CharacterAdvancementAccessStatus.ProjectionUnavailable => Results.Json(new { error = result.Message ?? "Character advancement rules are unavailable for this request." }, statusCode: StatusCodes.Status503ServiceUnavailable),
     CharacterAdvancementAccessStatus.Unauthenticated => Results.Unauthorized(),
     CharacterAdvancementAccessStatus.SheetNotInitialized => Results.NotFound(new { error = "Digital Character Sheet is not initialized." }),
     CharacterAdvancementAccessStatus.ArchivedReadOnly => Results.Conflict(new { error = "Archived Characters are read-only." }),
