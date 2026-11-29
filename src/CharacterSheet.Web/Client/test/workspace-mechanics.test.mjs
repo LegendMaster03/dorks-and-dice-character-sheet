@@ -2174,7 +2174,16 @@ test("ordinary checks only use resolved numeric modifiers and skip family contai
     assert.deepEqual(targets.map(x => [x.key, x.modifier]), [
         ["ability:strength", 4], ["save:save.will", -1], ["initiative", 3], ["training:skill.athletics", 5]
     ]);
-    assert.equal(renderOrdinaryChecks(null, async () => "normal"), null);
+    const unavailable = renderOrdinaryChecks(null, async () => "normal");
+    assert.match(visibleText(unavailable), /Roll a Check/);
+    assert.match(visibleText(unavailable), /loading or unavailable/);
+    assert.equal(byTag(unavailable, "button").length, 0);
+    const unresolved = renderOrdinaryChecks({}, async () => "normal");
+    assert.match(visibleText(unresolved), /No numeric check modifiers/);
+    assert.equal(byTag(unresolved, "button").length, 0);
+    assert.equal(ordinaryCheckTargets({
+        combatFundamentals: [{ key: "initiative", label: "Initiative", effectiveValue: 0 }]
+    })[0].modifier, 0);
 });
 
 test("ordinary roll uses native condition selection and does not invent missing modifiers", async () => {
