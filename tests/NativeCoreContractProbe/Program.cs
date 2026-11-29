@@ -460,6 +460,20 @@ if (typeof(NativeLifeExperienceResult).GetProperty("UnresolvedAppliedTrainingTar
         Ensure(Equals(cooking.EffectiveValue, 2) && cooking.FormattedValue == "2" &&
             cooking.Training == (upbringingId.Length > 0 ? "proficient" : "not proficient"),
             "Independent persistent Cooking level/proficiency changed with configuration");
+#if COMPETENCY_LEVEL_PROGRESSION
+        Ensure(cooking.LevelName == "Journeyman" && cooking.MaximumLevel == 6 &&
+            cooking.AllocatedRanks == 2 && cooking.EarnedRanks == 0 && cooking.MaximumAllocatedRanks == 6,
+            "Core's named level, cap, and independent rank allocation did not reach Sheet");
+        var cappedState = matrixState with { RulesInputs = rulesInputs.Select(input =>
+            input.Key == "competency.cooking" ? input with { IntegerValue = 9 } : input).ToArray() };
+        var cappedProjection = await NativeCharacterPresentationBridge.ProjectAsync(
+            gateway, matrixBuild, cappedState, CancellationToken.None, savedLifeTraining: saved);
+        var cappedCooking = cappedProjection.Mechanics!.Competencies!.Entries.Single(x => x.Key == "competency.cooking");
+        Ensure(Equals(cappedCooking.EffectiveValue, 6) && cappedCooking.LevelName == "Grandmaster" &&
+            cappedCooking.AllocatedRanks == 9 && cappedCooking.MaximumAllocatedRanks == 6 &&
+            cappedCooking.Training == cooking.Training,
+            "Core did not cap effective competency state independently of saved allocation and proficiency");
+#endif
         Ensure(rows.Single(x => x.Key == "skill.hide").FormattedValue == "+2",
             "Unrelated manual rank or deferred choice did not produce current Hide total");
         Ensure(rows.Single(x => x.Key == "skill.arcana").FormattedValue ==
