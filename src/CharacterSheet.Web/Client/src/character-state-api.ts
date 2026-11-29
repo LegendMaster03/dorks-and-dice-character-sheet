@@ -81,6 +81,7 @@ export interface CharacterInventoryAdditionInput {
 }
 
 export interface CharacterInventoryTransactionInput {
+    operationId?: string;
     consumptions?: CharacterInventoryConsumptionInput[];
     additions?: CharacterInventoryAdditionInput[];
 }

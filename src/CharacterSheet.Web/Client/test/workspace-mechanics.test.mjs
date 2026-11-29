@@ -1425,6 +1425,16 @@ test("spellcasting resource editor persists the backend resource key and current
     input.value = "6";
     const save = byTag(resource, "button").find(button => button.textContent === "Set");
     assert.ok(save);
+    for (const invalid of ["15", "-1", "1.5", ""]) {
+        input.value = invalid;
+        save.dispatchEvent({ type: "click" });
+        assert.equal(saved, null);
+        assert.equal(input.value, "8");
+        assert.match(visibleText(resource), /between 0 and 14.*Value was not changed/);
+    }
+    input.value = "6";
+    input.dispatchEvent({ type: "input" });
+    assert.doesNotMatch(visibleText(resource), /Value was not changed/);
     save.dispatchEvent({ type: "click" });
     assert.deepEqual(saved, ["resource.spell-points", 6]);
 });

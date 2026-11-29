@@ -5,6 +5,7 @@ import { createInitialState } from "../.test-dist/app-state.js";
 import { createApplication } from "../.test-dist/render-lifecycle.js";
 import { createHarvestingCraftingWorkflow } from "../.test-dist/features/harvesting/harvesting-workflow.js";
 import { getGuidedBuilderSectionStates } from "../.test-dist/ui/sheet-model.js";
+import { readHarvestAward } from "../.test-dist/features/harvesting/harvesting-award-receipt.js";
 
 const sourceAttribution = {
     workKey: "fixture",
@@ -16,7 +17,7 @@ const sourceAttribution = {
     referenceUri: "https://example.test/harvesting"
 };
 
-function createWorkflowHarness() {
+function createWorkflowHarness(mutate = async () => false) {
     let renders = 0;
     let mutations = 0;
     const application = createApplication(
@@ -24,7 +25,7 @@ function createWorkflowHarness() {
         () => { renders += 1; });
     const routine = {
         current: () => application.getState().routine,
-        mutate: async () => { mutations += 1; return false; }
+        mutate: async (_kind, operation) => { mutations += 1; return await mutate(operation); }
     };
     const presentation = { load: async () => {} };
     const environment = {
@@ -50,7 +51,10 @@ function createWorkflowHarness() {
 }
 
 test("Harvesting draft edits do not replace the action target before Calculate Harvest", async () => {
-    const harness = createWorkflowHarness();
+    const perform = async operation => {
+        try { await operation(); return true; } catch { return false; }
+    };
+    const harness = createWorkflowHarness(perform);
     const { application, workflow } = harness;
     const table = {
         source: sourceAttribution,
@@ -99,8 +103,21 @@ test("Harvesting draft edits do not replace the action target before Calculate H
     assert.equal(draft.tableRequest.manualEdits.upsertComponents[0].quantity, 1);
 
     const requests = [];
+    const awardRequests = [];
     const previousFetch = globalThis.fetch;
+    const previousWindow = globalThis.window;
+    const values = new Map();
+    const localStorage = {
+        getItem: key => values.get(key) ?? null,
+        setItem: (key, value) => values.set(key, value),
+        removeItem: key => values.delete(key)
+    };
     const stub = async (_url, init) => {
+        if (String(_url).endsWith("/state/inventory/transaction")) {
+            awardRequests.push(JSON.parse(init.body));
+            if (awardRequests.length === 1) throw new Error("Response lost");
+            return Response.json({});
+        }
         if (String(_url).endsWith("/api/native-rules/ruleset")) {
             return Response.json({
                 contractVersion: 1, rulesetId: "first-party-001",
@@ -139,7 +156,7 @@ test("Harvesting draft edits do not replace the action target before Calculate H
         });
     };
     globalThis.fetch = stub;
-    globalThis.window = { fetch: stub };
+    globalThis.window = { fetch: stub, localStorage, crypto: globalThis.crypto };
     try {
         await workflow.evaluate();
         assert.equal(requests.length, 1);
@@ -165,8 +182,23 @@ test("Harvesting draft edits do not replace the action target before Calculate H
         assert.match(reviewed.message, /Review the updated result/);
         await workflow.awardHarvest("character");
         assert.equal(harness.mutationCount(), 1);
+        assert.equal(awardRequests.length, 1);
+        assert.equal(awardRequests[0].additions[0].quantity, 2);
+        assert.match(awardRequests[0].operationId, /^[0-9a-f-]{36}$/);
+        assert.equal(readHarvestAward(localStorage, "character").status, "pending");
+        // A fresh workflow has no draft or in-memory outcome. The retained
+        // transaction is sufficient to recover the exact request.
+        const reloaded = createWorkflowHarness(perform);
+        await reloaded.workflow.retryHarvestAward("character");
+        assert.deepEqual(awardRequests[1], awardRequests[0]);
+        assert.equal(readHarvestAward(localStorage, "character").status, "completed");
+        await reloaded.workflow.retryHarvestAward("character");
+        assert.equal(awardRequests.length, 2);
+        reloaded.workflow.beginNewHarvest("character");
+        assert.equal(readHarvestAward(localStorage, "character"), null);
     } finally {
         globalThis.fetch = previousFetch;
+        globalThis.window = previousWindow;
     }
 });
 
