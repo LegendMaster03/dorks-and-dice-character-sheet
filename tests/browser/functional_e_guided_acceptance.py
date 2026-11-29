@@ -123,7 +123,8 @@ def run_browser():
         expect(class_nav).to_have_attribute("data-guided-builder-status", "resolved")
         snapshot("functional-e-completed-class")
         step("review")
-        expect(page.locator("[data-establishment-review]")).to_have_attribute("data-establishment-review", "unavailable")
+        expect(page.locator("[data-establishment-review]")).to_have_attribute("data-establishment-review", "not-recorded")
+        expect(page.get_by_text("Saved choices and independently applied Origins remain usable.", exact=False)).to_be_visible()
         page.reload()
         page.locator('[data-character-sheet-state="rich-character"]').wait_for()
         page.locator('[data-sheet-mode-control="guided"]').click()
@@ -141,6 +142,46 @@ def run_browser():
         activate.click()
         expect(page.locator('[data-guided-builder-section="species"]')).to_have_attribute("data-guided-builder-status", "resolved")
         event("conventional-origin-activation", True)
+
+        # The absence of a whole-character receipt must not prevent a
+        # resolved ordinary check. Exercise the actual sheet controls.
+        page.locator('[data-sheet-mode-control="guided-close"]').click()
+        panel = page.locator('[data-ordinary-checks="true"]')
+        expect(panel).to_be_visible(timeout=45000)
+        panel.locator("summary").click()
+        check = panel.get_by_label("Check or saving throw")
+        result = panel.locator('[data-ordinary-check-result="true"]')
+        for key, label in (("ability:strength", "Strength Check"),
+                           ("save:save.dexterity", "Dexterity Save"),
+                           ("initiative", "Initiative")):
+            check.select_option(key)
+            panel.get_by_role("button", name="Roll", exact=True).click()
+            expect(result).to_contain_text(label + ":")
+            expect(result).to_contain_text(" = ")
+        panel.get_by_label("Check roll mode").select_option("advantage")
+        panel.get_by_role("button", name="Roll", exact=True).click()
+        expect(result).to_contain_text("Advantage [")
+        panel.get_by_label("Check roll mode").select_option("disadvantage")
+        panel.get_by_role("button", name="Roll", exact=True).click()
+        expect(result).to_contain_text("Disadvantage [")
+        event("ordinary-resolved-checks-without-establishment-receipt", True)
+        snapshot("functional-e-ordinary-checks")
+
+        # Use a persisted native condition, then reload before rolling.
+        conditions_url = API + "/characters/" + ids["direct"] + "/state/conditions"
+        request(page, "poisoned-condition", conditions_url, "POST",
+                {"conceptKey": "condition.poisoned"}, 200)
+        page.reload()
+        page.locator('[data-character-sheet-state="rich-character"]').wait_for()
+        expect(panel).to_be_visible(timeout=45000)
+        panel.locator("summary").click()
+        check.select_option("ability:strength")
+        panel.get_by_label("Check roll mode").select_option("automatic")
+        panel.get_by_role("button", name="Roll", exact=True).click()
+        expect(result).to_contain_text("Disadvantage [", timeout=45000)
+        event("ordinary-check-native-condition-mode", True)
+        snapshot("functional-e-condition-check")
+
 
         def select_method(method_id):
             step("species")
