@@ -307,6 +307,22 @@ export function renderCharacterWorkspace(
 
     const body = createElement("div", "dd-sheet__body");
     body.append(topRow);
+    // A pending earned improvement can be corrected directly on the normal
+    // sheet using the same persisted native choice operation as Guided Setup.
+    const pendingImprovements = (mechanics?.ruleChoices ?? []).filter(choice =>
+        choice.kind === "ability-score" && choice.choiceKey.startsWith("native-asi.") &&
+        choice.state !== "resolved");
+    if (pendingImprovements.length > 0) {
+        body.append(createInlineState(
+            "Outstanding ability improvement: displayed ability-dependent numbers are provisional until this choice is completed.",
+            "warning"));
+        if (!readOnly && !structuralEditing && routine.status === "ready" && routine.state !== null) {
+            const pendingChoices = renderRulesChoices(
+                { ...mechanics, ruleChoices: pendingImprovements }, routine, handlers,
+                { includeConflicts: false, heading: "Outstanding Ability Improvements" });
+            if (pendingChoices) body.append(pendingChoices);
+        }
+    }
     // Manual occurrences have no automatic contribution. The displayed
     // native values are a baseline for adjudicating their effects at the table.
     const manualEquipment = routine.state?.inventoryItemOccurrences.some(item =>
