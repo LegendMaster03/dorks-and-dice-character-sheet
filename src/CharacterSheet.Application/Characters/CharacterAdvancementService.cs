@@ -383,7 +383,7 @@ public sealed class CharacterAdvancementService(
                     if (Text(resource, "id") is string resourceId &&
                         ReadInt(resource, "maximum") is int maximum)
                         changes.Add(new("resulting-resource", resourceId,
-                            ReadInt(resource, "slotLevel") is int slotLevel
+                            ReadInt(resource, "spellLevel") is int slotLevel
                                 ? $"Maximum {maximum}; slot level {slotLevel}" : $"Maximum {maximum}"));
             if (projected["requiredChoices"] is not JsonArray required)
                 throw new RulesCoreGatewayException(
