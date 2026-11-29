@@ -467,7 +467,7 @@ foreach (var (origin, classId, level, expectedHp, expectedProf) in new[]
     Ensure(Equals(sheetResult.Mechanics?.Training?.SingleOrDefault()?.EffectiveValue, expectedProf),
         "Sheet fabricated or lost native proficiency");
     Ensure(sheetResult.Mechanics?.Competencies?.Entries.All(x =>
-        x.FormattedValue == "Unresolved" || x.FormattedValue?.EndsWith(" (baseline)", StringComparison.Ordinal) == true) == true,
+        x.Kind == "family" || x.FormattedValue == "Unresolved" || x.FormattedValue?.EndsWith(" (baseline)", StringComparison.Ordinal) == true) == true,
         "Incomplete Life Experiences must not be converted into authoritative training totals");
     var badRoutine = routine with
     {
@@ -511,7 +511,7 @@ foreach (var (origin, classId, level, expectedHp, expectedProf) in new[]
     Ensure(Equals(composed.Mechanics?.Competencies?.Entries.Single(x => x.Key == "skill.arcana").EffectiveValue, 1),
         "Actual native ranked skill total did not reach the Sheet");
     Ensure(Equals(composed.Mechanics?.Competencies?.Entries.Single(x => x.Key == "competency.alchemy").EffectiveValue, 2),
-        "Actual native competency total did not reach the Sheet");
+        "Actual native competency level did not reach the Sheet");
     Console.WriteLine($"Functional A native primary fixture passed: {classId} level {level}, HP {expectedHp}.");
 }
 #endif

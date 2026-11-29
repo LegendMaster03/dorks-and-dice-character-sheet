@@ -223,7 +223,9 @@ def run_browser():
                  "textValue": "intelligence"}, 200)
         mechanics = presentation("declared-cooking-projection")
         cooking = next(x for x in mechanics["competencies"]["entries"] if x["key"] == "competency.cooking")
-        assert cooking["effectiveValue"] == 2, cooking
+        assert cooking["effectiveValue"] == 0, cooking
+        assert cooking["activityCheckModifier"] == 2, cooking
+        assert cooking["activityCheckAbility"] == "intelligence", cooking
         event("competency-task-ability-native-calculation", True)
 
         request(page, "initialize-pact-magic", char_api + "/state/rules-inputs", "PUT",
@@ -337,8 +339,10 @@ def run_browser():
                                   "selections": {}, "startingItemIds": {}}}, 200)
             entries = {x["key"]: x for x in presentation("life-projection-" + label)["competencies"]["entries"]}
             assert entries["skill.intimidation"]["effectiveValue"] == intimidation, entries["skill.intimidation"]
-            for key in ("skill.hide", "skill.move-silently", "competency.cooking"):
+            for key in ("skill.hide", "skill.move-silently"):
                 assert entries[key]["effectiveValue"] == 2, entries[key]
+            assert entries["competency.cooking"]["effectiveValue"] == 0, entries["competency.cooking"]
+            assert entries["competency.cooking"]["activityCheckModifier"] == 2, entries["competency.cooking"]
         event("independent-life-experience-training-and-nested-skills", True)
 
         # Retained invalid choice evidence must not discard otherwise valid
