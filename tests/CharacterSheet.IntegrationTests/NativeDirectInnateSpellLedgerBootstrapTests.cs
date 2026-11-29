@@ -307,25 +307,30 @@ public sealed class NativeDirectInnateSpellLedgerBootstrapTests
     }
 
     [Fact]
-    public async Task MissingAbilitiesOrCurrentCatalogMismatchCannotCreatePool()
+    public async Task IncompleteAbilityInputsDoNotPreventNativeFixedPoolInitialization()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var id = Guid.NewGuid();
         await using var db = new CharacterSheetDbContext(database.CreateOptions());
         await PrepareAsync(db, id, withScores: false);
         var gateway = new Native();
-        var service = Service(db, id, gateway);
-        Assert.Equal(CharacterInnateSpellLedgerStatus.NativeUnresolved,
-            (await service.ApplyAsync(id, CharacterInnateSpellLedgerAction.Initialize,
-                null, null)).Status);
-        Assert.Equal(0, gateway.Calls);
+        var result = await Service(db, id, gateway).ApplyAsync(id,
+            CharacterInnateSpellLedgerAction.Initialize, null, null);
+        Assert.Equal(CharacterInnateSpellLedgerStatus.Applied, result.Status);
+        Assert.Equal(1, gateway.Calls);
+        Assert.Empty(gateway.LastRequest!.Value.GetProperty("character")
+            .GetProperty("abilityScores").EnumerateObject());
+    }
 
-        var builds = new PostgresCharacterBuildStore(db);
-        foreach (var key in new[]
-            { "strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma" })
-            Assert.NotNull(await builds.SetBaseAbilityScoreInputAsync(
-                id, key, 12, DateTimeOffset.UtcNow));
-        gateway.SourceFingerprint = "changed-catalog";
+    [Fact]
+    public async Task CurrentCatalogMismatchOrInvalidNativeEnvelopeCannotCreatePool()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var id = Guid.NewGuid();
+        await using var db = new CharacterSheetDbContext(database.CreateOptions());
+        await PrepareAsync(db, id, withScores: false);
+        var gateway = new Native { SourceFingerprint = "changed-catalog" };
+        var service = Service(db, id, gateway);
         Assert.Equal(CharacterInnateSpellLedgerStatus.NativeUnresolved,
             (await service.ApplyAsync(id, CharacterInnateSpellLedgerAction.Initialize,
                 null, null)).Status);
