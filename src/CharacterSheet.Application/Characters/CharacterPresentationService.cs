@@ -59,6 +59,8 @@ public sealed class CharacterPresentationService(
         // matched the whole native profile, and verified its event revision.
         // No client-submitted profile or preview is used as an input here.
         VerifiedOriginProjectionContext? verifiedOrigin = null;
+        IReadOnlyList<CharacterFeaturePresentationView>? establishedOriginFeatures = null;
+        string? establishedOriginFingerprint = null;
         if (origin.SavedState is { } saved)
         {
             // DM-adjudicated mixed Origins cannot be revalidated as if they
@@ -78,21 +80,31 @@ public sealed class CharacterPresentationService(
                     var root = evidence.RootElement;
                     var active = await nativeRulesCoreGateway.GetNativeRulesetAsync(cancellationToken);
                     if (saved.Revision == 1 &&
-                        root.TryGetProperty("methodId", out var method) && method.GetString() == "biological" &&
+                        root.TryGetProperty("methodId", out var method) &&
+                        method.GetString() is ("biological" or "construct-assembly") &&
                         active?["rulesetId"]?.GetValue<string>() == saved.RulesetId &&
                         active?["fingerprint"]?.GetValue<string>() == saved.Fingerprint &&
-                        root.TryGetProperty("nativeResult", out var result) &&
-                        result.TryGetProperty("profile", out var profile))
+                        root.TryGetProperty("nativeResult", out var result))
                     {
+                        var nativeOrigin = method.GetString() == "construct-assembly" &&
+                            result.TryGetProperty("origin", out var constructOrigin) ? constructOrigin : result;
                         using var stored = JsonDocument.Parse(saved.ProfileJson);
-                        if (JsonElement.DeepEquals(stored.RootElement, profile) &&
-                            root.TryGetProperty("intrinsics", out var intrinsics) &&
-                            VerifiedOriginIntrinsicReader.Read(intrinsics, saved.ProfileJson) is { } scalars)
+                        if (nativeOrigin.TryGetProperty("profile", out var profile) &&
+                            JsonElement.DeepEquals(stored.RootElement, profile))
                         {
-                            verifiedOrigin = new(saved.RulesetId, saved.Fingerprint, scalars,
-                                VerifiedOriginVisionReader.Read(root.TryGetProperty("vision", out var vision) ? vision : null, saved.ProfileJson),
-                                saved.Revision, VerifiedOriginNumericCoverage.Read(
-                                    root.TryGetProperty("primaryProjectionCoverage", out var coverage) ? coverage : null));
+                            // Established descriptive characteristics do not depend
+                            // on the intrinsic or live operating-state calculator.
+                            establishedOriginFeatures = EstablishedOriginFeatureReader.Read(profile);
+                            establishedOriginFingerprint = saved.Fingerprint;
+                            if (method.GetString() == "biological" &&
+                                root.TryGetProperty("intrinsics", out var intrinsics) &&
+                                VerifiedOriginIntrinsicReader.Read(intrinsics, saved.ProfileJson) is { } scalars)
+                            {
+                                verifiedOrigin = new(saved.RulesetId, saved.Fingerprint, scalars,
+                                    VerifiedOriginVisionReader.Read(root.TryGetProperty("vision", out var vision) ? vision : null, saved.ProfileJson),
+                                    saved.Revision, VerifiedOriginNumericCoverage.Read(
+                                        root.TryGetProperty("primaryProjectionCoverage", out var coverage) ? coverage : null));
+                            }
                         }
                     }
                     if (verifiedOrigin is null)
@@ -114,6 +126,12 @@ public sealed class CharacterPresentationService(
                         saved, origin.CompletedEvents, active);
                     if (verifiedOrigin is null)
                         diagnostics.Add("origin-native-intrinsics:unverified-mixed-projection");
+                    else
+                    {
+                        using var stored = JsonDocument.Parse(saved.ProfileJson);
+                        establishedOriginFeatures = EstablishedOriginFeatureReader.Read(stored.RootElement);
+                        establishedOriginFingerprint = verifiedOrigin.Fingerprint;
+                    }
                 }
                 catch (Exception error) when (error is JsonException or
                     RulesCoreGatewayException or InvalidOperationException or
@@ -132,6 +150,11 @@ public sealed class CharacterPresentationService(
                     reviewed.Review?.StoredRevision == saved.Revision &&
                     reviewed.Review.RulesetId == saved.RulesetId)
                 {
+                    if (reviewed.VerifiedInitialProfile is { } established)
+                    {
+                        establishedOriginFeatures = EstablishedOriginFeatureReader.Read(established);
+                        establishedOriginFingerprint = reviewed.Review.LatestNativeFingerprint;
+                    }
                     var scalars = VerifiedOriginIntrinsicReader.Read(
                         reviewed.EvaluatedIntrinsics, saved.ProfileJson);
                     if (scalars is not null)
@@ -226,6 +249,19 @@ public sealed class CharacterPresentationService(
                     }};
             }
             else diagnostics.Add("origin-innate-spells:source-unverified");
+        }
+
+        // The independently reviewed Origin can be described even when numeric
+        // mechanics are unavailable. A different Core snapshot must not be mixed
+        // into the same result.
+        if (establishedOriginFeatures is { Count: > 0 } &&
+            (projection.NativeFingerprint is null || projection.NativeFingerprint == establishedOriginFingerprint))
+        {
+            var mechanicsWithFeatures = projection.Mechanics ?? new CharacterMechanicsPresentationView();
+            projection = projection with { Mechanics = mechanicsWithFeatures with
+            {
+                Features = (mechanicsWithFeatures.Features ?? []).Concat(establishedOriginFeatures).ToArray()
+            }};
         }
 
         // Build/state reads and native calls are not a database transaction.
