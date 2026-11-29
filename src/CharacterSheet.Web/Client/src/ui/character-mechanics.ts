@@ -334,6 +334,7 @@ export interface NativeClassConfigurationView {
 
 export interface CharacterMechanicsView {
     nativeClassConfiguration?: NativeClassConfigurationView;
+    unavailableChecks?: readonly { key: string; label: string; reason: string }[];
     abilityValues?: readonly CalculatedMechanicalValueView[];
     inspiration?: CalculatedMechanicalValueView;
     passiveValues?: readonly CalculatedMechanicalValueView[];
