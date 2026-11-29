@@ -2191,7 +2191,10 @@ test("ordinary roll uses native condition selection and does not invent missing 
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(calls, [["save:save.dexterity", true]]);
     const result = byAttribute(panel, "data-ordinary-check-result", "true")[0];
-    assert.match(result.textContent, /Dexterity Save: Disadvantage \[\d+, \d+\] → \d+ \+ 3 = \d+/);
+    const match = result.textContent.match(/Dexterity Save: Disadvantage \[(\d+), (\d+)\] → (\d+)(?: · selection tie)? \+ 3 = (\d+)/);
+    assert.ok(match, result.textContent);
+    assert.equal(Number(match[3]), Math.min(Number(match[1]), Number(match[2])));
+    assert.equal(Number(match[4]), Number(match[3]) + 3);
     mode.value = "normal";
     roll.dispatchEvent({ type: "click" });
     await new Promise(resolve => setImmediate(resolve));
