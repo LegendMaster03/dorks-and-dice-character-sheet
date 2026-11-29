@@ -67,6 +67,16 @@ public static class NativeCharacterPresentationBridge
             requirements.Select(key => key!).ToArray(), messages);
     }
 
+    private const string ManualDefensePrefix = "native-defense.";
+    private static readonly HashSet<string> ManualDefenseKeys = new(StringComparer.Ordinal)
+    {
+        "armor", "shield", "natural-armor", "dexterity", "dodge", "size", "deflection"
+    };
+
+    internal static bool IsManualDefenseKey(string key) =>
+        key.StartsWith(ManualDefensePrefix, StringComparison.Ordinal) &&
+        ManualDefenseKeys.Contains(key[ManualDefensePrefix.Length..]);
+
     private static readonly string[] Abilities =
         ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"];
     private static readonly string[] Saves =
@@ -296,14 +306,17 @@ public static class NativeCharacterPresentationBridge
         // A custom occurrence is a player-declared record, not an automatic
         // numeric contribution. Preserve native calculations and identify the
         // manual layer separately; do not assign effects to custom names.
+        // The current native projector does not consume equipment occurrences.
+        // A linked but unpublished item is as manual as a custom item; neither
+        // is evidence that an ability, save, HP or movement value is invalid.
         var manualEquipment = state?.InventoryItemOccurrences.Any(item =>
-            (item.IsEquipped || item.IsAttuned) && item.RuleConceptKey is null) == true;
-        var manualConditions = state?.Conditions.Any(condition => condition.RuleConceptKey is null) == true;
-        var unmodeledEquipment = state?.InventoryItemOccurrences.Any(item =>
-            (item.IsEquipped || item.IsAttuned) && item.RuleConceptKey is not null) == true;
+            item.IsEquipped || item.IsAttuned) == true;
+        var manualConditions = state?.Conditions.Any(condition =>
+            condition.RuleConceptKey is null ||
+            !condition.RuleConceptKey.StartsWith("condition.", StringComparison.Ordinal)) == true;
         var unmodeledNativeConditions = state?.Conditions.Any(condition =>
-            condition.RuleConceptKey is { } key && (!isolatesConditionValues ||
-                !key.StartsWith("condition.", StringComparison.Ordinal))) == true;
+            condition.RuleConceptKey is { } key && key.StartsWith("condition.", StringComparison.Ordinal) &&
+            !isolatesConditionValues) == true;
         var unmodeledSelections = routineStateUnavailable || unknownFoundation ||
             unmodeledNativeConditions ||
             state?.RulesInputs?.Any(input => input.Kind is not (
@@ -313,10 +326,11 @@ public static class NativeCharacterPresentationBridge
                 CharacterRulesInputKinds.KnownSpell or
                 CharacterRulesInputKinds.Choice) &&
                 !(input.Kind == CharacterRulesInputKinds.BooleanFact &&
-                    input.Key == CharacterStartingEquipmentReceipt.Key)) == true ||
+                    (input.Key == CharacterStartingEquipmentReceipt.Key || input.Key == "inspiration")) &&
+                !(input.Kind == CharacterRulesInputKinds.IntegerFact && IsManualDefenseKey(input.Key))) == true ||
             nativeChoices.HasUnmappedChoices ||
             build.BaseAbilityScoreInputs.Count != abilities.Count;
-        var abilityUnresolved = unmodeledSelections || unmodeledEquipment || hasCommittedOrigin && coverage?.AbilityScores != true;
+        var abilityUnresolved = unmodeledSelections || hasCommittedOrigin && coverage?.AbilityScores != true;
         var savesUnresolved = abilityUnresolved || hasCommittedOrigin && coverage?.SavingThrows != true;
         var initiativeUnresolved = abilityUnresolved || hasCommittedOrigin && coverage?.Initiative != true;
         var hpUnresolved = abilityUnresolved || hasCommittedOrigin && coverage?.MaximumHitPoints != true;
@@ -327,11 +341,35 @@ public static class NativeCharacterPresentationBridge
         var trainingBaseline = !verifiedTraining && (hasCommittedOrigin || lifeExperiencePending);
         var trainingUnresolved = abilityUnresolved || (!verifiedTraining &&
             (unknownTraining || hasCommittedOrigin && coverage?.TrainingTotals != true));
-        // Only a complete typed defense input is eligible; no inferred zero
-        // armor or size contribution for missing item or Origin definitions.
-        var defenseContributions = !unmodeledSelections && (!hasCommittedOrigin || coverage?.Defenses == true) &&
-            verified?.DefenseContributions is { } defense && defense.ContainsKey("dexterity") &&
-            defense.ContainsKey("size") ? defense : null;
+        // Use the existing native typed defense calculation. Medium is the
+        // neutral size reference; other size modifiers require an applicable
+        // rule or explicit table contribution (historical 3.x is not activated).
+        // Missing equipment contributions form an explicitly unarmored baseline,
+        // never a claim that an actual item or natural armor grants zero.
+        var manualDefenseInputs = (state?.RulesInputs ?? []).Where(input =>
+            input.Kind == CharacterRulesInputKinds.IntegerFact && IsManualDefenseKey(input.Key)).ToArray();
+        var validManualDefense = manualDefenseInputs.All(input =>
+            input.IntegerValue is >= -1_000_000 and <= 1_000_000);
+        IReadOnlyDictionary<string, int>? defenseContributions = null;
+        var defenseBaseline = false;
+        if (!abilityUnresolved && validManualDefense && (!hasCommittedOrigin || coverage?.Defenses == true))
+        {
+            var verifiedDefense = verified?.DefenseContributions;
+            var components = verifiedDefense is not null
+                ? new Dictionary<string, int>(verifiedDefense, StringComparer.Ordinal)
+                : new Dictionary<string, int>(StringComparer.Ordinal);
+            if (!components.ContainsKey("size") && originIntrinsics?.Size == "medium")
+                components.Add("size", 0);
+            foreach (var input in manualDefenseInputs)
+                components[input.Key[ManualDefensePrefix.Length..]] = input.IntegerValue!.Value;
+            // Core derives the uncapped Dexterity modifier from the same
+            // ability projection unless an explicit contribution overrides it.
+            if (components.ContainsKey("size"))
+            {
+                defenseContributions = components;
+                defenseBaseline = verifiedDefense is null || manualDefenseInputs.Length > 0 || manualEquipment;
+            }
+        }
 
         // Every supplied gain must correspond to a distinct, existing class
         // occurrence and level, within the native die's published range.
@@ -518,14 +556,14 @@ public static class NativeCharacterPresentationBridge
                 .Select(item => new CompetencyRelationshipPresentationView(
                     item.Id, item.ComponentIds!, Composition: item.Composition)).ToArray());
         var resolvedWalkingSpeed = originIntrinsics is null || routineStateUnavailable ||
-            unmodeledNativeConditions || unmodeledEquipment
+            unmodeledNativeConditions
             ? null : Numeric(values, "movement.walk");
         var defenses = new List<DefensePresentationView>();
         if (defenseContributions is not null && !allocationWithholdsValues)
             foreach (var (key, label) in new[] { ("ac.normal", "Armor Class"), ("ac.touch", "Touch AC"),
                 ("ac.flat-footed", "Flat-Footed AC"), ("ac.touch-flat-footed", "Touch Flat-Footed AC") })
                 if (Numeric(values, key, provisionalAbilityValues) is int number)
-                    defenses.Add(new(key, label, number));
+                    defenses.Add(new(key, defenseBaseline ? label + " (baseline)" : label, number));
         // Native class configuration is independent of unrelated partial mechanics.
         // Forward the evaluator's requirements, not the presence of a class ID.
         var configuration = ReadNativeClassConfiguration(projection, nativeChoices.HasUnmappedChoices);
@@ -598,7 +636,9 @@ public static class NativeCharacterPresentationBridge
         if (lifeExperiencePending && !verifiedTraining) diagnosticCodes.Add(sourceGrants.Length > 0
             ? "life-experiences:source-training-resolved-composition-pending"
             : "unverified-authority:life-experiences");
-        if (defenseContributions is null) diagnosticCodes.Add("missing-input:verified-defense-contributions");
+        if (defenseContributions is null) diagnosticCodes.Add(validManualDefense
+            ? "missing-input:defense-contributions" : "invalid-input:manual-defense-contribution");
+        else if (defenseBaseline) diagnosticCodes.Add("baseline:defenses");
         if (verifiedInputs is not null && verified is null) diagnosticCodes.Add("unverified-authority:primary-input-snapshot");
         if (classAbilityAllocationUnresolved) diagnosticCodes.Add(provisionalAbilityValues
             ? "provisional:class-ability-allocation" : "unverified-authority:class-ability-allocation");
@@ -609,7 +649,7 @@ public static class NativeCharacterPresentationBridge
             foreach (var issue in nativeIssues)
                 if (ReadText(issue, "code") is { Length: > 0 } code)
                     diagnosticCodes.Add("native-projection:" + code);
-        var partial = hasCommittedOrigin || unmodeledSelections || unmodeledEquipment || manualEquipment ||
+        var partial = hasCommittedOrigin || unmodeledSelections || manualEquipment || defenseBaseline ||
             manualConditions || trainingUnresolved || trainingBaseline || unknownTraining ||
             invalidHitPointHistory ||
             ReadText(projection, "status") != "resolved" ||
