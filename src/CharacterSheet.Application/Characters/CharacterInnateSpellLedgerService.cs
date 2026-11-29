@@ -57,7 +57,8 @@ public sealed record TrustedInnateSpellLedgerEvaluation(
 public sealed record TrustedInnateSpellLedgerCandidate(
     string LedgerJson, string OriginProfileId, string ProposalId,
     string EvidenceId, IReadOnlyList<string>? AppliedCapacityDecisionIds = null,
-    long? ExpectedCharacterMutationRevision = null);
+    long? ExpectedCharacterMutationRevision = null,
+    string? CatalogFingerprint = null);
 
 public sealed record CharacterInnateSpellLedgerResult(
     CharacterInnateSpellLedgerStatus Status,
@@ -107,7 +108,6 @@ public sealed class CharacterInnateSpellLedgerService(
         }
         if (ledger.OriginRevision != origin.Revision ||
             ledger.RulesetId != origin.RulesetId ||
-            ledger.Fingerprint != origin.Fingerprint ||
             ledger.OriginProfileId != currentProfileId)
             return new(CharacterInnateSpellLedgerStatus.OriginChanged);
         return new(CharacterInnateSpellLedgerStatus.Ready, ledger,
@@ -163,8 +163,7 @@ public sealed class CharacterInnateSpellLedgerService(
                 stored.LedgerRevision != expectedLedgerRevision)
                 return new(CharacterInnateSpellLedgerStatus.RevisionConflict);
             if (stored.OriginRevision != origin.Revision ||
-                stored.RulesetId != origin.RulesetId ||
-                stored.Fingerprint != origin.Fingerprint)
+                stored.RulesetId != origin.RulesetId)
                 return new(CharacterInnateSpellLedgerStatus.OriginChanged);
         }
 
@@ -211,13 +210,21 @@ public sealed class CharacterInnateSpellLedgerService(
             candidate.ExpectedCharacterMutationRevision is not >= 0)
             return new(CharacterInnateSpellLedgerStatus.NativeUnresolved);
 
+        // The immutable Origin revision identifies the saved source. The
+        // ledger's fingerprint identifies the catalog that actually evaluated
+        // its course. A new bootstrap may use a current matching reconstruction;
+        // an existing balance may never switch catalog here.
+        var catalogFingerprint = candidate.CatalogFingerprint ?? stored?.Fingerprint ?? origin.Fingerprint;
+        if (stored is not null && stored.Fingerprint != catalogFingerprint)
+            return new(CharacterInnateSpellLedgerStatus.NativeUnresolved,
+                Reason: "initialized-ledger-catalog-changed");
         if (stored is not null && stored.LedgerRevision == long.MaxValue)
             return new(CharacterInnateSpellLedgerStatus.RevisionConflict);
         var nextRevision = stored is null ? 0 : stored.LedgerRevision + 1;
         try
         {
             _ = new CharacterInnateSpellLedgerState(
-                characterId, origin.RulesetId, origin.Fingerprint,
+                characterId, origin.RulesetId, catalogFingerprint,
                 profileId, candidate.ProposalId, origin.Revision,
                 nextRevision, candidate.LedgerJson, clock.GetUtcNow());
         }
@@ -238,12 +245,13 @@ public sealed class CharacterInnateSpellLedgerService(
         }
         var commit = await ledgerStore.CommitVerifiedAsync(
             new VerifiedInnateSpellLedgerPersistenceCommand(
-                characterId, origin.RulesetId, origin.Fingerprint,
+                characterId, origin.RulesetId, catalogFingerprint,
                 profileId, candidate.ProposalId, origin.Revision,
                 expectedLedgerRevision, candidate.LedgerJson,
                 "native-innate:" + Guid.NewGuid().ToString("N"), siteActor,
                 candidate.EvidenceId, action.ToString(), clock.GetUtcNow(),
-                decisionsJson, candidate.ExpectedCharacterMutationRevision),
+                decisionsJson, candidate.ExpectedCharacterMutationRevision,
+                ExpectedOriginFingerprint: origin.Fingerprint),
             cancellationToken);
         return commit.Status switch
         {

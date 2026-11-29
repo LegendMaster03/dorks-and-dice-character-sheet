@@ -16,7 +16,10 @@ public sealed record VerifiedInnateSpellLedgerPersistenceCommand(
     string EventId, Guid ActorUserId, string AuthorizationEvidenceId,
     string Operation, DateTimeOffset RecordedAt,
     string? AppliedDecisionIdsJson = null,
-    long? ExpectedCharacterMutationRevision = null);
+    long? ExpectedCharacterMutationRevision = null,
+    // The committed Origin's historical catalog is a separate CAS identity
+    // from the catalog used for the source-matched native ledger evaluation.
+    string? ExpectedOriginFingerprint = null);
 
 public enum InnateSpellLedgerStoreStatus
 {

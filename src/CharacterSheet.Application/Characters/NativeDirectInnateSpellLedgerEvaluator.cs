@@ -48,10 +48,10 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
 
         var origin = input.CommittedOrigin;
         var draft = await drafts.GetAsync(input.CharacterId, cancellationToken);
-        // The original draft fingerprint is an audit hint: initial native
-        // activation deliberately allows that hint to be stale and commits
-        // the re-evaluated latest catalog fingerprint. The *committed* Origin
-        // fingerprint is the authoritative source for this new calculation.
+        // Both stored fingerprints record the source's historical catalog.
+        // Core will reconstruct the unchanged proposal against the current
+        // catalog and must match the exact committed profile before any use
+        // ledger can be initialized or changed.
         if (draft is null || draft.CharacterId != input.CharacterId ||
             draft.Revision != origin.SourceDraftRevision ||
             draft.RulesetId != origin.RulesetId)
@@ -105,10 +105,10 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
                 x.Level is not > 0 or > 1000 ||
                 !x.RuleConceptKey.StartsWith("class.", StringComparison.Ordinal) ||
                 x.Id == Guid.Empty))
-            return null;
+            throw new NativeInnateSpellUnresolvedException("native-class-progression-unavailable");
         var choices = NativeCharacterOptionSelections.FromState(current);
         if (choices.HasUnmappedChoices)
-            return null;
+            throw new NativeInnateSpellUnresolvedException("saved-class-option-unmapped");
 
         var gains = (current.HitPointGains ?? [])
             .Where(x => x.ClassLevel > 0 && x.HitDieValue >= 0)
@@ -123,18 +123,24 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
             ReadText(metadata["capabilities"], "innateSpellLedgerBootstrap") !=
                 "source-matched-preview")
             throw new NativeInnateSpellUnresolvedException("native-innate-ledger-contract-unavailable");
-        if (ReadText(metadata, "fingerprint") != origin.Fingerprint)
-            throw new NativeInnateSpellUnresolvedException("committed-origin-catalog-changed");
+        if (ReadText(metadata, "fingerprint") is not { Length: > 0 and <= 200 } fingerprint)
+            throw new NativeInnateSpellUnresolvedException("native-catalog-identity-unavailable");
+        // An uninitialized ledger has no previous balance to migrate. Rebuild
+        // the saved source against the active catalog, without rewriting the
+        // committed Origin. An initialized ledger is different: never reset
+        // or silently rebase its balances on a different entitlement course.
+        if (input.CurrentLedger is { } savedLedger && savedLedger.Fingerprint != fingerprint)
+            throw new NativeInnateSpellUnresolvedException("initialized-ledger-catalog-changed");
 
         var ledger = input.CurrentLedger is null ? null : JsonNode.Parse(input.CurrentLedger.LedgerJson);
         var previousLevel = ReadInt(ledger, "characterLevel");
         if (input.Action == CharacterInnateSpellLedgerAction.Advance &&
             (progression.Length != 1 || previousLevel is not > 0 || previousLevel >= progression[0].Level))
-            return null;
+            throw new NativeInnateSpellUnresolvedException("innate_spell_advancement_history_unresolved");
         object Character(int? level = null) => new
         {
             rulesetId = origin.RulesetId,
-            fingerprint = origin.Fingerprint,
+            fingerprint,
             abilityScores = scores,
             advancements = progression.Select(x => new
             {
@@ -155,7 +161,7 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
         var request = JsonSerializer.SerializeToElement(new
         {
             rulesetId = origin.RulesetId,
-            fingerprint = origin.Fingerprint,
+            fingerprint,
             proposal = proposal.RootElement,
             committedProfile = storedProfile.RootElement,
             character = Character(),
@@ -191,7 +197,7 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
         }
         if (ReadInt(answer, "contractVersion") != 1 ||
             ReadText(answer, "rulesetId") != origin.RulesetId ||
-            ReadText(answer, "fingerprint") != origin.Fingerprint ||
+            ReadText(answer, "fingerprint") != fingerprint ||
             ReadBool(answer, "previewOnly") != true ||
             ReadBool(answer, "committedOriginMatched") != true ||
             ReadText(answer["result"], "status") != "resolved" ||
@@ -200,7 +206,7 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
             ReadText(stateJson, "originProfileId") != "origin:" + proposalId ||
             ReadText(stateJson, "proposalId") != proposalId ||
             ReadText(stateJson, "rulesetId") != origin.RulesetId ||
-            ReadText(stateJson, "catalogFingerprint") != origin.Fingerprint ||
+            ReadText(stateJson, "catalogFingerprint") != fingerprint ||
             ReadLong(stateJson, "revision") != (input.CurrentLedger is null ? 0 : input.CurrentLedger.LedgerRevision + 1) ||
             answer["result"]?["appliedCapacityDecisionIds"] is JsonArray { Count: > 0 })
             throw new NativeInnateSpellUnresolvedException("native-ledger-result-inconsistent");
@@ -211,7 +217,7 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
         try
         {
             CharacterInnateSpellLedgerState.ValidateLedgerJson(ledgerJson,
-                origin.RulesetId, origin.Fingerprint, "origin:" + proposalId,
+                origin.RulesetId, fingerprint, "origin:" + proposalId,
                 proposalId, input.CurrentLedger is null ? 0 : input.CurrentLedger.LedgerRevision + 1);
         }
         catch (ArgumentException)
@@ -220,8 +226,9 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
         }
         return new TrustedInnateSpellLedgerCandidate(ledgerJson,
             "origin:" + proposalId, proposalId,
-            "native-direct:" + origin.Fingerprint,
-            ExpectedCharacterMutationRevision: expectedMutationRevision.Value);
+            "native-direct:" + fingerprint,
+            ExpectedCharacterMutationRevision: expectedMutationRevision.Value,
+            CatalogFingerprint: fingerprint);
     }
 
     private static string? ReadText(JsonNode? node, string key) =>

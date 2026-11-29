@@ -77,7 +77,7 @@ public sealed class PostgresCharacterInnateSpellLedgerStore(CharacterSheetDbCont
         if (authorizedOrigin.Revision != command.ExpectedOriginRevision)
             return new(InnateSpellLedgerStoreStatus.OriginRevisionConflict);
         if (authorizedOrigin.RulesetId != command.RulesetId ||
-            authorizedOrigin.Fingerprint != command.Fingerprint ||
+            authorizedOrigin.Fingerprint != (command.ExpectedOriginFingerprint ?? command.Fingerprint) ||
             CharacterInnateSpellLedgerState.ReadProfileId(
                 authorizedOrigin.ProfileJson) != command.OriginProfileId)
             return new(InnateSpellLedgerStoreStatus.OriginIdentityConflict);

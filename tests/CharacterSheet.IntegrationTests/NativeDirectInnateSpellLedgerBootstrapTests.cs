@@ -56,6 +56,8 @@ public sealed class NativeDirectInnateSpellLedgerBootstrapTests
         public JsonElement? LastRequest { get; private set; }
         public string SourceFingerprint { get; set; } = Fingerprint;
         public bool ValidResult { get; set; } = true;
+        public bool MatchCurrentFingerprint { get; set; }
+        public bool MatchCommittedProfile { get; set; } = true;
         public Func<Task>? DuringPreviewAsync { get; set; }
         public Task<JsonNode> GetNativeRulesetAsync(CancellationToken ct) =>
             Task.FromResult(JsonNode.Parse(JsonSerializer.Serialize(new
@@ -72,20 +74,21 @@ public sealed class NativeDirectInnateSpellLedgerBootstrapTests
             LastRequest = request.Clone();
             if (DuringPreviewAsync is not null)
                 await DuringPreviewAsync();
+            var resultFingerprint = MatchCurrentFingerprint ? SourceFingerprint : Fingerprint;
             return JsonNode.Parse(JsonSerializer.Serialize(new
             {
                 contractVersion = 1,
                 rulesetId = "first-party-001",
-                fingerprint = Fingerprint,
+                fingerprint = resultFingerprint,
                 previewOnly = true,
-                committedOriginMatched = true,
+                committedOriginMatched = MatchCommittedProfile,
                 result = new
                 {
                     status = "resolved", previewOnly = true,
                     state = new
                     {
                         rulesetId = "first-party-001",
-                        catalogFingerprint = Fingerprint,
+                        catalogFingerprint = resultFingerprint,
                         originProfileId = ValidResult ? "origin:initial" : "origin:forged",
                         proposalId = "initial",
                         characterLevel = 1,
@@ -323,7 +326,34 @@ public sealed class NativeDirectInnateSpellLedgerBootstrapTests
     }
 
     [Fact]
-    public async Task CurrentCatalogMismatchOrInvalidNativeEnvelopeCannotCreatePool()
+    public async Task HistoricalCommittedOriginCanInitializeAgainstMatchingCurrentReconstruction()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var id = Guid.NewGuid();
+        await using var db = new CharacterSheetDbContext(database.CreateOptions());
+        await PrepareAsync(db, id);
+        var gateway = new Native { SourceFingerprint = "changed-catalog", MatchCurrentFingerprint = true };
+        var service = Service(db, id, gateway);
+        var result = await service.ApplyAsync(id, CharacterInnateSpellLedgerAction.Initialize, null, null);
+        Assert.Equal(CharacterInnateSpellLedgerStatus.Applied, result.Status);
+        Assert.Equal("changed-catalog", gateway.LastRequest!.Value.GetProperty("fingerprint").GetString());
+        Assert.Equal("changed-catalog", gateway.LastRequest.Value.GetProperty("character").GetProperty("fingerprint").GetString());
+        Assert.Equal(Fingerprint, (await new PostgresCharacterAuthorizedOriginStore(db).GetAsync(id))!.Fingerprint);
+        var read = await service.GetAsync(id);
+        Assert.Equal(CharacterInnateSpellLedgerStatus.Ready, read.Status);
+        Assert.Equal("changed-catalog", read.Ledger!.Fingerprint);
+        Assert.Equal(0, read.Ledger.LedgerRevision);
+        // A subsequent catalog change must not reset the existing balance.
+        gateway.SourceFingerprint = "later-catalog";
+        var rejected = await service.ApplyAsync(id, CharacterInnateSpellLedgerAction.LongRest, null, 0);
+        Assert.Equal(CharacterInnateSpellLedgerStatus.NativeUnresolved, rejected.Status);
+        Assert.Equal("initialized-ledger-catalog-changed", rejected.Reason);
+        Assert.Equal(read.Ledger.LedgerJson, (await service.GetAsync(id)).Ledger!.LedgerJson);
+        Assert.Single(await new PostgresCharacterInnateSpellLedgerStore(db).GetEventsAsync(id));
+    }
+
+    [Fact]
+    public async Task MismatchedNativeResultOrProfileCannotCreatePool()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var id = Guid.NewGuid();
@@ -334,13 +364,19 @@ public sealed class NativeDirectInnateSpellLedgerBootstrapTests
         Assert.Equal(CharacterInnateSpellLedgerStatus.NativeUnresolved,
             (await service.ApplyAsync(id, CharacterInnateSpellLedgerAction.Initialize,
                 null, null)).Status);
-        Assert.Equal(0, gateway.Calls);
-        gateway.SourceFingerprint = Fingerprint;
+        Assert.Equal(1, gateway.Calls);
+        gateway.MatchCurrentFingerprint = true;
+        gateway.MatchCommittedProfile = false;
+        Assert.Equal(CharacterInnateSpellLedgerStatus.NativeUnresolved,
+            (await service.ApplyAsync(id, CharacterInnateSpellLedgerAction.Initialize,
+                null, null)).Status);
+        Assert.Equal(2, gateway.Calls);
+        gateway.MatchCommittedProfile = true;
         gateway.ValidResult = false;
         Assert.Equal(CharacterInnateSpellLedgerStatus.NativeUnresolved,
             (await service.ApplyAsync(id, CharacterInnateSpellLedgerAction.Initialize,
                 null, null)).Status);
-        Assert.Equal(1, gateway.Calls);
+        Assert.Equal(3, gateway.Calls);
         Assert.Null(await new PostgresCharacterInnateSpellLedgerStore(db).GetAsync(id));
     }
 }
