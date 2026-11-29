@@ -72,19 +72,19 @@ export function renderOrdinaryChecks(
                 details.append(createElement("p", undefined, entry.label + ": " + entry.reason));
             panel.append(details);
         }
-        const competencies = mechanics?.competencies?.entries.filter(entry =>
-            !entry.isFamily && (entry.key.startsWith("competency.") || (entry.key.startsWith("skill.") && !entry.governingAbility))) ?? [];
-        if (declareTaskAbility && competencies.length > 0) {
+        const trainingTasks = mechanics?.competencies?.entries.filter(entry =>
+            !entry.isFamily && (entry.key.startsWith("competency.") || entry.key.startsWith("skill."))) ?? [];
+        if (declareTaskAbility && trainingTasks.length > 0) {
             const configuration = createElement("details", "dd-stat__detail");
             configuration.append(createElement("summary", undefined, "Declare skill or Competency task ability"));
             const competency = createElement("select", "dd-rule-chooser__input");
             competency.setAttribute("aria-label", "Skill or Competency task");
-            for (const entry of competencies) {
+            for (const entry of trainingTasks) {
                 const option = createElement("option", undefined, entry.label);
                 option.value = entry.key;
                 competency.append(option);
             }
-            competency.value = competencies[0].key;
+            competency.value = trainingTasks[0].key;
             const ability = createElement("select", "dd-rule-chooser__input");
             ability.setAttribute("aria-label", "Task ability");
             for (const name of ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"]) {
@@ -93,7 +93,7 @@ export function renderOrdinaryChecks(
                 ability.append(option);
             }
             function showCurrent(): void {
-                ability.value = competencies.find(entry => entry.key === competency.value)?.governingAbility ?? "";
+                ability.value = trainingTasks.find(entry => entry.key === competency.value)?.governingAbility ?? "";
             }
             showCurrent();
             competency.addEventListener("change", showCurrent);
