@@ -293,18 +293,21 @@ public static class NativeCharacterPresentationBridge
         }
         var unknownTraining = storedRanks.Keys.Concat(trained)
             .Any(key => !trainingIds.Contains(key));
-        // A Competency can use a table-declared task ability when the native
-        // definition has no fixed one. This is a normal saved rules input.
-        const string competencyAbilityPrefix = "native-competency-ability.";
-        var declaredCompetencyAbilities = (state?.RulesInputs ?? []).Where(input =>
-            input.Kind == CharacterRulesInputKinds.Choice &&
-            input.Key.StartsWith(competencyAbilityPrefix, StringComparison.Ordinal) &&
-            competencyIds.Contains(input.Key[competencyAbilityPrefix.Length..]) &&
-            Abilities.Contains(input.TextValue, StringComparer.Ordinal))
-            .ToDictionary(input => input.Key[competencyAbilityPrefix.Length..], input => input.TextValue!, StringComparer.Ordinal);
+        // A check with no authored governing ability can use a table-declared
+        // task ability. Do not invent a universal ability for a nested skill
+        // or competency; preserve the native explicit-ability input instead.
+        Dictionary<string, string> ReadTaskAbilities(string prefix, HashSet<string> ids) =>
+            (state?.RulesInputs ?? []).Where(input =>
+                input.Kind == CharacterRulesInputKinds.Choice &&
+                input.Key.StartsWith(prefix, StringComparison.Ordinal) &&
+                ids.Contains(input.Key[prefix.Length..]) &&
+                Abilities.Contains(input.TextValue, StringComparer.Ordinal))
+                .ToDictionary(input => input.Key[prefix.Length..], input => input.TextValue!, StringComparer.Ordinal);
+        var declaredSkillAbilities = ReadTaskAbilities("native-skill-ability.", skillIds);
+        var declaredCompetencyAbilities = ReadTaskAbilities("native-competency-ability.", competencyIds);
         var skills = skillIds.ToDictionary(id => id,
-            id => (object)new { ranks = storedRanks.GetValueOrDefault(id),
-                proficient = trained.Contains(id), miscModifier = 0 },
+            id => (object)new VerifiedPrimaryTrainingInput(storedRanks.GetValueOrDefault(id),
+                trained.Contains(id), Ability: declaredSkillAbilities.GetValueOrDefault(id)),
             StringComparer.Ordinal);
         var competencies = competencyIds.ToDictionary(id => id,
             id => (object)new VerifiedPrimaryTrainingInput(storedRanks.GetValueOrDefault(id),
@@ -313,7 +316,11 @@ public static class NativeCharacterPresentationBridge
         // Replace (never add to) raw ranks and training with the verified final inputs.
         if (verifiedTraining)
         {
-            skills = skillIds.ToDictionary(id => id, id => (object)(verified!.Skills!.GetValueOrDefault(id) ?? new(0, false)), StringComparer.Ordinal);
+            skills = skillIds.ToDictionary(id => id, id => {
+                var native = verified!.Skills!.GetValueOrDefault(id) ?? new(0, false);
+                return (object)(declaredSkillAbilities.TryGetValue(id, out var taskAbility)
+                    ? native with { Ability = taskAbility } : native);
+            }, StringComparer.Ordinal);
             competencies = competencyIds.ToDictionary(id => id, id => {
                 var native = verified!.Competencies!.GetValueOrDefault(id) ?? new(0, false);
                 return (object)(declaredCompetencyAbilities.TryGetValue(id, out var taskAbility)
@@ -563,7 +570,7 @@ public static class NativeCharacterPresentationBridge
                         trainingBaseline ? $"{total.Value:+0;-0;0} (baseline)" : null,
                     Kind: item.Kind,
                     Ranks: item.IsFamily ? null : storedRanks.GetValueOrDefault(item.Id),
-                    GoverningAbility: declaredCompetencyAbilities.GetValueOrDefault(item.Id) ?? item.GoverningAbility,
+                    GoverningAbility: declaredSkillAbilities.GetValueOrDefault(item.Id) ?? declaredCompetencyAbilities.GetValueOrDefault(item.Id) ?? item.GoverningAbility,
                     Training: trained.Contains(item.Id) ? "proficient" : null,
                     SourceAttributions: sourceGrants.Where(grant => ReadText(grant, "targetId") == item.Id)
                         .Select(grant => new SourceAttributionPresentationView(
