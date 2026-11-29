@@ -56,12 +56,55 @@ export function ordinaryCheckTargets(mechanics: CharacterMechanicsView | null): 
 
 export function renderOrdinaryChecks(
     mechanics: CharacterMechanicsView | null,
-    resolveMode: ResolveOrdinaryCheckMode
+    resolveMode: ResolveOrdinaryCheckMode,
+    declareTaskAbility?: (competencyKey: string, ability: string) => void
 ): HTMLElement {
     const targets = ordinaryCheckTargets(mechanics);
     const panel = createElement("details", "dd-support-card dd-ordinary-checks");
     panel.setAttribute("data-ordinary-checks", "true");
     panel.append(createElement("summary", "dd-stat__label", "Roll a Check"));
+    const appendDependencies = (): void => {
+        const unavailable = mechanics?.unavailableChecks ?? [];
+        if (unavailable.length > 0) {
+            const details = createElement("details", "dd-stat__detail");
+            details.append(createElement("summary", undefined, "Unavailable checks (" + unavailable.length + ")"));
+            for (const entry of unavailable)
+                details.append(createElement("p", undefined, entry.label + ": " + entry.reason));
+            panel.append(details);
+        }
+        const competencies = mechanics?.competencies?.entries.filter(entry =>
+            entry.presentationCategory === "competency" && !entry.isFamily && entry.key.startsWith("competency.")) ?? [];
+        if (declareTaskAbility && competencies.length > 0) {
+            const configuration = createElement("details", "dd-stat__detail");
+            configuration.append(createElement("summary", undefined, "Declare Competency task ability"));
+            const competency = createElement("select", "dd-rule-chooser__input");
+            competency.setAttribute("aria-label", "Competency task");
+            for (const entry of competencies) {
+                const option = createElement("option", undefined, entry.label);
+                option.value = entry.key;
+                competency.append(option);
+            }
+            competency.value = competencies[0].key;
+            const ability = createElement("select", "dd-rule-chooser__input");
+            ability.setAttribute("aria-label", "Task ability");
+            for (const name of ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"]) {
+                const option = createElement("option", undefined, name[0].toUpperCase() + name.slice(1));
+                option.value = name;
+                ability.append(option);
+            }
+            function showCurrent(): void {
+                ability.value = competencies.find(entry => entry.key === competency.value)?.governingAbility ?? "";
+            }
+            showCurrent();
+            competency.addEventListener("change", showCurrent);
+            configuration.append(createElement("p", undefined,
+                "Choose the governing ability for the current task as adjudicated at the table. This saves the task ability and requests a native recalculation; change it for a different task."),
+                competency, ability, createButton("Set task ability", "dd-button", () => {
+                    if (ability.value) declareTaskAbility(competency.value, ability.value);
+                }));
+            panel.append(configuration);
+        }
+    };
     // Keep the panel visible without manufacturing a missing modifier.
     if (targets.length === 0) {
         panel.open = true;
@@ -70,6 +113,7 @@ export function renderOrdinaryChecks(
             : "No numeric check modifiers are currently resolved. Review outstanding choices and character inputs in Guided Setup or Advancement.");
         notice.setAttribute("role", "status");
         panel.append(notice);
+        appendDependencies();
         return panel;
     }
     const controls = createElement("div", "dd-stat__editor");
@@ -158,5 +202,6 @@ export function renderOrdinaryChecks(
     panel.append(controls);
     panel.append(createElement("p", "dd-stat__detail",
         "Only checks with calculated numeric modifiers are executable. Declare a final roll mode when automatic adjudication is unavailable. Take 10 and Take 20 require table approval for the task; the sheet does not determine time, risk, retries, or eligibility."));
+    appendDependencies();
     return panel;
 }
