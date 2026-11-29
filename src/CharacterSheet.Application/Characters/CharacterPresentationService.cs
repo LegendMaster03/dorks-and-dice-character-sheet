@@ -14,7 +14,8 @@ public sealed class CharacterPresentationService(
     CharacterOriginStateService origins,
     CharacterOriginParentNativeReviewService nativeOriginReviews,
     INativeRulesCoreGateway nativeRulesCoreGateway,
-    ICharacterMutationRevisionReader? mutationRevisions = null)
+    ICharacterMutationRevisionReader? mutationRevisions = null,
+    CharacterLifeExperienceDraftService? lifeExperiences = null)
 {
     public async Task<CharacterPresentationResult> GetAsync(
         Guid characterId,
@@ -151,6 +152,22 @@ public sealed class CharacterPresentationService(
             }
         }
 
+        System.Text.Json.Nodes.JsonObject? savedLifeTraining = null;
+        if (lifeExperiences is not null && build.MutationRevision is long sourceRevision &&
+            state?.MutationRevision == sourceRevision)
+        {
+            try
+            {
+                savedLifeTraining = await lifeExperiences.ReadSavedTrainingAsync(characterId, sourceRevision,
+                    origin.SavedState?.Revision ?? 0, cancellationToken);
+            }
+            catch (Exception error) when (error is RulesCoreGatewayException or JsonException or
+                InvalidOperationException or FormatException)
+            {
+                diagnostics.Add("life-experiences:source-training-unavailable");
+            }
+        }
+
         NativeCharacterPresentationBridge.Outcome projection;
         try
         {
@@ -159,7 +176,8 @@ public sealed class CharacterPresentationService(
                 hasCommittedOrigin: origin.SavedState is not null,
                 originProjection: verifiedOrigin,
                 committedOriginRevision: origin.SavedState?.Revision,
-                routineStateUnavailable: state is null);
+                routineStateUnavailable: state is null,
+                savedLifeTraining: savedLifeTraining);
             diagnostics.AddRange(projection.Diagnostics ?? []);
         }
         catch (Exception exception) when (exception is RulesCoreGatewayException
