@@ -597,6 +597,23 @@ public sealed class NativeCharacterPresentationBridgeTests
     }
 
     [Fact]
+    public async Task EstablishedClassFeaturesArePresentedFromNativeGrantDetailsOnly()
+    {
+        var gateway = new FixtureGateway { IncludeGrantedFeatures = true };
+        var build = Build(new CharacterAdvancementEntryView(Guid.NewGuid(), 0,
+            "class", "class.warlock", null, Now, Now, 1));
+        var result = await NativeCharacterPresentationBridge.ProjectAsync(
+            gateway, build, null, CancellationToken.None);
+        var feature = Assert.Single(result.Mechanics!.Features!);
+        Assert.Equal("class-feature.warlock.pact-magic", feature.Key);
+        Assert.Equal("Pact Magic", feature.Label);
+        Assert.Equal("established", feature.State);
+        Assert.Equal("class.warlock", feature.SourceConceptKey);
+        Assert.Equal(1, feature.AcquisitionLevel);
+        Assert.Equal("Native descriptive rules.", Assert.Single(feature.Effects!).Value);
+    }
+
+    [Fact]
     public async Task NativeSkillsAndCompetenciesStaySeparateAndUnresolvedValuesStayExplicit()
     {
         var gateway = new FixtureGateway();
@@ -846,6 +863,7 @@ public sealed class NativeCharacterPresentationBridgeTests
 
     private sealed class FixtureGateway : INativeRulesCoreGateway
     {
+        public bool IncludeGrantedFeatures { get; init; }
         public bool IncludeConditionValueIsolation { get; init; } = true;
         public int Calls { get; private set; }
         public bool ReturnClass { get; init; } = true;
@@ -970,6 +988,15 @@ public sealed class NativeCharacterPresentationBridgeTests
                         : JsonSerializer.Serialize(new {
                             status = "resolved", value = (int?)walk
                         }));
+            if (IncludeGrantedFeatures)
+            {
+                projection["featureIds"] = JsonNode.Parse("""["class-feature.warlock.pact-magic"]""");
+                projection["grantedFeatures"] = JsonNode.Parse("""
+                    [{"id":"class-feature.warlock.pact-magic","name":"Pact Magic","kind":"classFeature",
+                      "sourceId":"class.warlock","acquisitionLevel":1,"description":"Native descriptive rules."},
+                     {"id":"class-feature.warlock.unearned","name":"Unearned","kind":"classFeature"}]
+                    """);
+            }
             if (IncludeHierarchy)
                 projection["training"] = JsonNode.Parse("""
                     [{"id":"skill.arcana","name":"Arcana","kind":"skill","governingAbility":"intelligence","supportsRanks":true},

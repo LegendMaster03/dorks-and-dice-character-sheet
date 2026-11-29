@@ -691,6 +691,7 @@ public static class NativeCharacterPresentationBridge
         foreach (var item in presentedTraining.Where(item => !item.IsFamily && item.Kind != "competency"))
             ExplainCheck("training:" + item.Id, item.Name, item.Id + ".total", trainingUnresolved,
                 "Review the governing ability, training, and component Skills.");
+        var classFeatures = ReadGrantedFeatures(projection);
         var mechanics = new CharacterMechanicsPresentationView(
             Defenses: defenses.Count == 0 ? null : new DefenseGroupPresentationView(defenses,
                 defenses.Any(d => d.Key == "ac.normal") ? "ac.normal" : null),
@@ -700,6 +701,7 @@ public static class NativeCharacterPresentationBridge
             CombatFundamentals: combat,
             HealthTracks: health,
             Competencies: calculatedTraining,
+            Features: classFeatures,
             SpellcastingProfiles: spellcasting,
             Senses: lowLightVision is null
                 ? null : [new CalculatedMechanicalValuePresentationView(
@@ -929,6 +931,34 @@ public static class NativeCharacterPresentationBridge
             ResourceSystem: new DisplayFieldPresentationView(
                 "native-resource-system", "Resource System", group.Key),
             Resources: group.Value)).ToArray();
+    }
+
+    // The exact-fingerprint projection has already validated progression.
+    // Do not turn arbitrary selected IDs, or descriptive effects, into executable grants.
+    private static IReadOnlyList<CharacterFeaturePresentationView>? ReadGrantedFeatures(JsonNode projection)
+    {
+        if (projection["grantedFeatures"] is not JsonArray features ||
+            projection["featureIds"] is not JsonArray ids)
+            return null;
+        var grantedIds = ids.OfType<JsonValue>()
+            .Where(value => value.TryGetValue<string>(out _))
+            .Select(value => value.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
+        var result = new List<CharacterFeaturePresentationView>();
+        foreach (var feature in features.OfType<JsonObject>())
+        {
+            if (ReadText(feature, "id") is not { Length: > 0 } id ||
+                !grantedIds.Remove(id) ||
+                ReadText(feature, "name") is not { Length: > 0 } name ||
+                ReadText(feature, "kind") is not ("classFeature" or "subclassFeature"))
+                continue;
+            result.Add(new(id, name, ReadText(feature, "kind")!, "established",
+                SourceConceptKey: ReadText(feature, "sourceId"),
+                GrantingSourceKind: "Class progression",
+                AcquisitionLevel: ReadInt(feature, "acquisitionLevel"),
+                Effects: ReadText(feature, "description") is { Length: > 0 } description
+                    ? [new("description", "Rules", description)] : null));
+        }
+        return result;
     }
 
     private static string Display(string key) =>
