@@ -323,6 +323,14 @@ export function renderCharacterWorkspace(
             if (pendingChoices) body.append(pendingChoices);
         }
     }
+    const classSkillChoices = (mechanics?.ruleChoices ?? []).filter(choice =>
+        choice.kind === "class-skill-proficiency");
+    if (classSkillChoices.length > 0 && !readOnly && !structuralEditing &&
+        routine.status === "ready" && routine.state !== null) {
+        const trainingChoices = renderRulesChoices({ ...mechanics, ruleChoices: classSkillChoices },
+            routine, handlers, { includeConflicts: false, heading: "Class Skill Proficiencies" });
+        if (trainingChoices) body.append(trainingChoices);
+    }
     if (mechanics?.competencies?.entries.some(entry => entry.formattedValue?.endsWith(" (baseline)"))) {
         body.append(createInlineState(
             "Training baselines include saved ranks and known proficiency only. Outstanding or uncomposed training benefits must be adjudicated separately.",

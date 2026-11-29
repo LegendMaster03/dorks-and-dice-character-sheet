@@ -38,6 +38,30 @@ public static class NativeCharacterPresentationBridge
         return choices;
     }
 
+    private static IReadOnlyList<CharacterRuleChoicePresentationView> ReadClassSkillChoices(
+        JsonNode projection, string prefix)
+    {
+        if (projection["classSkillChoices"] is not JsonArray entries) return [];
+        var result = new List<CharacterRuleChoicePresentationView>();
+        foreach (var entry in entries)
+        {
+            if (ReadText(entry, "key") is not { Length: > 0 } key ||
+                ReadText(entry, "classId") is not { Length: > 0 } classId ||
+                ReadText(entry, "occurrenceId") is not { Length: > 0 } occurrence ||
+                ReadText(entry, "status") is not ("resolved" or "incomplete" or "invalid" or "source-unavailable") ||
+                entry?["options"] is not JsonArray options) continue;
+            var slot = key[(key.LastIndexOf(':') + 1)..];
+            result.Add(new(prefix + key, prefix + occurrence, "Class Skill Proficiency " + slot,
+                "class-skill-proficiency", ReadText(entry, "status")!,
+                options.Where(option => ReadText(option, "value") is { Length: > 0 } &&
+                    ReadText(option, "displayName") is { Length: > 0 })
+                    .Select(option => new CharacterRuleChoiceOptionPresentationView(
+                        ReadText(option, "value")!, ReadText(option, "displayName")!)).ToArray(),
+                ReadText(entry, "selectedValue"), SourceConceptKey: classId));
+        }
+        return result;
+    }
+
     private static NativeClassConfigurationPresentationView ReadNativeClassConfiguration(
         JsonNode projection, bool unmappedChoices)
     {
@@ -467,6 +491,15 @@ public static class NativeCharacterPresentationBridge
             .ToDictionary(group => group.Key,
                 group => group.OrderByDescending(input => input.UpdatedAt)
                     .First().IntegerValue!.Value, StringComparer.Ordinal);
+        const string classSkillPrefix = "native-class-skill.";
+        var classSkillSelections = verifiedTraining ? null : (state?.RulesInputs ?? [])
+            .Where(input => input.Kind == CharacterRulesInputKinds.Choice &&
+                input.Key.StartsWith(classSkillPrefix, StringComparison.Ordinal) &&
+                !string.IsNullOrWhiteSpace(input.TextValue))
+            .ToDictionary(input => input.Key[classSkillPrefix.Length..], input => input.TextValue!, StringComparer.Ordinal);
+        var suppressedSkillProficiencies = (state?.RulesInputs ?? [])
+            .Where(input => input.Kind == CharacterRulesInputKinds.Training && input.BooleanValue == false &&
+                skillIds.Contains(input.Key)).Select(input => input.Key).ToArray();
         var request = JsonSerializer.SerializeToElement(new
         {
             rulesetId,
@@ -489,6 +522,8 @@ public static class NativeCharacterPresentationBridge
             currentResources,
             skills,
             competencies,
+            classSkillSelections,
+            suppressedSkillProficiencies,
             defenseContributions,
             // Supplied only after server-owned Origin and current Rules Core
             // verification; this is not an untrusted Species-ID shortcut.
@@ -586,6 +621,9 @@ public static class NativeCharacterPresentationBridge
 
         var spellcasting = ProjectNativeResources(projection["resources"] as JsonArray);
         var presentedTraining = ReadTrainingPresentation(projection, trainingCatalog);
+        var classSkillChoices = ReadClassSkillChoices(projection, classSkillPrefix);
+        var classSkillSources = classSkillChoices.Where(choice => choice.State == "resolved" &&
+            choice.SelectedValue is not null).ToArray();
         var calculatedTraining = new CompetencyCollectionPresentationView(
             presentedTraining.Select(item => {
                 // Unknown training identities can influence training totals, not
@@ -617,7 +655,9 @@ public static class NativeCharacterPresentationBridge
                         item.GoverningAbility,
                     Training: item.IsFamily ? null : isCompetency
                         ? nativeProficiency == 1 ? "proficient" : nativeProficiency == 0 ? "not proficient" : null
-                        : trained.Contains(item.Id) ? "proficient" : !trainingBaseline && total is not null ? "not proficient" : null,
+                        : Numeric(values, item.Id + ".proficient") is int skillProficiency
+                            ? skillProficiency == 1 ? "proficient" : "not proficient"
+                            : trained.Contains(item.Id) ? "proficient" : !trainingBaseline && total is not null ? "not proficient" : null,
                     SourceAttributions: sourceGrants.Where(grant => ReadText(grant, "targetId") == item.Id)
                         .Select(grant => new SourceAttributionPresentationView(
                             ReadText(grant, "occurrenceId") + ":" + ReadText(grant, "grantPath"),
@@ -630,6 +670,11 @@ public static class NativeCharacterPresentationBridge
                             .Select(grant => new SourceAttributionPresentationView(
                                 "origin-grant:" + grant.GrantId, grant.SourceId,
                                 Detail: "Origin Skill proficiency; " + grant.OccurrencePath,
+                                PresentationRequired: true)))
+                        .Concat(classSkillSources.Where(choice => choice.SelectedValue == item.Id)
+                            .Select(choice => new SourceAttributionPresentationView(
+                                choice.ChoiceKey, choice.SourceConceptKey ?? "Class",
+                                Detail: "Native Class Skill proficiency",
                                 PresentationRequired: true))).ToArray(),
                     Family: item.IsFamily ? item.Id : item.FamilyId,
                     SupportsRanks: item.SupportsRanks,
@@ -691,6 +736,7 @@ public static class NativeCharacterPresentationBridge
             }
         }
         var abilityChoices = ReadAbilityImprovementChoices(projection, improvementPrefix);
+        var ruleChoices = abilityChoices.Concat(classSkillChoices).ToArray();
         // Preserve Core's reason for each unavailable numeric target. Missing
         // values are never turned into executable zero modifiers.
         var unavailableChecks = new List<UnavailableCheckPresentationView>();
@@ -742,7 +788,7 @@ public static class NativeCharacterPresentationBridge
                 : null,
             CharacterMetadata: originIntrinsics is null
                 ? null : IntrinsicMetadata(originIntrinsics),
-            RuleChoices: abilityChoices.Count == 0 ? null : abilityChoices,
+            RuleChoices: ruleChoices.Length == 0 ? null : ruleChoices,
             NativeClassConfiguration: configuration,
             UnavailableChecks: unavailableChecks);
         var diagnosticCodes = new List<string>();
