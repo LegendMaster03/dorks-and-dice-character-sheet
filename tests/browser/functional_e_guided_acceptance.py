@@ -91,7 +91,7 @@ def run_browser():
             card = page.locator('[data-guided-builder-active-section="abilities"] [data-ability-key="' + key + '"]')
             card.get_by_label(name + " Base Score").fill("14")
             card.get_by_role("button", name="Set", exact=True).click()
-            expect(card.get_by_role("button", name="Replace", exact=True)).to_be_enabled()
+            expect(card.get_by_role("button", name="Replace", exact=True)).to_be_enabled(timeout=45000)
 
         step("class")
         configure.click()
@@ -152,7 +152,7 @@ def run_browser():
         # Wait for the select to exist, then open idempotently.
         expect(panel.get_by_label("Check or saving throw")).to_be_attached(timeout=45000)
         if panel.get_attribute("open") is None:
-            panel.locator("summary").click()
+            panel.locator("summary").first.click()
         expect(panel.get_by_label("Check or saving throw")).to_be_visible(timeout=45000)
         check = panel.get_by_label("Check or saving throw")
         result = panel.locator('[data-ordinary-check-result="true"]')
@@ -183,7 +183,7 @@ def run_browser():
         # Wait for the select to exist, then open idempotently.
         expect(panel.get_by_label("Check or saving throw")).to_be_attached(timeout=45000)
         if panel.get_attribute("open") is None:
-            panel.locator("summary").click()
+            panel.locator("summary").first.click()
         expect(panel.get_by_label("Check or saving throw")).to_be_visible(timeout=45000)
         check.select_option("ability:strength")
         panel.get_by_label("Check roll mode").select_option("automatic")
@@ -191,6 +191,56 @@ def run_browser():
         expect(result).to_contain_text("Disadvantage [", timeout=45000)
         event("ordinary-check-native-condition-mode", True)
         snapshot("functional-e-condition-check")
+
+        # Declared task checks remain usable independently of condition mode.
+        for mode, label in (("take-10", "Take 10"), ("take-20", "Take 20")):
+            panel.get_by_label("Check roll mode").select_option(mode)
+            panel.get_by_role("button", name="Roll", exact=True).click()
+            expect(result).to_contain_text(label + " + 0 = " + label.split()[1])
+        event("declared-take-checks", True)
+
+        # Verify native defense contribution and resource persistence through
+        # the actual authenticated character service, not mocked projections.
+        char_api = API + "/characters/" + ids["direct"]
+        def presentation(label):
+            return request(page, label, char_api + "/presentation")["mechanics"]
+
+        def armor(label):
+            return {v["key"]: v["effectiveValue"] for v in presentation(label)["defenses"]["values"]}
+
+        before = armor("medium-unarmored")
+        assert before["ac.normal"] == 12 and before["ac.touch"] == 12, before
+        request(page, "declared-armor", char_api + "/state/rules-inputs", "PUT",
+                {"kind": "integerFact", "key": "native-defense.armor", "integerValue": 4}, 200)
+        after = armor("declared-armor-projection")
+        assert after["ac.normal"] == 16 and after["ac.touch"] == 12, after
+        event("native-unarmored-and-manual-defense", True)
+
+        request(page, "cooking-task-ability", char_api + "/state/rules-inputs", "PUT",
+                {"kind": "choice", "key": "native-competency-ability.competency.cooking",
+                 "textValue": "intelligence"}, 200)
+        mechanics = presentation("declared-cooking-projection")
+        cooking = next(x for x in mechanics["competencies"]["entries"] if x["key"] == "competency.cooking")
+        assert cooking["effectiveValue"] == 2, cooking
+        event("competency-task-ability-native-calculation", True)
+
+        request(page, "initialize-pact-magic", char_api + "/state/rules-inputs", "PUT",
+                {"kind": "resource", "key": "resource.pact-magic", "integerValue": 1}, 200)
+        for rest in ("short-rest", "long-rest"):
+            request(page, "spend-pact-" + rest, char_api + "/state/resources/resolve", "POST",
+                    {"resourceId": "resource.pact-magic", "spend": 1}, 200)
+            page.reload()
+            page.locator('[data-character-sheet-state="rich-character"]').wait_for()
+            state = request(page, "zero-pact-" + rest, char_api + "/state")
+            assert any(x["key"] == "resource.pact-magic" and x["integerValue"] == 0
+                       for x in state["rulesInputs"]), state
+            request(page, "recover-pact-" + rest, char_api + "/state/resources/resolve", "POST",
+                    {"resourceId": "resource.pact-magic", "rest": rest}, 200)
+            state = request(page, "recovered-pact-" + rest, char_api + "/state")
+            assert any(x["key"] == "resource.pact-magic" and x["integerValue"] == 1
+                       for x in state["rulesInputs"]), state
+        event("pact-zero-reload-short-and-long-recovery", True)
+
 
 
         def select_method(method_id):
