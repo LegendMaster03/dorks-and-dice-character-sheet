@@ -307,10 +307,10 @@ export function renderCharacterWorkspace(
 
     const body = createElement("div", "dd-sheet__body");
     body.append(topRow);
-    if (!readOnly && !structuralEditing && routine.status === "ready" && routine.state !== null &&
-        handlers.resolveOrdinaryCheckMode) {
-        const checks = renderOrdinaryChecks(mechanics, handlers.resolveOrdinaryCheckMode);
-        if (checks !== null) body.append(checks);
+    if (!readOnly && !structuralEditing && handlers.resolveOrdinaryCheckMode) {
+        // Do not execute against an unloaded routine-state snapshot.
+        const checkMechanics = routine.status === "ready" && routine.state !== null ? mechanics : null;
+        body.append(renderOrdinaryChecks(checkMechanics, handlers.resolveOrdinaryCheckMode));
     }
     body.append(dashboard);
     shell.append(body);
