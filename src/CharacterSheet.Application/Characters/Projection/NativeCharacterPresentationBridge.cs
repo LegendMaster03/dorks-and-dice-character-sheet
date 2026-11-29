@@ -342,7 +342,7 @@ public static class NativeCharacterPresentationBridge
         if (!verifiedTraining)
         {
             foreach (var grant in originSkillGrants.Where(_ => !composeSourceSkills))
-                if (!(state?.RulesInputs.Any(input => input.Kind == CharacterRulesInputKinds.Training &&
+                if (!(state?.RulesInputs?.Any(input => input.Kind == CharacterRulesInputKinds.Training &&
                     input.Key == grant.SkillId && input.BooleanValue == false) ?? false))
                     trained.Add(grant.SkillId);
             foreach (var grant in sourceGrants)
@@ -350,7 +350,7 @@ public static class NativeCharacterPresentationBridge
                 var id = ReadText(grant, "targetId")!;
                 if (composeSourceSkills && skillIds.Contains(id)) continue;
                 if (grant["proficient"]?.GetValue<bool>() == true &&
-                    !(state?.RulesInputs.Any(input => input.Kind == CharacterRulesInputKinds.Training &&
+                    !(state?.RulesInputs?.Any(input => input.Kind == CharacterRulesInputKinds.Training &&
                         input.Key == id && input.BooleanValue == false) ?? false))
                     trained.Add(id);
             }
