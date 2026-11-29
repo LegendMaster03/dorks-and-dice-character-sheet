@@ -347,7 +347,11 @@ export function renderCharacterWorkspace(
         // Do not execute against an unloaded routine-state snapshot.
         const checkMechanics = routine.status === "ready" && routine.state !== null ? mechanics : null;
         body.append(renderOrdinaryChecks(checkMechanics, handlers.resolveOrdinaryCheckMode,
-            (key, ability) => handlers.rules.setChoice((key.startsWith("skill.") ? "native-skill-ability." : "native-competency-ability.") + key, ability)));
+            (key, ability) => {
+                const slot = (key.startsWith("skill.") ? "native-skill-ability." : "native-competency-ability.") + key;
+                if (ability === null) handlers.rules.clearChoice(slot);
+                else handlers.rules.setChoice(slot, ability);
+            }));
     }
     body.append(dashboard);
     shell.append(body);
