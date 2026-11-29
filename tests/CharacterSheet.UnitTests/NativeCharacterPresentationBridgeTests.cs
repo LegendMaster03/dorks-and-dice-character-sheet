@@ -884,8 +884,47 @@ public sealed class NativeCharacterPresentationBridgeTests
     }
 
 
+    [Fact]
+    public async Task OrdinaryCompetencyProjectionSendsRawGrantOccurrencesAndAllocatedRanksSeparately()
+    {
+        var gateway = new FixtureGateway { IncludeCompetencyComposition = true };
+        var build = Build(new CharacterAdvancementEntryView(Guid.NewGuid(), 0, "class",
+            "class.warlock", null, Now, Now, 1)) with
+        {
+            UpbringingId = "upbringing.street-raised",
+            FoundationalSelections = [new(Guid.NewGuid(), "background", "background.sage", Now, Now)]
+        };
+        var state = new CharacterStateView(build.CharacterId, false, null,
+            new CharacterDeathSavesView(0, 0), [], [], [],
+            RulesInputs: [new(Guid.NewGuid(), "competencyRank", "competency.alchemy", 2, null, null, Now, Now)]);
+        var life = JsonNode.Parse("""
+            {"rulesetId":"first-party-001","result":{"resolvedTrainingGrants":[
+              {"kind":"competency-training","targetId":"competency.alchemy","proficient":true,
+               "ranks":1,"sourceId":"background.sage","occurrenceId":"sage","grantPath":"sage/alchemy"},
+              {"kind":"competency-training","targetId":"competency.alchemy","proficient":true,
+               "ranks":0,"sourceId":"upbringing.street-raised","occurrenceId":"street","grantPath":"street/alchemy"}],
+              "resolvedCompetencyTraining":{"status":"resolved","training":{"competency.alchemy":{"ranks":2,"proficient":true}}},
+              "unresolvedTrainingTargetIds":[]}}
+            """)!.AsObject();
+        life["fingerprint"] = Fingerprint;
+        var result = await NativeCharacterPresentationBridge.ProjectAsync(gateway, build, state,
+            CancellationToken.None, savedLifeTraining: life);
+        Assert.Equal(2, gateway.LastCompetencyAllocatedRanks);
+        Assert.False(gateway.LastCompetencyAllocatedProficiency);
+        var grants = gateway.LastCompetencyGrants.EnumerateArray().ToArray();
+        Assert.Equal(2, grants.Length);
+        Assert.Equal(2, grants.Select(grant => grant.GetProperty("occurrenceId").GetString()).Distinct().Count());
+        Assert.Equal(1, grants.Sum(grant => grant.GetProperty("ranks").GetInt32()));
+        Assert.All(grants, grant => Assert.True(grant.GetProperty("proficient").GetBoolean()));
+        Assert.Equal(0, gateway.TrainingCalls);
+    }
+
     private sealed class FixtureGateway : INativeRulesCoreGateway
     {
+        public bool IncludeCompetencyComposition { get; init; }
+        public int LastCompetencyAllocatedRanks { get; private set; }
+        public bool LastCompetencyAllocatedProficiency { get; private set; }
+        public JsonElement LastCompetencyGrants { get; private set; }
         public bool IncludeGrantedFeatures { get; init; }
         public bool IncludeConditionValueIsolation { get; init; } = true;
         public int Calls { get; private set; }
@@ -914,7 +953,8 @@ public sealed class NativeCharacterPresentationBridgeTests
             Calls++;
             return Task.FromResult<JsonNode>(JsonNode.Parse(JsonSerializer.Serialize(new {
                 contractVersion = 1, rulesetId = "first-party-001", fingerprint = Fingerprint,
-                capabilities = new { characterProjection = true, conditionValueIsolation = IncludeConditionValueIsolation }
+                capabilities = new { characterProjection = true, conditionValueIsolation = IncludeConditionValueIsolation,
+                    nativeCompetencySourceComposition = IncludeCompetencyComposition }
             }))!);
         }
 
@@ -989,6 +1029,10 @@ public sealed class NativeCharacterPresentationBridgeTests
                     }
                     : []
             }))!;
+            var alchemy = request.GetProperty("competencies").GetProperty("competency.alchemy");
+            LastCompetencyAllocatedRanks = alchemy.GetProperty("ranks").GetInt32();
+            LastCompetencyAllocatedProficiency = alchemy.GetProperty("proficient").GetBoolean();
+            LastCompetencyGrants = request.GetProperty("earnedCompetencyTraining").Clone();
             var arcana = request.GetProperty("skills").GetProperty("skill.arcana");
             LastSkillRanks = arcana.GetProperty("ranks").GetInt32();
             LastSkillProficient = arcana.GetProperty("proficient").GetBoolean();
