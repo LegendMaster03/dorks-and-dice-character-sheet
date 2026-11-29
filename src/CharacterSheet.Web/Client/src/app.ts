@@ -2,6 +2,7 @@
  * Wires routing, host lifecycle, application workflows, and rendering into the embedded
  * Character Sheet. Character data is loaded through authenticated same-origin APIs.
  */
+import { renderInnateLedger } from "./features/spells/innate-ledger.js";
 import { resolveNativeOrdinaryCheckMode } from "./rules-core-native-api.js";
 import "./styles.css";
 import { createInitialState } from "./app-state.js";
@@ -221,6 +222,7 @@ function renderWorkspace(
         state.presentation.status === "ready" ? state.presentation.advancement : null,
         state.presentation.status === "ready" ? state.presentation.mechanics : null,
         {
+            renderInnateLedger: (profiles, readOnly) => renderInnateLedger(environment, character.characterId, profiles, readOnly),
             resolveOrdinaryCheckMode: (target, fearVisibility) => {
                 if (state.routine.status !== "ready" || state.routine.state === null)
                     return Promise.reject(new Error("Character conditions are unavailable. Reload the sheet."));
