@@ -94,6 +94,14 @@ export function renderOrdinaryChecks(
         option.textContent = key[0].toUpperCase() + key.slice(1) + " (declared)";
         mode.append(option);
     }
+    // Take values are declared by the player/DM, not automatic eligibility
+    // rulings. They are check declarations, not saving throws or initiative.
+    for (const [key, label] of [["take-10", "Take 10"], ["take-20", "Take 20"]]) {
+        const option = createElement("option");
+        option.value = key;
+        option.textContent = label + " (table-approved)";
+        mode.append(option);
+    }
     mode.value = "automatic";
     const fear = createElement("select", "dd-rule-chooser__input");
     fear.setAttribute("aria-label", "Fear source in line of sight");
@@ -125,12 +133,15 @@ export function renderOrdinaryChecks(
         try {
             const selected = requestedMode === "automatic"
                 ? await resolveMode(entry, visible) : requestedMode;
-            if (selected !== "normal" && selected !== "advantage" && selected !== "disadvantage")
+            const fixed = selected === "take-10" ? 10 : selected === "take-20" ? 20 : null;
+            if (fixed !== null && (entry.appliesTo !== "ability-check" || entry.key === "initiative"))
+                throw new Error("Take 10 and Take 20 are declared task checks, not saves or initiative.");
+            if (fixed === null && selected !== "normal" && selected !== "advantage" && selected !== "disadvantage")
                 throw new Error("This roll mode is not supported for ordinary checks.");
-            const selection = rollD20(selected as D20RollMode);
-            const total = selection.selected + entry.modifier;
+            const selection = fixed === null ? rollD20(selected as D20RollMode) : null;
+            const total = (fixed ?? selection!.selected) + entry.modifier;
             if (!Number.isSafeInteger(total)) throw new Error("Check total is outside the supported range.");
-            status.textContent = entry.label + ": " + formatD20Selection(selection)
+            status.textContent = entry.label + ": " + (selection ? formatD20Selection(selection) : "Take " + fixed)
                 + " " + (entry.modifier >= 0 ? "+ " : "− ") + Math.abs(entry.modifier)
                 + " = " + total + (requestedMode === "automatic" ? "" : " (player-declared roll mode)");
         } catch (error) {
@@ -146,6 +157,6 @@ export function renderOrdinaryChecks(
     controls.append(target, mode, fear, roll, status);
     panel.append(controls);
     panel.append(createElement("p", "dd-stat__detail",
-        "Only checks with resolved numeric modifiers are listed. Review character configuration for missing targets; declare a roll mode manually when automatic condition adjudication is unavailable."));
+        "Only checks with calculated numeric modifiers are executable. Declare a final roll mode when automatic adjudication is unavailable. Take 10 and Take 20 require table approval for the task; the sheet does not determine time, risk, retries, or eligibility."));
     return panel;
 }
