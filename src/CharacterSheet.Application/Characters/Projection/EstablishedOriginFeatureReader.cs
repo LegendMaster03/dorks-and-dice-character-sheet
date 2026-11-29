@@ -4,11 +4,32 @@ namespace CharacterSheet.Application.Characters;
 
 /// <summary>
 /// Descriptive projection of the exact, already established primary profile.
-/// The caller validates committed state and catalog identity before calling.
+/// The caller validates committed state. Descriptive values from the exact
+/// persisted profile do not require a current catalog fingerprint.
 /// Never read drafts/candidate offers or derive executable effects here.
 /// </summary>
 public static class EstablishedOriginFeatureReader
 {
+    /// <summary>Read the exact initial custom construction profile from server-owned
+    /// persisted evidence. Never substitute an uncommitted preview or a changed form.</summary>
+    public static bool TryGetCommittedConstructionProfile(JsonElement evidence, JsonElement committed,
+        long revision, out JsonElement profile, out string? methodId)
+    {
+        profile = default;
+        methodId = Text(evidence, "methodId");
+        if (revision != 1 || methodId is not ("biological" or "construct-assembly") ||
+            !Object(evidence, "nativeResult", out var nativeOrigin))
+            return false;
+        if (methodId == "construct-assembly")
+        {
+            if (!Object(nativeOrigin, "origin", out var constructOrigin))
+                return false;
+            nativeOrigin = constructOrigin;
+        }
+        return Object(nativeOrigin, "profile", out profile) &&
+            committed.ValueKind == JsonValueKind.Object && JsonElement.DeepEquals(committed, profile);
+    }
+
     public static IReadOnlyList<CharacterFeaturePresentationView> Read(JsonElement profile)
     {
         if (!Object(profile, "underlying", out var underlying) ||

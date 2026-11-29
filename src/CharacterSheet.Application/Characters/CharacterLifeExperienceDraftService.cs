@@ -55,23 +55,24 @@ public sealed class CharacterLifeExperienceDraftService(
     {
         var loaded = await GetAsync(characterId, cancellationToken);
         if (loaded.Draft is not { } draft || draft.Revision != revision ||
-            draft.RulesetId is null || draft.Fingerprint is null ||
             (draft.Proposal.UpbringingId is null && draft.Proposal.BackgroundId is null) ||
             (draft.Proposal.UpbringingId is not null) != draft.UpbringingSelectionId.HasValue ||
             (draft.Proposal.BackgroundId is not null) != draft.BackgroundSelectionId.HasValue)
             return null;
-        // A saved fingerprint records when the choices were made. Re-evaluate
-        // the unchanged saved IDs and choices against the active native rules
-        // instead of discarding all previously selected training on a content update.
+        // Foundational selections predate the draft-evidence record. The
+        // persisted source occurrence is sufficient for a read-only native
+        // calculation; no choice is invented when its old record is absent.
+        // If an explicit ruleset was saved, preserve that identity boundary.
         var active = await rules.GetNativeRulesetAsync(cancellationToken);
         if (active is not JsonObject ||
-            active["rulesetId"]?.GetValue<string>() != draft.RulesetId ||
+            active["rulesetId"]?.GetValue<string>() is not { Length: > 0 } rulesetId ||
+            (draft.RulesetId is not null && draft.RulesetId != rulesetId) ||
             active["fingerprint"]?.GetValue<string>() is not { Length: > 0 } fingerprint)
             return null;
         var response = await rules.VerifyNativeLifeExperiencePlanAsync(JsonSerializer.SerializeToElement(new
         {
             characterId, characterRevision = revision, originRevision,
-            draft.RulesetId, fingerprint,
+            rulesetId, fingerprint,
             proposal = draft.Proposal with
             {
                 UpbringingId = draft.Proposal.UpbringingId ?? "",
@@ -87,7 +88,7 @@ public sealed class CharacterLifeExperienceDraftService(
             response[key]?.ToJsonString() == JsonSerializer.Serialize(value, JsonOptions);
         if (!Matches("contractVersion", 1) || !Matches("characterId", characterId) ||
             !Matches("characterRevision", revision) || !Matches("originRevision", originRevision) ||
-            !Matches("rulesetId", draft.RulesetId) || !Matches("fingerprint", fingerprint) ||
+            !Matches("rulesetId", rulesetId) || !Matches("fingerprint", fingerprint) ||
             !Matches("committed", false) || !Matches("previewOnly", true) ||
             !Matches("supportedScope", "saved-source-training") ||
             response["result"] is not JsonObject result ||

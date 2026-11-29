@@ -263,6 +263,40 @@ public sealed class LifeExperiencePersistenceTests
         }
     }
 
+    [Fact]
+    public async Task HistoricalFoundationalSelectionWithoutDraftEvidenceUsesActiveNativeCatalog()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = new CharacterSheetDbContext(database.CreateOptions());
+        await db.Database.MigrateAsync();
+        var id = Guid.NewGuid();
+        await new PostgresCharacterSheetStore(db).GetOrCreateAsync(id);
+        var saved = await new PostgresCharacterBuildStore(db).SetFoundationalSelectionAsync(
+            id, CharacterFoundationalSelectionCategory.Background, "background.sage", DateTimeOffset.UtcNow);
+        Assert.NotNull(saved);
+        var store = new PostgresCharacterLifeExperienceDraftStore(db);
+        var before = (await store.GetAsync(id, default))!;
+        Assert.Null(before.LifeExperienceDraftJson);
+        var selection = Assert.Single(before.FoundationalSelections);
+        var gateway = new CatalogGateway();
+        var service = new CharacterLifeExperienceDraftService(
+            new Access(id, SiteCharacterAccessStatus.Authorized, false), store, gateway, TimeProvider.System);
+        var result = await service.ReadSavedTrainingAsync(id, before.MutationRevision, 0, default);
+        Assert.NotNull(result);
+        var request = gateway.LastTrainingRequest!.Value;
+        Assert.Equal(Ruleset, request.GetProperty("rulesetId").GetString());
+        Assert.Equal(Fingerprint, request.GetProperty("fingerprint").GetString());
+        Assert.Equal("background.sage", request.GetProperty("proposal").GetProperty("backgroundId").GetString());
+        Assert.Equal("", request.GetProperty("proposal").GetProperty("upbringingId").GetString());
+        Assert.Empty(request.GetProperty("proposal").GetProperty("selections").EnumerateObject());
+        Assert.Equal(selection.Id, request.GetProperty("savedSources").GetProperty("backgroundSelectionId").GetGuid());
+        Assert.Equal("skill.history", result!["result"]!["resolvedTrainingGrants"]![0]!["targetId"]!.GetValue<string>());
+        var after = (await store.GetAsync(id, default))!;
+        Assert.Equal(before.MutationRevision, after.MutationRevision);
+        Assert.Null(after.LifeExperienceDraftJson);
+        Assert.Null(after.LifeExperienceGrantReceiptJson);
+    }
+
     private sealed class Access(Guid id, SiteCharacterAccessStatus status, bool archived) : ISiteCharacterAccessGateway
     {
         public Task<SiteCharacterAccessResult> GetAuthorizedCharacterAsync(Guid characterId, CancellationToken token = default) =>
@@ -275,6 +309,27 @@ public sealed class LifeExperiencePersistenceTests
 
     private sealed class CatalogGateway : INativeRulesCoreGateway
     {
+        public JsonElement? LastTrainingRequest { get; private set; }
+
+        // A transport fixture: the native grant is supplied by the gateway,
+        // not calculated in Sheet. Real native resolution is covered separately.
+        public Task<JsonNode> VerifyNativeLifeExperiencePlanAsync(JsonElement request, CancellationToken token)
+        {
+            LastTrainingRequest = request.Clone();
+            return Task.FromResult(JsonSerializer.SerializeToNode(new
+            {
+                contractVersion = 1, rulesetId = Ruleset, fingerprint = Fingerprint,
+                characterId = request.GetProperty("characterId"),
+                characterRevision = request.GetProperty("characterRevision"),
+                originRevision = request.GetProperty("originRevision"),
+                committed = false, previewOnly = true, supportedScope = "saved-source-training",
+                result = new
+                {
+                    resolvedTrainingGrants = new[] { new { targetId = "skill.history", kind = "skill-training", proficient = true } }
+                }
+            }, Wire)!);
+        }
+
         public Task<JsonNode> GetNativeRulesetAsync(CancellationToken token) =>
             Task.FromResult(JsonSerializer.SerializeToNode(new { rulesetId = Ruleset, fingerprint = Fingerprint }, Wire)!);
         public Task<JsonNode> SearchNativeOptionsAsync(string fingerprint, string category, string? query, int limit, int offset, CancellationToken token) =>

@@ -26,6 +26,36 @@ public sealed class EstablishedOriginFeatureReaderTests
         Assert.Contains("15", feature.Effects!.Single(x => x.Key == "parameter.area").Value);
     }
 
+    [Theory]
+    [InlineData("biological")]
+    [InlineData("construct-assembly")]
+    public void CommittedConstructionDescriptionUsesExactSavedProfile(string methodId)
+    {
+        using var configuration = JsonDocument.Parse("""
+            {"inherentGrants":[{"id":"configured","identity":{"kind":1,
+            "mechanicalDefinitionId":"trait.breath-weapon","occurrence":{"source":{"id":"species.dragonborn"}}},
+            "parameters":{"damageType":"fire","shape":"cone"}}]}
+            """);
+        var committed = JsonSerializer.SerializeToElement(new
+        {
+            underlying = configuration.RootElement, current = configuration.RootElement
+        });
+        var nativeResult = methodId == "biological"
+            ? JsonSerializer.SerializeToElement(new { profile = committed })
+            : JsonSerializer.SerializeToElement(new { origin = new { profile = committed } });
+        var evidence = JsonSerializer.SerializeToElement(new { methodId, nativeResult });
+        Assert.True(EstablishedOriginFeatureReader.TryGetCommittedConstructionProfile(
+            evidence, committed, 1, out var profile, out var method));
+        Assert.Equal(methodId, method);
+        var trait = Assert.Single(EstablishedOriginFeatureReader.Read(profile));
+        Assert.Equal("fire", trait.Effects!.Single(x => x.Key == "parameter.damageType").Value);
+        Assert.Equal("cone", trait.Effects!.Single(x => x.Key == "parameter.shape").Value);
+        Assert.False(EstablishedOriginFeatureReader.TryGetCommittedConstructionProfile(
+            evidence, committed, 2, out _, out _));
+        Assert.False(EstablishedOriginFeatureReader.TryGetCommittedConstructionProfile(
+            evidence, configuration.RootElement, 1, out _, out _));
+    }
+
     [Fact]
     public void DifferentCurrentConfigurationDoesNotClaimPrimaryTraitsAreActive()
     {

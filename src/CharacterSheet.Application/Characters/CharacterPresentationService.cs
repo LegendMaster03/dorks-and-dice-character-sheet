@@ -63,6 +63,7 @@ public sealed class CharacterPresentationService(
         VerifiedOriginProjectionContext? verifiedOrigin = null;
         IReadOnlyList<CharacterFeaturePresentationView>? establishedOriginFeatures = null;
         string? establishedOriginFingerprint = null;
+        var establishedFromSavedConstruction = false;
         if (origin.SavedState is { } saved)
         {
             // DM-adjudicated mixed Origins cannot be revalidated as if they
@@ -80,33 +81,29 @@ public sealed class CharacterPresentationService(
                 {
                     using var evidence = JsonDocument.Parse(constructionEvidence);
                     var root = evidence.RootElement;
-                    var active = await nativeRulesCoreGateway.GetNativeRulesetAsync(cancellationToken);
-                    if (saved.Revision == 1 &&
-                        root.TryGetProperty("methodId", out var method) &&
-                        method.GetString() is ("biological" or "construct-assembly") &&
-                        active?["rulesetId"]?.GetValue<string>() == saved.RulesetId &&
-                        active?["fingerprint"]?.GetValue<string>() == saved.Fingerprint &&
-                        root.TryGetProperty("nativeResult", out var result))
+                    using var stored = JsonDocument.Parse(saved.ProfileJson);
+                    if (EstablishedOriginFeatureReader.TryGetCommittedConstructionProfile(
+                            root, stored.RootElement, saved.Revision, out var profile, out var methodId))
                     {
-                        var nativeOrigin = method.GetString() == "construct-assembly" &&
-                            result.TryGetProperty("origin", out var constructOrigin) ? constructOrigin : result;
-                        using var stored = JsonDocument.Parse(saved.ProfileJson);
-                        if (nativeOrigin.TryGetProperty("profile", out var profile) &&
-                            JsonElement.DeepEquals(stored.RootElement, profile))
+                        // These are the character's persisted established traits,
+                        // not a calculation using the active catalog. A catalog
+                        // update must not erase their configured descriptions.
+                        establishedOriginFeatures = EstablishedOriginFeatureReader.Read(profile);
+                        establishedFromSavedConstruction = true;
+
+                        // Numerical coverage is a separate contract; do not
+                        // treat historical cached calculations as current rules.
+                        var active = await nativeRulesCoreGateway.GetNativeRulesetAsync(cancellationToken);
+                        if (methodId == "biological" &&
+                            active?["rulesetId"]?.GetValue<string>() == saved.RulesetId &&
+                            active?["fingerprint"]?.GetValue<string>() == saved.Fingerprint &&
+                            root.TryGetProperty("intrinsics", out var intrinsics) &&
+                            VerifiedOriginIntrinsicReader.Read(intrinsics, saved.ProfileJson) is { } scalars)
                         {
-                            // Established descriptive characteristics do not depend
-                            // on the intrinsic or live operating-state calculator.
-                            establishedOriginFeatures = EstablishedOriginFeatureReader.Read(profile);
-                            establishedOriginFingerprint = saved.Fingerprint;
-                            if (method.GetString() == "biological" &&
-                                root.TryGetProperty("intrinsics", out var intrinsics) &&
-                                VerifiedOriginIntrinsicReader.Read(intrinsics, saved.ProfileJson) is { } scalars)
-                            {
-                                verifiedOrigin = new(saved.RulesetId, saved.Fingerprint, scalars,
-                                    VerifiedOriginVisionReader.Read(root.TryGetProperty("vision", out var vision) ? vision : null, saved.ProfileJson),
-                                    saved.Revision, VerifiedOriginNumericCoverage.Read(
-                                        root.TryGetProperty("primaryProjectionCoverage", out var coverage) ? coverage : null));
-                            }
+                            verifiedOrigin = new(saved.RulesetId, saved.Fingerprint, scalars,
+                                VerifiedOriginVisionReader.Read(root.TryGetProperty("vision", out var vision) ? vision : null, saved.ProfileJson),
+                                saved.Revision, VerifiedOriginNumericCoverage.Read(
+                                    root.TryGetProperty("primaryProjectionCoverage", out var coverage) ? coverage : null));
                         }
                     }
                     if (verifiedOrigin is null)
@@ -255,11 +252,11 @@ public sealed class CharacterPresentationService(
             else diagnostics.Add("origin-innate-spells:source-unverified");
         }
 
-        // The independently reviewed Origin can be described even when numeric
-        // mechanics are unavailable. A different Core snapshot must not be mixed
-        // into the same result.
+        // Persisted custom descriptions are not live numeric effects. Other
+        // reviewed descriptions still belong to their exact reviewed snapshot.
         if (establishedOriginFeatures is { Count: > 0 } &&
-            (projection.NativeFingerprint is null || projection.NativeFingerprint == establishedOriginFingerprint))
+            (establishedFromSavedConstruction || projection.NativeFingerprint is null ||
+                projection.NativeFingerprint == establishedOriginFingerprint))
         {
             var mechanicsWithFeatures = projection.Mechanics ?? new CharacterMechanicsPresentationView();
             projection = projection with { Mechanics = mechanicsWithFeatures with
