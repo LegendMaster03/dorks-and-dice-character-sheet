@@ -219,6 +219,7 @@ public static class NativeCharacterPresentationBridge
             .ToDictionary(group => group.Key,
                 group => group.OrderByDescending(input => input.UpdatedAt)
                     .First().IntegerValue!.Value, StringComparer.Ordinal);
+        var allocatedRanks = new Dictionary<string, int>(storedRanks, StringComparer.Ordinal);
         var trained = (state?.RulesInputs ?? [])
             .Where(input => input.Kind == CharacterRulesInputKinds.Training &&
                 input.BooleanValue != false)
@@ -258,9 +259,10 @@ public static class NativeCharacterPresentationBridge
         // Source-local benefits survive unavailable inventory. They do not
         // certify total training, cross-source duplicate resolution or ranks.
         // Keep provenance even when the whole-character calculation is partial.
-        var sourceGrants = ReadText(savedLifeTraining, "rulesetId") == rulesetId &&
-            ReadText(savedLifeTraining, "fingerprint") == fingerprint &&
-            savedLifeTraining?["result"]?["resolvedTrainingGrants"] is JsonArray sourceArray
+        var savedSourceResult = ReadText(savedLifeTraining, "rulesetId") == rulesetId &&
+            ReadText(savedLifeTraining, "fingerprint") == fingerprint
+            ? savedLifeTraining?["result"] : null;
+        var sourceGrants = savedSourceResult?["resolvedTrainingGrants"] is JsonArray sourceArray
             ? sourceArray.OfType<JsonObject>().Where(grant =>
                 ReadText(grant, "targetId") is { } id && trainingIds.Contains(id)).ToArray()
             : [];
@@ -273,6 +275,20 @@ public static class NativeCharacterPresentationBridge
                     !(state?.RulesInputs.Any(input => input.Kind == CharacterRulesInputKinds.Training &&
                         input.Key == id && input.BooleanValue == false) ?? false))
                     trained.Add(id);
+            }
+        }
+        // Core combines only the source-local competency grants, using its
+        // default duplicate policy. Allocated ranks remain separate inputs.
+        var sourceCompetencies = savedSourceResult?["resolvedCompetencyTraining"];
+        if (!verifiedTraining && ReadText(sourceCompetencies, "status") == "resolved" &&
+            sourceCompetencies?["training"] is JsonObject sourceTraining)
+        {
+            foreach (var (id, item) in sourceTraining)
+            {
+                if (!competencyIds.Contains(id) || ReadInt(item, "ranks") is not int ranks ||
+                    ranks < 0 || ranks > 1_000_000 || storedRanks.GetValueOrDefault(id) > 1_000_000 - ranks)
+                    continue;
+                storedRanks[id] = storedRanks.GetValueOrDefault(id) + ranks;
             }
         }
         var unknownTraining = storedRanks.Keys.Concat(trained)
@@ -338,9 +354,11 @@ public static class NativeCharacterPresentationBridge
         // produce a native check baseline without certifying composition.
         // An unknown Origin contribution or unknown training identity remains
         // a genuine dependency; no missing rank or modifier is fabricated.
-        var trainingBaseline = !verifiedTraining && (hasCommittedOrigin || lifeExperiencePending);
-        var trainingUnresolved = abilityUnresolved || (!verifiedTraining &&
-            (unknownTraining || hasCommittedOrigin && coverage?.TrainingTotals != true));
+        var trainingBaseline = !verifiedTraining && (hasCommittedOrigin || lifeExperiencePending || unknownTraining);
+        // Unknown source grants/legacy training identities qualify the
+        // baseline, not every otherwise supported check. Core still withholds
+        // individual totals whose governing ability or native rule is missing.
+        var trainingUnresolved = abilityUnresolved;
         // Use the existing native typed defense calculation. Medium is the
         // neutral size reference; other size modifiers require an applicable
         // rule or explicit table contribution (historical 3.x is not activated).
@@ -550,7 +568,9 @@ public static class NativeCharacterPresentationBridge
                             .Select(child => child.Id).ToArray()
                         : item.ComponentIds,
                     PresentationCategory: item.Kind is "skill" or "skill-family" ? "skill" : "competency",
-                    RankInputKey: item.SupportsRanks == false ? null : item.Id);
+                    RankInputKey: item.SupportsRanks == false ? null : item.Id,
+                    AllocatedRanks: item.IsFamily || item.SupportsRanks == false ? null :
+                        allocatedRanks.GetValueOrDefault(item.Id));
             }).ToArray(),
             presentedTraining.Where(item => item.ComponentIds?.Count > 0)
                 .Select(item => new CompetencyRelationshipPresentationView(
