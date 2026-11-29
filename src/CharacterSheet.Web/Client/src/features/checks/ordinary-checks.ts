@@ -57,7 +57,7 @@ export function ordinaryCheckTargets(mechanics: CharacterMechanicsView | null): 
 export function renderOrdinaryChecks(
     mechanics: CharacterMechanicsView | null,
     resolveMode: ResolveOrdinaryCheckMode,
-    declareTaskAbility?: (trainingKey: string, ability: string) => void
+    declareTaskAbility?: (trainingKey: string, ability: string | null) => void
 ): HTMLElement {
     const targets = ordinaryCheckTargets(mechanics);
     const panel = createElement("details", "dd-support-card dd-ordinary-checks");
@@ -73,7 +73,9 @@ export function renderOrdinaryChecks(
             panel.append(details);
         }
         const trainingTasks = mechanics?.competencies?.entries.filter(entry =>
-            !entry.isFamily && (entry.key.startsWith("competency.") || entry.key.startsWith("skill."))) ?? [];
+            !entry.isFamily && !(entry.childCompetencyKeys?.length) &&
+            !mechanics?.competencies?.relationships?.some(relation => relation.parentKey === entry.key) &&
+            (entry.key.startsWith("competency.") || entry.key.startsWith("skill."))) ?? [];
         if (declareTaskAbility && trainingTasks.length > 0) {
             const configuration = createElement("details", "dd-stat__detail");
             configuration.append(createElement("summary", undefined, "Declare skill or Competency task ability"));
@@ -87,6 +89,9 @@ export function renderOrdinaryChecks(
             competency.value = trainingTasks[0].key;
             const ability = createElement("select", "dd-rule-chooser__input");
             ability.setAttribute("aria-label", "Task ability");
+            const defaultOption = createElement("option", undefined, "Use native default (if defined)");
+            defaultOption.value = "";
+            ability.append(defaultOption);
             for (const name of ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"]) {
                 const option = createElement("option", undefined, name[0].toUpperCase() + name.slice(1));
                 option.value = name;
@@ -100,7 +105,7 @@ export function renderOrdinaryChecks(
             configuration.append(createElement("p", undefined,
                 "Choose the governing ability for the current task as adjudicated at the table. This saves the task ability and requests a native recalculation; change it for a different task."),
                 competency, ability, createButton("Set task ability", "dd-button", () => {
-                    if (ability.value) declareTaskAbility(competency.value, ability.value);
+                    declareTaskAbility(competency.value, ability.value || null);
                 }));
             panel.append(configuration);
         }
