@@ -130,6 +130,36 @@ export function renderHarvestingCraftingWorkspace(
         return workspace;
     }
 
+    // A retained award is resolved separately from the draft. A reload must
+    // not silently turn an uncertain inventory response into a new attempt.
+    if (state.harvestAwardRecordError !== undefined) {
+        workspace.append(createInlineState(
+            state.harvestAwardRecordError + " Inventory was not submitted without a recoverable award ID.",
+            "error"));
+    }
+    const record = state.harvestAwardRecord;
+    if (record !== undefined) {
+        const card = createSectionCard("Harvest Inventory Award", "dd-harvesting-outcome");
+        card.setAttribute("data-harvest-award-status", record.status);
+        const complete = record.status === "completed";
+        const loading = state.harvestInventoryStatus === "loading";
+        card.append(createElement("p", "dd-harvesting-field__help",
+            complete
+                ? "This harvest was added to Inventory. Start a new attempt when ready."
+                : "This award has not been confirmed. Retry the original inventory transaction without adding it twice."));
+        for (const addition of record.additions) {
+            card.append(createElement("p", "", `${addition.quantity} × ${addition.customName}`));
+        }
+        card.append(createButton(
+            complete ? "Start New Harvest" : loading ? "Confirming Award…" : "Retry Saved Award",
+            "dd-button dd-button--primary",
+            complete
+                ? () => handlers.beginNewHarvest(character.characterId)
+                : () => void handlers.retryHarvestAward(character.characterId),
+            readOnly || loading));
+        workspace.append(card);
+        return workspace;
+    }
     workspace.append(renderHarvestingPanel(character, state, handlers, readOnly));
     return workspace;
 }
