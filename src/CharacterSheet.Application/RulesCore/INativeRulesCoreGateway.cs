@@ -15,6 +15,31 @@ public interface INativeRulesCoreGateway
         CancellationToken cancellationToken);
     Task<JsonNode> EvaluateNativeAdvancementAsync(
         JsonElement request, CancellationToken cancellationToken);
+    /// <summary>
+    /// Evaluate a bounded set of candidates against the same character state.
+    /// In-process gateways may reuse their single native evaluator; the HTTP
+    /// gateway overrides this to avoid one downstream request per option.
+    /// </summary>
+    async Task<JsonArray> EvaluateNativeAdvancementBatchAsync(
+        JsonElement request, CancellationToken cancellationToken)
+    {
+        var results = new JsonArray();
+        foreach (var candidate in request.GetProperty("candidateIds").EnumerateArray())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var single = JsonSerializer.SerializeToElement(new
+            {
+                rulesetId = request.GetProperty("rulesetId"),
+                fingerprint = request.GetProperty("fingerprint"),
+                character = request.GetProperty("character"),
+                candidateId = candidate.GetString()
+            });
+            var result = await EvaluateNativeAdvancementAsync(single, cancellationToken);
+            results.Add(result.DeepClone());
+        }
+        return results;
+    }
+
     Task<JsonNode> ProjectNativeCharacterAsync(
         JsonElement request, CancellationToken cancellationToken);
 
