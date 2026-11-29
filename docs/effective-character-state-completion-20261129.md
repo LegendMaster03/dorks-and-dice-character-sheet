@@ -194,3 +194,62 @@ Intermediate static Construct exact-pair run [46244191108](https://github.com/Le
 ### Remaining work and disposition
 
 The changes materially extend the native data path, rather than simply suppressing presentation labels. The complete training-source configuration matrix, remaining collection-wide dependency logic, live historical character acceptance, and full UI resource/diagnostic acceptance remain outstanding. No authenticated development browser or production database was used. GitHub Actions executed tests on disposable fixtures. No main merge, deployment, schema migration, or new Construct power/fuel rule was performed. Both PRs remain drafts. Hold merge pending remaining implementation and acceptance; the documentation-only report commit is distinct from the tested code candidate.
+
+
+## 10. Continuation — Ordinary saved training and current-state dependencies
+
+### Corrections
+
+- Core `08550006a93231f677a8c62d348a4024ce3556e5`, Sheet `e66e92d5be34d8e4cf3b4571ac71db5533504805`: distinguish prospective unselected Life Experience training choices from unresolved submitted or authored current contributions. The existing native response retains the prospective target list and adds `unresolvedAppliedTrainingTargetIds`; explicit null still indicates unknown coverage. Unselected Class Skill and duplicate replacement choices remain visible, but no longer qualify every potential recipient's current value. Invalid submitted targets, unknown actual coverage, and real unavailable contributions remain explicit. Removed the obsolete provisional training flag initialized from manual or committed-Origin state and subsequently overwritten.
+- Ordinary empty-build detection now includes saved Upbringing and manually allocated ranks/proficiency. No Class, absent Life Experience sources, and unresolved unrelated choices no longer prevent independently available training state. Unmapped saved training identities receive their own diagnostic instead of a blanket dependency.
+- Native ordinary Competency projection checks occurrence reuse across the entire request before applying the approved AddRank reducer per discipline. An invalid Smithing occurrence does not erase a valid independent Cooking grant. Cross-target reuse is rejected for both affected targets. No duplicate proficiency policy, rank progression rule or governing ability changed.
+- Core `acdb9fb206af11f4c62b496afb0fde2dde1e2ba3`: Guild Artisan previously failed its ordinary finite craft choice because the saved-source context always rejected the narrative constraint. The authenticated saved craft selection declares the character's guild trade. Validate the exact authored choice, crafting-method category and selection count, then grant the existing one rank with no automatic proficiency. No separate employment certificate, equipment acquisition or language authorization is implied.
+- Sheet `fe6182efd0813f9dd89853c3b77f25d7d988e929`: preserve independent abilities when a historical base-score identity is unrecognized or duplicated. Ambiguous duplicate abilities are omitted from the native request rather than silently choosing an arbitrary score. Core calculates independent inputs; diagnose the invalid identities. Added real HTTP/PostgreSQL save/reload regression for Guild Artisan Smithing: earned rank 1 + manual allocation 2 = persistent level 3, not proficient, no inventory granted, no mutation during read.
+
+### Ordinary source matrix
+
+Actual native catalog, native Life Experience resolver and native character kernel through the ordinary Sheet bridge, not synthetic numerical totals or a complete-character certification provider. All twelve combinations passed:
+
+| Sources | Class absent | Class partial | Class configured |
+| --- | --- | --- | --- |
+| Neither selected | Pass | Pass | Pass |
+| Aristocratic Upbringing only | Pass | Pass | Pass |
+| Soldier Background only | Pass | Pass | Pass |
+| Both | Pass | Pass | Pass |
+
+Each case checks independent Cooking level and proficiency, allocated Hide rank and governing-ability total, and Arcana before and after the Class choice. Applicable source proficiencies are asserted. Core unit tests separately cover duplicate replacement, affected competency isolation and invalid cross-target reuse. The matrix is not a live UI interaction test; the existing separate browser acceptance and earlier native/custom Origin tests also ran. Full Origin × Life Experiences × Class × feature Cartesian coverage was not attempted.
+
+### Current exact validation
+
+The first pair (Core 0855000; Sheet e66e92d) passed both Core workflows and all five applicable Sheet workflows. Exact-pair integrated run [46246059767](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46246059767) logged all twelve matrix cases and passed native projection, establishment and browser acceptance.
+
+The second source pair (Core acdb9fb; Sheet fe6182e; unchanged Site aa15e85c5edf032275320b20442fe6c09501be5f) passed all five applicable Sheet workflows:
+
+| Workflow | Run | Result |
+| --- | --- | --- |
+| Sheet validation | [46246477723](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46246477723) | Success |
+| Native contract smoke | [46246477719](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46246477719) | Success |
+| Pinned Pillar 2 integration | [46246477611](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46246477611) | Success |
+| Isolated Pillar 2 browser | [46246477687](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46246477687) | Success |
+| Integrated exact candidate validation | [46246477715](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46246477715) | Success |
+
+Integrated establishment passed 23 tests, including the new real persisted Guild trade test; all twelve source matrix cases passed again. Other historical-pin workflows are not represented as exact new-pair validation. Three specialized workflows skipped.
+
+Core acdb9fb structure validation passed ([46246257322](https://github.com/LegendMaster03/dorks-and-dice-rules-core/actions/runs/46246257322)); native API CI [46246257324](https://github.com/LegendMaster03/dorks-and-dice-rules-core/actions/runs/46246257324) failed only the new Guild HTTP test at authentication (fixture actor was a non-GUID). Core `a4bfb94494e066b0f178bdc27def9297fb45d06f` corrects **only** the test fixture to use a valid ordinary non-DM identity. No production source changes between acdb9fb and a4bfb94. The corrected Core structure run [46246558746](https://github.com/LegendMaster03/dorks-and-dice-rules-core/actions/runs/46246558746) passed; corrected native API run [46246558693](https://github.com/LegendMaster03/dorks-and-dice-rules-core/actions/runs/46246558693) was completed with conclusion success. The integrated workflow pin is updated to the corrected Core revision in this documentation/pin-only commit; the exact new revision pair requires its own workflow result. The prior exact code-pair evidence remains valid for the unchanged production code.
+
+### Remaining disposition
+
+| ID | Status |
+| --- | --- |
+| EC-01 | Ordinary projection and pending-choice gates substantially corrected; unknown actual source coverage and unsupported effects remain genuine dependencies. Remaining reviewed special authorization paths are not all ordinary projection paths. |
+| EC-02 | Twelve-case ordinary training matrix passed; fixed Origin modifier, Class/source duplicate, native Competency, and Guild Artisan rank paths implemented. Full gameplay roll acceptance and applicable supported feature combinations still require targeted verification. |
+| EC-03 | Ordinary typed defenses implemented and tested; unsupported equipment/protection and live manual-item/condition sequence remain unverified. |
+| EC-04 | Historical foundational selection compatibility implemented and fixture-tested; actual historical Conventional Warlock record unavailable, precise original failure not established. |
+| EC-05 | Supported Biological and static Construct projection implemented and integration-tested. Live operating movement remains explicitly unresolved; other supported Origin numerical contributions (including existing level-derived HP trait integration) warrant further work. |
+| EC-06 | Historical uninitialized ledger compatibility tested; actual historical Infernal record and request/response unavailable. Initialized-ledger catalog changes remain explicit rather than resetting balances. |
+| EC-07 | Native expenditure, depletion, advancement, recovery and persisted independence passed; complete targeted player UI threshold verification outstanding. |
+| EC-08 | Source/choice/invalid-identity and ledger diagnostic improvements implemented; broad actual source-read failure still needs specific historical inspection and UI acceptance. |
+
+Remaining baseline qualifications are limited to actual unavailable source coverage, unresolved applied Life Experience targets, invalid saved Class/duplicate choices that lack an independently established proficiency, unsupported Origin training coverage, old-Core composition limitations, actual failed native values, and explicitly provisional ability improvements. A pending unselected finite choice on the new contract does not itself generate a row baseline. The legacy compatibility paths remain until the coordinated native contract is deployed; remove them only when safe for supported versions.
+
+No main branch, deployment, live character, persistence schema, new rule formula, or Construct fuel/operating policy was modified. GitHub Actions ran the tests in disposable environments. The original two historical live records and targeted complete gameplay/browser scenario matrix remain inaccessible here. Hold both drafts pending remaining review/implementation and exact final candidate acceptance.
