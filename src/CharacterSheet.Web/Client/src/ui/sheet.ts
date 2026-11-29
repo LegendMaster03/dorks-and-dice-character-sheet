@@ -307,6 +307,16 @@ export function renderCharacterWorkspace(
 
     const body = createElement("div", "dd-sheet__body");
     body.append(topRow);
+    // Manual occurrences have no automatic contribution. The displayed
+    // native values are a baseline for adjudicating their effects at the table.
+    const manualEquipment = routine.state?.inventoryItemOccurrences.some(item =>
+        (item.isEquipped || item.isAttuned) && item.ruleConceptKey === null);
+    const manualConditions = routine.state?.conditions.some(condition => condition.ruleConceptKey === null);
+    if (manualEquipment || manualConditions) {
+        body.append(createInlineState(
+            "Calculated values exclude custom equipment and custom condition effects. Apply those effects manually, including any required roll mode.",
+            "warning"));
+    }
     if (!readOnly && !structuralEditing && handlers.resolveOrdinaryCheckMode) {
         // Do not execute against an unloaded routine-state snapshot.
         const checkMechanics = routine.status === "ready" && routine.state !== null ? mechanics : null;
