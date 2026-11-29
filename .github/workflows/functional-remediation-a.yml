@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   browser-acceptance:
-    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'fix/functional-remediation-integrated-20261128'
+    if: github.event_name == 'workflow_dispatch' || (github.head_ref == 'fix/functional-remediation-integrated-20261128' || github.head_ref == 'fix/character-sheet-final-stabilization-20261128')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
@@ -36,7 +36,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: LegendMaster03/dorks-and-dice-rules-core
-          ref: 908093a00b22f1a988664f7dc1d456d21063d7d8
+          ref: 09128ed914214f618eb473c46faf827041bb28ff
           path: rules-core
           persist-credentials: false
       - name: Check out compatible Site main for Tool Host authentication
@@ -53,7 +53,7 @@ jobs:
           echo "SHEET_SOURCE_SHA=$(git rev-parse HEAD)"
           echo "CORE_SOURCE_SHA=$(git -C rules-core rev-parse HEAD)"
           echo "SITE_SOURCE_SHA=$(git -C site rev-parse HEAD)"
-          test "$(git -C rules-core rev-parse HEAD)" = "908093a00b22f1a988664f7dc1d456d21063d7d8"
+          test "$(git -C rules-core rev-parse HEAD)" = "09128ed914214f618eb473c46faf827041bb28ff"
           test "$(git -C site rev-parse HEAD)" = "aa15e85c5edf032275320b20442fe6c09501be5f"
       - uses: actions/setup-dotnet@v4
         with:
