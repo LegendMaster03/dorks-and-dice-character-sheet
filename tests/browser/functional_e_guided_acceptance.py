@@ -60,7 +60,7 @@ def run_browser():
         open_guided("drow")
         step("class")
         page.locator('[data-builder-choice="startingClass"]').get_by_role("button", name="Choose", exact=True).click()
-        page.locator('[data-rule-chooser="startingClass"]').get_by_role("button", name="Rogue", exact=True).click()
+        page.locator('[data-rule-chooser="startingClass"]').get_by_role("button", name="Warlock", exact=True).click()
         step("species")
         page.get_by_label("Search Species and Ancestries").fill("Infernal Tiefling")
         page.get_by_role("button", name="Infernal Tiefling", exact=True).click()
@@ -73,7 +73,29 @@ def run_browser():
         save_draft("drow", ability.click)
         page.get_by_role("button", name="Activate Native Origin").click()
         page.get_by_text("Origin construction is committed at revision 1", exact=False).wait_for()
-        ledger_url = API + "/characters/" + ids["drow"] + "/state/innate-spells"
+        infernal_api = API + "/characters/" + ids["drow"]
+        ledger_url = infernal_api + "/state/innate-spells"
+        # Use the normal advancement application service, not direct store
+        # mutations or assumed eligibility, to reach the limited-use levels.
+        for key in ("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"):
+            request(page, "infernal-base-" + key, infernal_api + "/build/ability-scores/" + key,
+                    "PUT", {"score": 14}, 200)
+        build = request(page, "infernal-build", infernal_api + "/build")
+        class_entry = next(x for x in build["progressionEntries"] if x["ruleConceptKey"] == "class.warlock")
+        entry_id = class_entry["id"]
+        prefix = "native-option.class.warlock."
+        choices = {prefix + "patron": "patron.warlock.fiend",
+                   prefix + "pact": "pact.warlock.chain",
+                   prefix + "invocation.1": "invocation.eldritch-mind"}
+        configure = {"classAdvancementEntryId": entry_id, "classConceptKey": "class.warlock",
+                     "configureCurrentLevel": True, "expectedClassLevel": 1, "selectedOptions": choices}
+        plan = request(page, "infernal-configure-preview", infernal_api + "/advancement/preview", "POST", configure)
+        assert plan["canApply"], plan
+        request(page, "infernal-configure-apply", infernal_api + "/advancement/apply", "POST", configure)
+        for index, skill in enumerate(("skill.arcana", "skill.religion"), 1):
+            request(page, "infernal-class-skill-" + skill, infernal_api + "/state/rules-inputs", "PUT",
+                    {"kind": "choice", "key": "native-class-skill." + entry_id + ":" + str(index),
+                     "textValue": skill}, 200)
         assert request(page, "infernal-before-initialize", ledger_url)["ledger"] is None
         applied = request(page, "infernal-initialize", ledger_url, "POST",
                           {"action": "initialize", "grantId": None, "expectedRevision": None})
@@ -84,6 +106,92 @@ def run_browser():
         page.reload()
         assert request(page, "infernal-reload", ledger_url)["ledger"] == initialized["ledger"]
         event("infernal-initialization-and-persistence", True)
+
+        def check_spell_course(level):
+            view = request(page, "infernal-entitlements-" + str(level), infernal_api + "/presentation")["mechanics"]
+            spells = [x for x in view.get("spellcastingProfiles", []) if x["key"].startswith("innate.")]
+            for spell, unlock in (("fire bolt", 1), ("thaumaturgy", 1), ("hellish rebuke", 3), ("darkness", 5)):
+                profile = next(x for x in spells if spell in x["label"].lower())
+                assert profile["castingAbility"].lower() == "charisma", profile
+                availability = next(x["value"] for x in profile["metadata"] if x["key"] == "availability")
+                assert availability == ("Available" if level >= unlock else "Unlocks at character level " + str(unlock)), profile
+
+        check_spell_course(1)
+        request(page, "infernal-pact-balance", infernal_api + "/state/rules-inputs", "PUT",
+                {"kind": "resource", "key": "resource.pact-magic", "integerValue": 1})
+        spent_grant = None
+        def read_ledger(label):
+            return request(page, label, ledger_url)["ledger"]
+
+        for level in range(2, 6):
+            advance = {"classAdvancementEntryId": entry_id, "classConceptKey": "class.warlock",
+                       "expectedClassLevel": level - 1, "hitDieValue": 4, "selectedOptions": choices}
+            for attempt in range(12):
+                plan = request(page, f"infernal-l{level}-preview-{attempt}",
+                               infernal_api + "/advancement/preview", "POST", advance)
+                missing = next((x for x in plan["requiredChoices"]
+                                if x["kind"] == "invocation" and not x.get("selectedValue")
+                                and x["choiceKey"] not in choices), None)
+                if plan["canApply"]:
+                    break
+                assert missing is not None, plan
+                eligible = next((x for x in missing["options"] if x.get("eligibilityStatus") == "eligible"
+                                 and x["value"] not in choices.values()), None)
+                assert eligible is not None, missing
+                choices[missing["choiceKey"]] = eligible["value"]
+            assert plan["canApply"], plan
+            applied = request(page, f"infernal-l{level}-apply", infernal_api + "/advancement/apply", "POST", advance)
+            assert applied["plan"]["targetClassLevel"] == level, applied
+            check_spell_course(level)
+            # Exercise the actual usage panel for synchronization, expenditure,
+            # recovery, and its depleted button. Reload from owner state first.
+            page.reload()
+            page.locator('[data-character-sheet-state="rich-character"]').wait_for()
+            guided_close = page.locator('[data-sheet-mode-control="guided-close"]')
+            if guided_close.is_visible():
+                guided_close.click()
+            usage = page.locator('[data-innate-ledger="true"]')
+            expect(usage).to_be_visible(timeout=45000)
+            usage.get_by_role("button", name="Load innate usage", exact=True).click()
+            usage.get_by_role("button", name="Synchronize level advancement", exact=True).click()
+            expect(usage.get_by_text("Saved free-cast balances at character level " + str(level), exact=False)).to_be_visible()
+            ledger = read_ledger(f"infernal-l{level}-synced")
+            assert ledger["characterLevel"] == level, ledger
+            pools = ledger["remainingFreeCasts"]
+            if level == 3:
+                assert list(pools.values()) == [1], pools
+                spent_grant = next(iter(pools))
+                usage.get_by_role("button", name="Record free cast", exact=True).click()
+                expect(usage.get_by_text("Free casts remaining: 0", exact=True)).to_be_visible()
+                expect(usage.get_by_role("button", name="Record free cast", exact=True)).to_be_disabled()
+                spent = read_ledger("infernal-l3-spent")
+                assert spent["remainingFreeCasts"][spent_grant] == 0
+                rejected = request(page, "infernal-exhausted-use", ledger_url, "POST",
+                                   {"action": "spend", "grantId": spent_grant,
+                                    "expectedRevision": spent["revision"]}, 422)
+                assert rejected["reason"] == "insufficient-free-casts", rejected
+                assert read_ledger("infernal-l3-rejected-state") == spent
+                usage.get_by_role("button", name="Record innate Short Rest", exact=True).click()
+                expect(usage.get_by_text("Free casts remaining: 0", exact=True)).to_be_visible()
+                assert read_ledger("infernal-l3-rested")["remainingFreeCasts"][spent_grant] == 0
+            elif level == 5:
+                assert len(pools) == 2 and pools[spent_grant] == 0, pools
+                assert list(v for k, v in pools.items() if k != spent_grant) == [1], pools
+                enabled = usage.locator("button:not([disabled])").filter(has_text="Record free cast")
+                expect(enabled).to_have_count(1)
+                enabled.click()
+                expect(usage.get_by_text("Free casts remaining: 0", exact=True)).to_have_count(2)
+                assert set(read_ledger("infernal-l5-depleted")["remainingFreeCasts"].values()) == {0}
+                usage.get_by_role("button", name="Record innate Long Rest", exact=True).click()
+                expect(usage.get_by_text("Free casts remaining: 1", exact=True)).to_have_count(2)
+                recovered = read_ledger("infernal-l5-recovered")
+                assert set(recovered["remainingFreeCasts"].values()) == {1}
+                state = request(page, "infernal-pact-independent", infernal_api + "/state")
+                assert any(x["key"] == "resource.pact-magic" and x["integerValue"] == 1
+                           for x in state["rulesInputs"]), state
+                page.reload()
+                assert read_ledger("infernal-l5-reloaded") == recovered
+        event("infernal-warlock-levels-1-3-5-ordinary-advancement-and-usage-ui", True)
 
         open_guided("direct")
         class_nav = page.locator('[data-guided-builder-section="class"]')
@@ -250,10 +358,22 @@ def run_browser():
         assert before == {"ac.normal": 12, "ac.touch": 12,
                           "ac.flat-footed": 10, "ac.touch-flat-footed": 10}, before
         request(page, "declared-armor", char_api + "/state/rules-inputs", "PUT",
-                {"kind": "integerFact", "key": "native-defense.armor", "integerValue": 4}, 200)
+                {"kind": "integerFact", "key": "native-defense.armor", "integerValue": 2}, 200)
         after = armor("declared-armor-projection")
-        assert after == {"ac.normal": 16, "ac.touch": 12,
-                         "ac.flat-footed": 14, "ac.touch-flat-footed": 10}, after
+        assert after == {"ac.normal": 14, "ac.touch": 12,
+                         "ac.flat-footed": 12, "ac.touch-flat-footed": 10}, after
+        request(page, "declared-shield", char_api + "/state/rules-inputs", "PUT",
+                {"kind": "integerFact", "key": "native-defense.shield", "integerValue": 1})
+        shielded = armor("declared-armor-and-shield-projection")
+        assert shielded == {"ac.normal": 15, "ac.touch": 12,
+                            "ac.flat-footed": 13, "ac.touch-flat-footed": 10}, shielded
+        assert all(not x["label"].endswith(" (baseline)") for x in presentation("ordinary-defense-labels")["defenses"]["values"])
+        request(page, "remove-shield", char_api + "/state/rules-inputs/integerFact?" +
+                urlencode({"key": "native-defense.shield"}), "DELETE")
+        assert armor("shield-removed") == after
+        request(page, "remove-armor", char_api + "/state/rules-inputs/integerFact?" +
+                urlencode({"key": "native-defense.armor"}), "DELETE")
+        assert armor("armor-removed") == before
         event("native-unarmored-and-manual-defense", True)
 
         request(page, "cooking-task-ability", char_api + "/state/rules-inputs", "PUT",
