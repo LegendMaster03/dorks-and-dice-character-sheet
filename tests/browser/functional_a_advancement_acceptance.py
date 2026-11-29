@@ -153,7 +153,7 @@ def run_browser():
                 event(f"target-level-{level}-{attempt}", plan["targetClassLevel"] == level)
                 if plan["canApply"]:
                     break
-                missing = [choice for choice in plan["requiredChoices"] if choice["status"] == "required"]
+                missing = [choice for choice in plan["requiredChoices"] if choice["state"] == "required"]
                 assert missing, plan
                 choice = missing[0]
                 option = next(o for o in choice["options"] if o.get("eligibilityStatus") == "eligible")
