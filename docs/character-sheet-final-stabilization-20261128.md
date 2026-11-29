@@ -1,6 +1,6 @@
 # Character Sheet final stabilization — 2026-11-28
 
-**Disposition: incomplete; HOLD merge and independent acceptance.** This is an implementation and validation record, not a successful final acceptance report.
+**Current disposition: READY for independent WorkChat review; HOLD merge and deployment.** The exact code pair passed all applicable automated validation. The historical checkpoints below are superseded by the final review handoff at the end of this report. Independent visual and gameplay acceptance has not yet occurred.
 
 ## Initial implementation checkpoint
 
@@ -136,3 +136,58 @@ The final integrated and advancement workflows pin this exact Core revision. Thi
 ### Next acceptance boundary
 
 The intermediate regression failure is resolved and most formerly open implementation paths are now present. This is not full functional acceptance. Exact paired CI must pass, followed by the remaining targeted browser cases for training, defense, manual inventory, all supported rolls, resource persistence/innate usage, and vision layout. Do not merge or deploy this candidate based on historical green checks alone.
+
+
+## Final review handoff — exact validated pair
+
+**Ready for targeted independent review.** This is not authorization to merge or deploy. All six applicable Character Sheet workflows and both Rules Core workflows passed. The previous integrated browser and compilation failures were corrected. Workstream-specific B/E workflows skipped by their existing branch conditions; the applicable integrated workflow explicitly exercises the native projection, PostgreSQL establishment and guided browser paths.
+
+| Repository | Starting revision | Final code/test revision |
+| --- | --- | --- |
+| Character Sheet | `be5a70a82a03ee367508f6c80ebf701652674d97` | `c0e1b2230fef2f3b89aee57251e5350312dac5b7` |
+| Rules Core | `dbd4b926a87bd5cd7a629e2896e014772a9fe288` | `a34f8cf438b98e487cd3f27504b4f8947b452129` |
+| Site | `aa15e85c5edf032275320b20442fe6c09501be5f` | unchanged |
+
+Both feature branches: `fix/character-sheet-final-stabilization-20261128`. Character Sheet PR #95; Rules Core PR #228. The report-only Sheet commit following the code/test revision changes no implementation. Compare with the starting revisions: 30 Sheet files including this report; 18 Core files. Both integrated workflow dependency pins use the final Core revision and unchanged Site revision. The older independent regression workflows retain their historical pins as designed.
+
+### Superseding defect disposition
+
+| Finding | Final implementation and evidence | Independent review boundary |
+| --- | --- | --- |
+| FU-01 | Earned ASI exposed in advancement; pending allocation remains visible on the ordinary sheet; opt-in native provisional totals. Exact-pin browser advances Orc Warlock to level 5 with level-four choice deferred, recovers it on sheet, recalculates HP and persists after reload. | Inspect visibility and clarity on an equivalent existing fixture; do not alter real player characters. |
+| FU-02 | Carried/equipped/attuned/manual records no longer broadly suppress independently supported values; typed manual defense components are native inputs. Exact integrated browser exercises manual item add, equip, attune, unequip, unattune and remove via real authenticated state endpoints and compares primary calculations. | Verify actual player-facing inventory controls and HP, movement, training, defense and roll continuity beyond the primary comparison. Automatic unpublished item effects remain unsupported. |
+| FU-03 | Custom conditions remain manual, with warning; Poisoned retains native roll resolution. Browser verifies Poisoned disadvantage and custom reminder addition/removal without primary projection changes. | Inspect manual-mode accessibility, remove Poisoned, repeat full stat comparison. |
+| FU-04 | Persistent loading/unresolved/partial/usable check panel, per-target reasons from Core where available, native modifiers, declared Normal/Advantage/Disadvantage and table-approved Take 10/20; exact browser checks ability, save, initiative, condition mode and deterministic take totals. | Exercise all available save types and training roll targets; inspect fully unresolved panel and task configuration controls. No invented modifiers or automatic Take eligibility. |
+| FU-05 | One-source read-only discovery and saved-source training evaluation; no-source, Upbringing-only, Background-only, both-source tests use real persisted proposals and check Intimidation proficiency without double-counting. Allocated ranks separate from derived ranks; explicit task ability choice forwards native inputs for otherwise unresolved skill/competency facets. Hide, Move Silently and Cooking numeric totals verified. | Test actual guided source choice UI, duplicate replacement and independently allocated ranks; inspect source attribution. Full cross-source composition, unresolved source effects and undefined skill profiles remain bounded by native rules. |
+| FU-06 | Native Medium unarmored baseline and manual typed AC components. Browser verifies Normal/Touch AC 12/12, then 16/12 with armor contribution 4. Core's existing profile formulas, not local substitutes. | Inspect four profiles, applicable condition effects, natural armor and non-Medium declared size. No assumed non-Medium modifier. |
+| FU-07 | Generic eligible subclass discovery and saved selection with prerequisite/missing-content diagnostics. Previously inline Evasion and Trap Sense now independently indexed without rewriting definitions. Controlled Core fixture and native catalog tests pass. | Verify player-facing Rogue level-two feature display and explicit level-three blocker. Rogue subclass content and its missing proficiency progression are not authored here. |
+| FU-08 | Explicit Pact Magic initialization, zero preserved, short/long recovery. Browser uses real state and resource endpoints to spend, reload zero and recover separately under both rest policies. Independent native Infernal/Rogue HTTP ledger test passes initialization, level-dependent pool creation, expenditure and long-rest recovery with incomplete abilities and missing Rogue proficiency. | Verify actual resource/innate controls and persistence end to end in independent browser; separately exercise innate advancement, depleted balance and stale snapshot behavior. No invented spell catalog. |
+| Visual | Scoped label/description wrapping in shared sense presentation; no unrelated redesign. | Inspect Low-Light Vision at normal and narrow desktop widths and both themes. Screenshots not independently inspected in this environment. |
+
+### Final continuation changes and rationale
+
+- Fixed an additional unrelated innate dependency: fixed-use Origin pools no longer require a resolved proficiency bonus or all six base ability scores. Core still requires a valid positive total level, actual Origin grant and valid native history; proficiency-scaled pools require proficiency. Missing spell automation is not a reason to deny an independently supported usage ledger.
+- Native Life Experience preview accepts a single selected source with an empty ID only for the absent source; no acquisition is implied. Empty-both remains invalid for Core and is not submitted by the client. Complete composition semantics are preserved.
+- Ordinary target diagnostics are additive presentation information; task abilities persist through existing ordinary choices (`native-skill-ability.<skill-id>`, `native-competency-ability.<competency-id>`). The task may change; the player can edit the declaration. Core computes the resulting modifier. No universal default ability is invented for an unassigned nested facet.
+- The final integrated browser expands the real service fixture with manual state transitions, deterministic declared take checks, independent source training, AC contributions and resource persistence. It uses disposable characters and the authenticated Sheet route. The earlier intermittent ability-input rendering assertion now waits for the saved control rather than timing out at five seconds. Functional assertions remain intact.
+
+### Final validation (completed successfully)
+
+| Workflow | Evidence |
+| --- | --- |
+| Core rewrite structure | [46224034329](https://github.com/LegendMaster03/dorks-and-dice-rules-core/actions/runs/46224034329) |
+| Core Phase 3B public native API CI | [46224034327](https://github.com/LegendMaster03/dorks-and-dice-rules-core/actions/runs/46224034327) |
+| Standard Sheet validation | [46224593986](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46224593986) |
+| Real Native Core / Sheet smoke | [46224593965](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46224593965) |
+| Pinned Core / Sheet integration | [46224594002](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46224594002) |
+| Isolated three-service browser | [46224593987](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46224593987) |
+| Exact-pin advancement browser | [46224593978](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46224593978) |
+| Exact-pair integrated completion (all three jobs) | [46224594042](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46224594042) |
+
+The integrated run publishes [functional-e-isolated-browser-evidence](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46224594042/artifacts/15294784984), including isolated fixture screenshots and test evidence. Run definitions execute repository Release builds, native and Sheet tests, PostgreSQL integration and the Playwright browser tests `functional_a_advancement_acceptance.py`, `functional_e_guided_acceptance.py` and `pillar2_acceptance.py`. These are CI results, not independently executed local commands. Historical workflows using other pins are regression evidence, not proof of the final Core pair; the exact-pinned advancement and integrated runs establish the pair.
+
+### Compatibility, remaining limitations, and review recommendation
+
+No database migration, Site edit, or deployed character mutation was introduced. Existing ordinary records are preserved; new declarations use existing rules-input storage. Deferred ASI recovery is tested on a disposable equivalent of the reported existing character. Stale Origin/catalog snapshots may still need native revalidation; do not reset spent innate resources to address that. Unsupported origin effects, class training composition, unknown native options, unpublished equipment/spell/subclass definitions and undefined numeric policies must remain explicit limitations rather than fabricated totals. Whole-source proof mechanisms for complete composition remain outside this focused change.
+
+Local Git/.NET execution was unavailable; changes were made through the authenticated repository contents interface, producing multiple file-level commits. CI provides the actual build/test evidence. Independent WorkChat should inspect the precise final pair, not the earlier checkpoint or currently deployed main, and perform the targeted player-facing and visual checks in the disposition table. The appropriate next step is independent review, not a new implementation cycle or unconditional deployment. Keep both PRs unmerged pending that review and explicit owner approval; if approved, Core precedes Sheet. No main branch was changed.
