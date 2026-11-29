@@ -483,18 +483,23 @@ var method = new NativeOriginMethodReference("rule.creature-origination", "biolo
 var orc = new NativeOriginFirstPartyChoiceEvaluator(catalog).Evaluate(
     new NativeOriginProposal("workstream-a-orc", NativeOriginIntent.Direct, method, [], [], [],
         SelectedSpeciesId: "species.orc"));
-var infernalProposal = new NativeOriginProposal("workstream-a-infernal", NativeOriginIntent.Direct,
-    method, [], [], [], SelectedAncestryId: "ancestry.tiefling.infernal");
-var engine = new NativeOriginConstructionEngine(catalog);
-var offers = engine.Evaluate(new(infernalProposal, AutoManifestDirectDefaults: true)).EvaluatedProposal.Candidates;
-var tieflingChoices = offers.Where(x => x.Identity.IntrinsicSlotId is "size" or "spellcastingAbility" &&
-        x.RequiredChoices is { Count: > 0 })
-    .Select(x => new NativeOriginManifestation("selected-" + x.Identity.IntrinsicSlotId, x.Id,
-        Choices: [new(x.RequiredChoices!.Single().Id,
-            [x.Identity.IntrinsicSlotId == "size" ? "medium" : "charisma"])]))
-    .ToArray();
-var infernal = engine.Evaluate(new(infernalProposal with { Manifestations = tieflingChoices },
-    AutoManifestDirectDefaults: true));
+NativeOriginConstructionResult Tiefling(string ancestry)
+{
+    var proposal = new NativeOriginProposal("workstream-a-" + ancestry, NativeOriginIntent.Direct,
+        method, [], [], [], SelectedAncestryId: "ancestry.tiefling." + ancestry);
+    var engine = new NativeOriginConstructionEngine(catalog);
+    var offers = engine.Evaluate(new(proposal, AutoManifestDirectDefaults: true)).EvaluatedProposal.Candidates;
+    var choices = offers.Where(x => x.Identity.IntrinsicSlotId is "size" or "spellcastingAbility" &&
+            x.RequiredChoices is { Count: > 0 })
+        .Select(x => new NativeOriginManifestation("selected-" + x.Identity.IntrinsicSlotId, x.Id,
+            Choices: [new(x.RequiredChoices!.Single().Id,
+                [x.Identity.IntrinsicSlotId == "size" ? "medium" : "charisma"])]))
+        .ToArray();
+    return engine.Evaluate(new(proposal with { Manifestations = choices }, AutoManifestDirectDefaults: true));
+}
+var infernal = Tiefling("infernal");
+var abyssal = Tiefling("abyssal");
+var chthonic = Tiefling("chthonic");
 var dwarf = new NativeOriginFirstPartyChoiceEvaluator(catalog).Evaluate(
     new NativeOriginProposal("workstream-a-dwarf", NativeOriginIntent.Direct, method, [], [], [],
         SelectedSpeciesId: "species.dwarf"));
@@ -504,6 +509,9 @@ foreach (var (origin, classId, level, expectedHp, expectedProf) in new[]
     (orc, "class.warlock", 5, 34, (int?)3),
     (dwarf, "class.warlock", 1, 11, (int?)2),
     (dwarf, "class.warlock", 5, 39, (int?)3),
+    (abyssal, "class.warlock", 1, 11, (int?)2),
+    (abyssal, "class.warlock", 5, 36, (int?)3),
+    (chthonic, "class.warlock", 1, 10, (int?)2),
     (infernal, "class.rogue", 1, 10, (int?)null)
 })
 {
