@@ -323,6 +323,11 @@ export function renderCharacterWorkspace(
             if (pendingChoices) body.append(pendingChoices);
         }
     }
+    if (mechanics?.competencies?.entries.some(entry => entry.formattedValue?.endsWith(" (baseline)"))) {
+        body.append(createInlineState(
+            "Training baselines include saved ranks and known proficiency only. Outstanding or uncomposed training benefits must be adjudicated separately.",
+            "warning"));
+    }
     // Manual occurrences have no automatic contribution. The displayed
     // native values are a baseline for adjudicating their effects at the table.
     const manualEquipment = routine.state?.inventoryItemOccurrences.some(item =>
