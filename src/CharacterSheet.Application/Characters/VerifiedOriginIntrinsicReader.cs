@@ -28,7 +28,42 @@ public sealed record VerifiedOriginProjectionContext(
     string RulesetId, string Fingerprint, VerifiedOriginIntrinsics Intrinsics,
     VerifiedOriginLowLightVision? LowLightVision = null,
     long? CommittedRevision = null,
-    VerifiedOriginNumericCoverage? NumericCoverage = null);
+    VerifiedOriginNumericCoverage? NumericCoverage = null,
+    IReadOnlyList<VerifiedOriginSkillProficiency>? SkillProficiencies = null);
+
+public sealed record VerifiedOriginSkillProficiency(
+    string SkillId, string GrantId, string SourceId, string OccurrencePath)
+{
+    /// <summary>Consume the native entitlement projection from the same revalidated profile.
+    /// A missing/unresolved view is not evidence of no proficiency grants.</summary>
+    public static IReadOnlyList<VerifiedOriginSkillProficiency>? Read(JsonElement? native)
+    {
+        if (native is not { ValueKind: JsonValueKind.Object } value ||
+            !value.TryGetProperty("status", out var status) ||
+            status.ValueKind != JsonValueKind.String ||
+            status.GetString() is not ("resolved" or "none") ||
+            !value.TryGetProperty("proficiencies", out var entries) || entries.ValueKind != JsonValueKind.Array)
+            return null;
+        var result = new List<VerifiedOriginSkillProficiency>();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in entries.EnumerateArray())
+        {
+            string? ReadText(string key) => entry.ValueKind == JsonValueKind.Object &&
+                entry.TryGetProperty(key, out var field) && field.ValueKind == JsonValueKind.String
+                    ? field.GetString() : null;
+            var skill = ReadText("skillId");
+            var grant = ReadText("grantId");
+            var source = ReadText("sourceId");
+            var path = ReadText("occurrencePath");
+            if (string.IsNullOrWhiteSpace(skill) || !skill.StartsWith("skill.", StringComparison.Ordinal) ||
+                string.IsNullOrWhiteSpace(grant) || !ids.Add(grant) ||
+                string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(path))
+                return null;
+            result.Add(new(skill, grant, source, path));
+        }
+        return status.GetString() == "none" && result.Count != 0 ? null : result;
+    }
+}
 
 public static class VerifiedOriginIntrinsicReader
 {

@@ -167,7 +167,8 @@ public sealed class CharacterPresentationService(
                         verifiedOrigin = new(reviewed.Review.RulesetId,
                             reviewed.Review.LatestNativeFingerprint, scalars, lowLight,
                             saved.Revision, VerifiedOriginNumericCoverage.Read(
-                                reviewed.EvaluatedPrimaryProjectionCoverage));
+                                reviewed.EvaluatedPrimaryProjectionCoverage),
+                            VerifiedOriginSkillProficiency.Read(reviewed.EvaluatedSkillProficiencies));
                     }
                 }
                 if (verifiedOrigin is null)

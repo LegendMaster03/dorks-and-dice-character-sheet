@@ -266,8 +266,23 @@ public static class NativeCharacterPresentationBridge
             ? sourceArray.OfType<JsonObject>().Where(grant =>
                 ReadText(grant, "targetId") is { } id && trainingIds.Contains(id)).ToArray()
             : [];
+        var originSkillGrants = originIntrinsics is not null
+            ? originProjection?.SkillProficiencies?.Where(grant => skillIds.Contains(grant.SkillId)).ToArray() ?? []
+            : [];
+        // The ordinary path can calculate independently established source
+        // benefits with manual allocations. A complete composed map, when
+        // available, replaces these inputs and must never receive them again.
+        var duplicateSourceSkills = originSkillGrants.Select(grant => grant.SkillId)
+            .Concat(sourceGrants.Where(grant => ReadText(grant, "kind") == "skill-training")
+                .Select(grant => ReadText(grant, "targetId")!))
+            .GroupBy(id => id, StringComparer.Ordinal).Where(group => group.Count() > 1)
+            .Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
         if (!verifiedTraining)
         {
+            foreach (var grant in originSkillGrants)
+                if (!(state?.RulesInputs.Any(input => input.Kind == CharacterRulesInputKinds.Training &&
+                    input.Key == grant.SkillId && input.BooleanValue == false) ?? false))
+                    trained.Add(grant.SkillId);
             foreach (var grant in sourceGrants)
             {
                 var id = ReadText(grant, "targetId")!;
@@ -610,7 +625,12 @@ public static class NativeCharacterPresentationBridge
                             Detail: "Native source benefit; proficiency: " +
                                 (grant["proficient"]?.GetValue<bool>() == true ? "yes" : "no") +
                                 "; granted ranks: " + (ReadInt(grant, "ranks") ?? 0),
-                            PresentationRequired: true)).ToArray(),
+                            PresentationRequired: true))
+                        .Concat(originSkillGrants.Where(grant => grant.SkillId == item.Id)
+                            .Select(grant => new SourceAttributionPresentationView(
+                                "origin-grant:" + grant.GrantId, grant.SourceId,
+                                Detail: "Origin Skill proficiency; " + grant.OccurrencePath,
+                                PresentationRequired: true))).ToArray(),
                     Family: item.IsFamily ? item.Id : item.FamilyId,
                     SupportsRanks: item.SupportsRanks,
                     IsFamily: item.IsFamily,
@@ -692,6 +712,9 @@ public static class NativeCharacterPresentationBridge
             ExplainCheck("training:" + item.Id, item.Name, item.Id + ".total", trainingUnresolved,
                 "Review the governing ability, training, and component Skills.");
         var classFeatures = ReadGrantedFeatures(projection);
+        var lifeFeatures = ReadLifeFeatures(savedSourceResult);
+        var establishedFeatures = classFeatures is null && lifeFeatures is null
+            ? null : (classFeatures ?? []).Concat(lifeFeatures ?? []).ToArray();
         var mechanics = new CharacterMechanicsPresentationView(
             Defenses: defenses.Count == 0 ? null : new DefenseGroupPresentationView(defenses,
                 defenses.Any(d => d.Key == "ac.normal") ? "ac.normal" : null),
@@ -701,7 +724,7 @@ public static class NativeCharacterPresentationBridge
             CombatFundamentals: combat,
             HealthTracks: health,
             Competencies: calculatedTraining,
-            Features: classFeatures,
+            Features: establishedFeatures,
             SpellcastingProfiles: spellcasting,
             Senses: lowLightVision is null
                 ? null : [new CalculatedMechanicalValuePresentationView(
@@ -741,6 +764,9 @@ public static class NativeCharacterPresentationBridge
         if (classAbilityAllocationUnresolved) diagnosticCodes.Add(provisionalAbilityValues
             ? "provisional:class-ability-allocation" : "unverified-authority:class-ability-allocation");
         if (trainingDiagnostic is not null) diagnosticCodes.Add(trainingDiagnostic);
+        if (!verifiedTraining)
+            foreach (var id in duplicateSourceSkills)
+                diagnosticCodes.Add("training-duplicate-choice-required:" + id);
         if (trainingUnresolved) diagnosticCodes.Add("unverified-authority:training");
         else if (trainingBaseline) diagnosticCodes.Add("baseline:training-composition-pending");
         if (projection["issues"] is JsonArray nativeIssues)
@@ -931,6 +957,29 @@ public static class NativeCharacterPresentationBridge
             ResourceSystem: new DisplayFieldPresentationView(
                 "native-resource-system", "Resource System", group.Key),
             Resources: group.Value)).ToArray();
+    }
+
+    private static IReadOnlyList<CharacterFeaturePresentationView>? ReadLifeFeatures(JsonNode? sourceResult)
+    {
+        if (sourceResult?["resolvedFeatureGrants"] is not JsonArray grants) return null;
+        var features = new List<CharacterFeaturePresentationView>();
+        foreach (var grant in grants.OfType<JsonObject>())
+        {
+            if (ReadText(grant, "kind") != "manual-feature" ||
+                ReadText(grant, "sourceId") is not { Length: > 0 } source ||
+                ReadText(grant, "occurrenceId") is not { Length: > 0 } occurrence ||
+                ReadText(grant, "grantPath") is not { Length: > 0 } path ||
+                grant["authoredEffect"] is not JsonObject effect ||
+                ReadText(effect, "name") is not { Length: > 0 } name) continue;
+            var key = "life-feature:" + occurrence + ":" + path;
+            features.Add(new(key, name, "life-feature", "established",
+                SourceConceptKey: source, GrantingSourceKind: "Life Experiences",
+                Effects: ReadText(effect, "description") is { Length: > 0 } description
+                    ? [new("description", "Rules", description),
+                       new("execution", "Execution", "Manual adjudication")] : null,
+                SourceAttributions: [new(key, source, Detail: path, PresentationRequired: true)]));
+        }
+        return features;
     }
 
     // The exact-fingerprint projection has already validated progression.

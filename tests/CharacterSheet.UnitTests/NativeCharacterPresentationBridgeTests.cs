@@ -597,6 +597,35 @@ public sealed class NativeCharacterPresentationBridgeTests
     }
 
     [Fact]
+    public async Task KnownOriginSkillProficiencyAndLifeFeatureReachOrdinaryProjection()
+    {
+        var gateway = new FixtureGateway();
+        var build = Build(new CharacterAdvancementEntryView(Guid.NewGuid(), 0,
+            "class", "class.warlock", null, Now, Now, 1));
+        var context = new VerifiedOriginProjectionContext("first-party-001", Fingerprint,
+            new VerifiedOriginIntrinsics("humanoid", "medium", 30),
+            CommittedRevision: 1, NumericCoverage: new(true, true, true, true, false, true),
+            SkillProficiencies: [new("skill.arcana", "origin-arcana", "species.human", "/traits/0")]);
+        var life = JsonSerializer.SerializeToNode(new
+        {
+            rulesetId = "first-party-001", fingerprint = Fingerprint,
+            result = new { resolvedFeatureGrants = new[] { new {
+                kind = "manual-feature", sourceId = "background.sage",
+                occurrenceId = "sage", grantPath = "sage/researcher",
+                authoredEffect = new { name = "Researcher", description = "Find a source of lore." }
+            }}}
+        })!.AsObject();
+        var result = await NativeCharacterPresentationBridge.ProjectAsync(
+            gateway, build, null, CancellationToken.None,
+            hasCommittedOrigin: true, originProjection: context, committedOriginRevision: 1,
+            savedLifeTraining: life);
+        Assert.True(gateway.LastSkillProficient);
+        Assert.Contains(result.Mechanics!.Competencies!.Entries.Single(x => x.Key == "skill.arcana")
+            .SourceAttributions!, attribution => attribution.Detail!.Contains("Origin Skill proficiency"));
+        Assert.Equal("Researcher", Assert.Single(result.Mechanics.Features!).Label);
+    }
+
+    [Fact]
     public async Task EstablishedClassFeaturesArePresentedFromNativeGrantDetailsOnly()
     {
         var gateway = new FixtureGateway { IncludeGrantedFeatures = true };
