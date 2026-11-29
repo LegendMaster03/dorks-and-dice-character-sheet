@@ -85,8 +85,8 @@ export async function loadExperienceTitleCatalog(environment: HostEnvironment, m
         })) };
 }
 
-/** A draft can exist with only one selected source. The native resolver needs
- * both, so do not send a placeholder ID. Evaluation has no state side effects. */
+/** Evaluate benefits and choices for any saved source selection.
+ * Read-only evaluation has no state side effects. */
 export async function evaluateExperienceDraft(environment: HostEnvironment, metadata: NativeRulesetMetadata,
     draft: DraftView<ExperienceDraft>, fetcher: Fetcher = globalThis.fetch.bind(globalThis)): Promise<EvaluationView<ExperiencePreview> | null> {
     if (draft.rulesetId !== metadata.rulesetId || draft.fingerprint !== metadata.fingerprint)
