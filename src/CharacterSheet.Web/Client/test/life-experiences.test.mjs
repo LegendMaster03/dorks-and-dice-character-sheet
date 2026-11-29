@@ -38,7 +38,9 @@ const envelope = result => ({ ...metadata, previewOnly: true, committed: false, 
 test("independent source selection never selects an upbringing from biological ancestry", () => {
     const next = changeExperienceSource(emptyExperienceDraft(), "background", "background.guild-merchant", catalog).draft;
     assert.equal(next.upbringingId, null);
-    assert.equal(toNativeProposal(next), null);
+    assert.deepEqual(toNativeProposal(next), { upbringingId: "", backgroundId: "background.guild-merchant",
+        selections: {}, startingItemIds: {} });
+    assert.equal(toNativeProposal(emptyExperienceDraft()), null);
     assert.throws(() => changeExperienceSource(next, "upbringing", "upbringing.elf.general", catalog), /not selectable/);
     assert.equal(changeExperienceSource(next, "upbringing", "upbringing.street-raised", catalog).draft.backgroundId,
         "background.guild-merchant");
