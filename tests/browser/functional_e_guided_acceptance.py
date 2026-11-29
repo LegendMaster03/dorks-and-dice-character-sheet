@@ -271,6 +271,11 @@ def run_browser():
         assert primary("manual-condition-removed-projection") == expected_primary
         event("independent-primary-stats-through-manual-state", True)
 
+        for key in ("skill.hide", "skill.move-silently"):
+            request(page, "declare-task-" + key, char_api + "/state/rules-inputs", "PUT",
+                    {"kind": "choice", "key": "native-skill-ability." + key,
+                     "textValue": "dexterity"}, 200)
+
         # Exercise the saved-source integration with no source, each individual
         # source, and both. Duplicate Intimidation is not two proficiencies.
         life_url = char_api + "/life-experiences/draft"
