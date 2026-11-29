@@ -146,6 +146,10 @@ public interface INativeRulesCoreGateway
         JsonElement request, CancellationToken cancellationToken) =>
         Task.FromException<JsonNode>(new RulesCoreGatewayException(
             "Native starting equipment is unsupported by this gateway."));
+    Task<JsonNode> ResolveNativeConditionRollModeAsync(
+        JsonElement request, CancellationToken cancellationToken) =>
+        Task.FromException<JsonNode>(new RulesCoreGatewayException(
+            "Native condition roll resolution is not supported by this gateway."));
     Task<JsonNode> ResolveNativeResourceAsync(
         JsonElement request, CancellationToken cancellationToken) =>
         Task.FromException<JsonNode>(new RulesCoreGatewayException(
