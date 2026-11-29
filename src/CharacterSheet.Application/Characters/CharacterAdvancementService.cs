@@ -246,8 +246,9 @@ public sealed class CharacterAdvancementService(
         if (string.IsNullOrWhiteSpace(className))
             throw new ArgumentException("Class has no authoritative native identity.");
 
-        if (request.SelectedOptions is { Count: > 0 } && classId != "class.warlock")
-            throw new ArgumentException("This Class does not expose native option slots yet.");
+        if (request.SelectedOptions?.Any(pair =>
+            !pair.Key.StartsWith("native-option." + classId + ".", StringComparison.Ordinal)) == true)
+            throw new ArgumentException("The option slot does not belong to the Class being configured.");
         var currentLevel = selected?.Level ?? 0;
         if (request.ExpectedClassLevel is int expected && expected != currentLevel)
             throw new ArgumentException("The Class level changed. Reopen the advancement review.");
@@ -392,6 +393,27 @@ public sealed class CharacterAdvancementService(
             if (classId == "class.warlock")
                 displayChoices.AddRange(await LoadWarlockChoicesAsync(
                     state, rulesetId, fingerprint, requiredNames, proposedInput, cancellationToken));
+            var subclassSlot = "native-option." + classId + ".subclass";
+            var savedSubclass = state?.RulesInputs?.FirstOrDefault(input =>
+                input.Kind == CharacterRulesInputKinds.Choice && input.Key == subclassSlot)?.TextValue;
+            if (requiredNames.Contains("advancement." + classId + ".subclass", StringComparer.Ordinal) ||
+                savedSubclass is not null)
+            {
+                var subclass = await LoadSubclassChoiceAsync(classId, subclassSlot, savedSubclass,
+                    rulesetId, fingerprint, proposedInput, cancellationToken);
+                displayChoices.Add(subclass);
+                if (subclass.Options.All(option => option.EligibilityStatus != "eligible"))
+                    blockers.Add(new RulesCoreCharacterProjectionConflictView(
+                        "native-subclass-unavailable", "native-choice",
+                        "No eligible published native subclass is available for " + className + " at this level.",
+                        [], [classId]));
+                // A saved subclass must belong to this slot, not another class.
+                if (savedSubclass is not null && !subclass.Options.Any(option =>
+                    option.Value == savedSubclass && option.EligibilityStatus == "eligible"))
+                    blockers.Add(new RulesCoreCharacterProjectionConflictView(
+                        "native-subclass-invalid", "native-choice",
+                        "The selected subclass does not belong to this class or is not eligible.", [], [classId]));
+            }
             // A class-level eligibility result alone does not validate selected
             // option prerequisites. Evaluate each option as a prospective choice
             // against the proposed level and the other already-selected options.
@@ -458,6 +480,37 @@ public sealed class CharacterAdvancementService(
             RequiredChoices: displayChoices,
             BlockingConflicts: blockers,
             Changes: changes);
+    }
+
+    private async Task<RulesCoreCharacterChoiceView> LoadSubclassChoiceAsync(
+        string classId, string slot, string? saved, string rulesetId, string fingerprint,
+        JsonElement proposedInput, CancellationToken cancellationToken)
+    {
+        var options = new List<RulesCoreCharacterChoiceOptionView>();
+        // Read bounded native pages; do not infer parentage from names or IDs.
+        for (var offset = 0; offset < 5000; offset += 100)
+        {
+            var page = await native.SearchNativeOptionsAsync(fingerprint, "subclass", null, 100, offset, cancellationToken);
+            if (Text(page, "rulesetId") != rulesetId || Text(page, "fingerprint") != fingerprint ||
+                page["options"] is not JsonArray entries)
+                throw new RulesCoreGatewayException("Native subclass catalog did not match the snapshot.");
+            options.AddRange(entries.Where(e => Text(e, "kind") == "subclass" &&
+                Text(e, "parentClass") == classId && Text(e, "id") is { Length: > 0 } &&
+                Text(e, "name") is { Length: > 0 }).Select(e =>
+                    new RulesCoreCharacterChoiceOptionView(Text(e, "id")!, Text(e, "name")!, Text(e, "id"))));
+            if (entries.Count < 100) break;
+        }
+        var eligible = await NativeCharacterOptionSelections.EvaluateBatchAsync(native, proposedInput,
+            options.Select(o => o.Value), saved, cancellationToken);
+        var annotated = options.Select(o => o with
+        {
+            EligibilityStatus = eligible[o.Value].Status,
+            EligibilityRequirements = eligible[o.Value].Requirements
+        }).ToArray();
+        return new(slot, classId, "Subclass", "subclass",
+            saved is null ? "required" : annotated.Any(o => o.Value == saved && o.EligibilityStatus == "eligible")
+                ? "resolved" : "invalid",
+            annotated, saved, classId, new RulesCoreCharacterMechanicProvenanceView([], [], []));
     }
 
     private async Task<IReadOnlyList<RulesCoreCharacterChoiceView>> LoadWarlockChoicesAsync(
@@ -563,6 +616,9 @@ public sealed class CharacterAdvancementService(
 
     private static bool IsSupportedOptionSlot(string key, string? value)
     {
+        if (key.StartsWith("native-option.class.", StringComparison.Ordinal) &&
+            key.EndsWith(".subclass", StringComparison.Ordinal) && key.Length <= 160)
+            return value?.StartsWith("subclass.", StringComparison.Ordinal) == true;
         const string prefix = "native-option.class.warlock.";
         if (!key.StartsWith(prefix, StringComparison.Ordinal)) return false;
         var slot = key[prefix.Length..];
