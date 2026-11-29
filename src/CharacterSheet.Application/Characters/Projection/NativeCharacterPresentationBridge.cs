@@ -293,19 +293,32 @@ public static class NativeCharacterPresentationBridge
         }
         var unknownTraining = storedRanks.Keys.Concat(trained)
             .Any(key => !trainingIds.Contains(key));
+        // A Competency can use a table-declared task ability when the native
+        // definition has no fixed one. This is a normal saved rules input.
+        const string competencyAbilityPrefix = "native-competency-ability.";
+        var declaredCompetencyAbilities = (state?.RulesInputs ?? []).Where(input =>
+            input.Kind == CharacterRulesInputKinds.Choice &&
+            input.Key.StartsWith(competencyAbilityPrefix, StringComparison.Ordinal) &&
+            competencyIds.Contains(input.Key[competencyAbilityPrefix.Length..]) &&
+            Abilities.Contains(input.TextValue, StringComparer.Ordinal))
+            .ToDictionary(input => input.Key[competencyAbilityPrefix.Length..], input => input.TextValue!, StringComparer.Ordinal);
         var skills = skillIds.ToDictionary(id => id,
             id => (object)new { ranks = storedRanks.GetValueOrDefault(id),
                 proficient = trained.Contains(id), miscModifier = 0 },
             StringComparer.Ordinal);
         var competencies = competencyIds.ToDictionary(id => id,
-            id => (object)new { ranks = storedRanks.GetValueOrDefault(id),
-                proficient = trained.Contains(id), miscModifier = 0 },
+            id => (object)new VerifiedPrimaryTrainingInput(storedRanks.GetValueOrDefault(id),
+                trained.Contains(id), Ability: declaredCompetencyAbilities.GetValueOrDefault(id)),
             StringComparer.Ordinal);
         // Replace (never add to) raw ranks and training with the verified final inputs.
         if (verifiedTraining)
         {
             skills = skillIds.ToDictionary(id => id, id => (object)(verified!.Skills!.GetValueOrDefault(id) ?? new(0, false)), StringComparer.Ordinal);
-            competencies = competencyIds.ToDictionary(id => id, id => (object)(verified!.Competencies!.GetValueOrDefault(id) ?? new(0, false)), StringComparer.Ordinal);
+            competencies = competencyIds.ToDictionary(id => id, id => {
+                var native = verified!.Competencies!.GetValueOrDefault(id) ?? new(0, false);
+                return (object)(declaredCompetencyAbilities.TryGetValue(id, out var taskAbility)
+                    ? native with { Ability = taskAbility } : native);
+            }, StringComparer.Ordinal);
             storedRanks = verified!.Skills!.Concat(verified.Competencies!).ToDictionary(e => e.Key, e => e.Value.Ranks, StringComparer.Ordinal);
             trained = verified.Skills.Concat(verified.Competencies!).Where(e => e.Value.Proficient).Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
             unknownTraining = false;
@@ -550,7 +563,7 @@ public static class NativeCharacterPresentationBridge
                         trainingBaseline ? $"{total.Value:+0;-0;0} (baseline)" : null,
                     Kind: item.Kind,
                     Ranks: item.IsFamily ? null : storedRanks.GetValueOrDefault(item.Id),
-                    GoverningAbility: item.GoverningAbility,
+                    GoverningAbility: declaredCompetencyAbilities.GetValueOrDefault(item.Id) ?? item.GoverningAbility,
                     Training: trained.Contains(item.Id) ? "proficient" : null,
                     SourceAttributions: sourceGrants.Where(grant => ReadText(grant, "targetId") == item.Id)
                         .Select(grant => new SourceAttributionPresentationView(
@@ -618,6 +631,27 @@ public static class NativeCharacterPresentationBridge
             }
         }
         var abilityChoices = ReadAbilityImprovementChoices(projection, improvementPrefix);
+        // Preserve Core's reason for each unavailable numeric target. Missing
+        // values are never turned into executable zero modifiers.
+        var unavailableChecks = new List<UnavailableCheckPresentationView>();
+        void ExplainCheck(string key, string label, string nativeKey, bool withheld, string fallback)
+        {
+            if (!withheld && Numeric(values, nativeKey, provisionalAbilityValues) is not null) return;
+            unavailableChecks.Add(new(key, label, withheld
+                ? "Required character inputs or Origin effects are unresolved. Review Guided Setup and outstanding choices."
+                : ReadText(values[nativeKey], "reason") ?? fallback));
+        }
+        foreach (var ability in Abilities)
+            ExplainCheck("ability:" + ability, Display(ability) + " Check",
+                "ability." + ability + ".modifier", abilityUnresolved, "Enter the governing base ability score.");
+        foreach (var save in Saves)
+            ExplainCheck("save:save." + save, Display(save) + " Save", "save." + save,
+                savesUnresolved, "The governing ability or native saving throw progression is unavailable.");
+        ExplainCheck("initiative", "Initiative", "initiative", initiativeUnresolved, "Enter Dexterity and review applicable conditions.");
+        foreach (var item in presentedTraining.Where(item => !item.IsFamily))
+            ExplainCheck("training:" + item.Id, item.Name, item.Id + ".total", trainingUnresolved,
+                item.Kind == "competency" ? "Choose the task ability and review the Competency training."
+                    : "Review the governing ability, training, and component Skills.");
         var mechanics = new CharacterMechanicsPresentationView(
             Defenses: defenses.Count == 0 ? null : new DefenseGroupPresentationView(defenses,
                 defenses.Any(d => d.Key == "ac.normal") ? "ac.normal" : null),
@@ -645,7 +679,8 @@ public static class NativeCharacterPresentationBridge
             CharacterMetadata: originIntrinsics is null
                 ? null : IntrinsicMetadata(originIntrinsics),
             RuleChoices: abilityChoices.Count == 0 ? null : abilityChoices,
-            NativeClassConfiguration: configuration);
+            NativeClassConfiguration: configuration,
+            UnavailableChecks: unavailableChecks);
         var diagnosticCodes = new List<string>();
         if (originCatalogChanged) diagnosticCodes.Add("ruleset-fingerprint-mismatch:origin");
         if (hasCommittedOrigin && coverage is null) diagnosticCodes.Add("unverified-authority:origin-coverage");
