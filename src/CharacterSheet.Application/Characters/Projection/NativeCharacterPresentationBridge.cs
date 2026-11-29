@@ -869,10 +869,13 @@ public static class NativeCharacterPresentationBridge
                     ActivityCheckModifier: isCompetency ? activityTotal : null,
                     ActivityCheckAbility: taskAbility,
                     TrainingDependency: dependency,
-                    LevelName: isCompetency && level is not null ? ReadText(values[item.Id + ".level"], "levelName") : null,
+                    LevelName: isCompetency && dependency is null && level is not null
+                        ? ReadText(values[item.Id + ".level"], "levelName") : null,
                     MaximumLevel: isCompetency ? ReadInt(values[item.Id + ".level"], "maximumLevel") : null,
                     MaximumAllocatedRanks: isCompetency && dependency is null && !verifiedTraining
-                        ? Numeric(values, item.Id + ".allocation-maximum") : null);
+                        ? Numeric(values, item.Id + ".allocation-maximum") : null,
+                    EarnedRanks: isCompetency && dependency is null && !verifiedTraining
+                        ? Numeric(values, item.Id + ".earned-ranks") : null);
             }).ToArray(),
             presentedTraining.Where(item => item.ComponentIds?.Count > 0)
                 .Select(item => new CompetencyRelationshipPresentationView(
