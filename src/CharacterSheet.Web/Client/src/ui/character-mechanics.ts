@@ -128,6 +128,7 @@ export interface CompetencyView extends CalculatedMechanicalValueView {
     compatibilityMechanicKeys?: readonly string[];
     presentationCategory?: CompetencyPresentationCategory;
     rankInputKey?: string;
+    allocatedRanks?: number;
 }
 
 export interface CompetencyRelationshipView {
