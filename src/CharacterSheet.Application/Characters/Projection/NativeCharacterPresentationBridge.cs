@@ -773,14 +773,14 @@ public static class NativeCharacterPresentationBridge
                     return "A duplicate Origin/Life Experience proficiency needs a replacement Skill.";
                 if (!isCompetency && composeSourceSkills && effectiveSourceSkills is null)
                     return "Native source Skill composition could not be resolved.";
+                if (!isCompetency && ReadText(values[item.Id + ".proficient"], "status") == "unsupported")
+                    return ReadText(values[item.Id + ".proficient"], "reason") ??
+                        "The earned Skill proficiency could not be resolved.";
             }
             // Unmapped records and manual conditions have their own
-            // diagnostics. They do not establish that every Skill has an
-            // omitted modifier. A legacy class-skill record has a concrete
-            // target and must be reviewed rather than inferred as proficiency.
-            if (!isCompetency && (state?.RulesInputs ?? []).Any(input =>
-                input.Kind == CharacterRulesInputKinds.ClassSkill && input.Key == item.Id))
-                return "A historical Class Skill record needs review against the current native Class choices.";
+            // diagnostics; they do not imply an omitted modifier on every row.
+            // Do not interpret a non-native Class Skill input as an earned
+            // proficiency. Only the current native selected slots apply.
             if (!isCompetency && ReadText(values[item.Id + ".total"], "status") == "provisional")
                 return "Complete the outstanding ability improvement to finalize this Skill modifier.";
             return null;

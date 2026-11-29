@@ -503,6 +503,37 @@ var chthonic = Tiefling("chthonic");
 var dwarf = new NativeOriginFirstPartyChoiceEvaluator(catalog).Evaluate(
     new NativeOriginProposal("workstream-a-dwarf", NativeOriginIntent.Direct, method, [], [], [],
         SelectedSpeciesId: "species.dwarf"));
+// Current direct small-character presets must retain their independently
+// resolved static scores and native fixed bonuses. Size-related AC remains
+// unresolved without a supported size contribution.
+foreach (var species in new[] { "species.halfling", "species.gnome" })
+{
+    var origin = new NativeOriginFirstPartyChoiceEvaluator(catalog).Evaluate(
+        new NativeOriginProposal("ordinary-" + species, NativeOriginIntent.Direct, method, [], [], [],
+            SelectedSpeciesId: species));
+    Ensure(origin.Status == NativeOriginConstructionStatus.Authorized, "Current small Origin unavailable");
+    var scalars = VerifiedOriginIntrinsicReader.Read(
+        JsonSerializer.SerializeToElement(NativeOriginIntrinsicProjector.Project(origin), wire),
+        JsonSerializer.Serialize(origin.Profile, wire));
+    var numeric = VerifiedOriginNumericCoverage.Read(JsonSerializer.SerializeToElement(
+        NativeOriginPrimaryProjectionCoverage.Project(catalog, origin), wire));
+    var modifiers = VerifiedOriginSkillModifier.Read(JsonSerializer.SerializeToElement(
+        NativeOriginPassiveEntitlementProjector.Project(catalog, origin), wire));
+    Ensure(scalars is not null && numeric?.TrainingTotals == true && modifiers is not null,
+        "Small Origin static coverage or typed passives unavailable");
+    var originContext = new VerifiedOriginProjectionContext(catalog.RulesetId, catalog.Fingerprint,
+        scalars!, CommittedRevision: 1, NumericCoverage: numeric, SkillModifiers: modifiers);
+    var configured = state with { CharacterId = build.CharacterId };
+    var result = await NativeCharacterPresentationBridge.ProjectAsync(
+        gateway, build, configured, CancellationToken.None, true, originContext, 1);
+    Ensure(result.Mechanics?.AbilityValues?.Any(x => x.Key == "strength" && Equals(x.EffectiveValue, 14)) == true,
+        "Scoped Origin effect suppressed Strength");
+    var listen = result.Mechanics!.Competencies!.Entries.Single(x => x.Key == "skill.listen");
+    Ensure(listen.FormattedValue == (species == "species.halfling" ? "+3" : "+1") &&
+        listen.TrainingDependency is null, "Scoped Origin effects suppressed or qualified current Listen");
+    Ensure(result.Mechanics.Defenses is null, "Small creature defense modifier was invented");
+    Console.WriteLine("Ordinary static Origin projection passed: " + species);
+}
 foreach (var (origin, classId, level, expectedHp, expectedProf) in new[]
 {
     (orc, "class.warlock", 1, 10, (int?)2),
