@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { renderCharacterWorkspace } from "../.test-dist/ui/sheet.js";
+import { ordinaryCheckTargets, renderOrdinaryChecks } from "../.test-dist/features/checks/ordinary-checks.js";
 
 class FakeStyle {
     values = new Map();
@@ -2153,4 +2154,47 @@ test("Manufacturing text, time and entered roll survive input-only edits", async
     assert.equal(state.craftingSelectedRoll, 13);
     assert.equal(byTag(rendered, "button").find(button =>
         button.textContent === "Use Entered Roll").disabled, false);
+});
+
+test("ordinary checks only use resolved numeric modifiers and skip family containers", () => {
+    const targets = ordinaryCheckTargets({
+        abilityValues: [
+            { key: "strength", label: "Strength", effectiveValue: 18,
+                relatedValues: [{ key: "modifier", label: "Modifier", effectiveValue: 4 }] },
+            { key: "dexterity", label: "Dexterity", effectiveValue: 16 }
+        ],
+        savingThrows: [{ key: "save.will", label: "Will Save", effectiveValue: -1 }],
+        combatFundamentals: [{ key: "initiative", label: "Initiative", effectiveValue: 3 }],
+        competencies: { entries: [
+            { key: "skill.athletics", label: "Athletics", effectiveValue: 5 },
+            { key: "skill.craft", label: "Craft", effectiveValue: 5, isFamily: true },
+            { key: "skill.stealth", label: "Stealth", effectiveValue: "—" }
+        ] }
+    });
+    assert.deepEqual(targets.map(x => [x.key, x.modifier]), [
+        ["ability:strength", 4], ["save:save.will", -1], ["initiative", 3], ["training:skill.athletics", 5]
+    ]);
+    assert.equal(renderOrdinaryChecks(null, async () => "normal"), null);
+});
+
+test("ordinary roll uses native condition selection and does not invent missing modifiers", async () => {
+    const calls = [];
+    const panel = renderOrdinaryChecks({
+        savingThrows: [{ key: "save.dexterity", label: "Dexterity Save", effectiveValue: 3, governingAbility: "dexterity" }]
+    }, async (target, visible) => { calls.push([target.key, visible]); return "disadvantage"; });
+    const [target, mode, fear] = byTag(panel, "select");
+    assert.equal(target.value, "save:save.dexterity");
+    assert.equal(mode.value, "automatic");
+    fear.value = "yes";
+    const roll = byTag(panel, "button")[0];
+    roll.dispatchEvent({ type: "click" });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(calls, [["save:save.dexterity", true]]);
+    const result = byAttribute(panel, "data-ordinary-check-result", "true")[0];
+    assert.match(result.textContent, /Dexterity Save: Disadvantage \[\d+, \d+\] → \d+ \+ 3 = \d+/);
+    mode.value = "normal";
+    roll.dispatchEvent({ type: "click" });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls.length, 1);
+    assert.match(result.textContent, /player-declared roll mode/);
 });
