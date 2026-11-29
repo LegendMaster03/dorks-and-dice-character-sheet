@@ -43,6 +43,11 @@ public sealed class DelegatedRulesCoreGateway(
         SendJsonAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/advancements/eligibility",
             JsonContent.Create(request, options: JsonOptions), cancellationToken);
 
+    public Task<JsonArray> EvaluateNativeAdvancementBatchAsync(
+        JsonElement request, CancellationToken cancellationToken = default) =>
+        SendJsonAsync<JsonArray>(HttpMethod.Post, "/api/mechanics/v1/advancements/eligibility/batch",
+            JsonContent.Create(request, options: JsonOptions), cancellationToken);
+
     public Task<JsonNode> ProjectNativeCharacterAsync(
         JsonElement request, CancellationToken cancellationToken = default) =>
         SendJsonAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/characters/project",
@@ -379,6 +384,8 @@ public sealed class DelegatedRulesCoreGateway(
             return "native-starting-equipment";
         if (targetPath.EndsWith("/crafting/manufacturing/resolve", StringComparison.Ordinal))
             return "native-manufacturing";
+        if (targetPath.EndsWith("/advancements/eligibility/batch", StringComparison.Ordinal))
+            return "native-advancement-eligibility-batch";
         if (targetPath.EndsWith("/advancements/eligibility", StringComparison.Ordinal))
             return "native-advancement-eligibility";
         if (targetPath.Contains("/catalog/options", StringComparison.Ordinal))
