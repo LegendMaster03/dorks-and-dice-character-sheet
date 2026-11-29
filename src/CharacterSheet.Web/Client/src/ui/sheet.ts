@@ -76,6 +76,7 @@ import { renderCombatSummaryBand } from "../features/combat/combat-summary.js";
 import { renderConditionsCard } from "../features/conditions/conditions.js";
 import type { CharacterSheetHandlers } from "./sheet-contracts.js";
 import { renderEstablishmentReview } from "../features/guided/establishment-review.js";
+import { renderOrdinaryChecks } from "../features/checks/ordinary-checks.js";
 import { renderHarvestingCraftingOverlay } from "../features/harvesting/harvesting-workspace.js";
 
 export function renderCharacterWorkspace(
@@ -302,7 +303,13 @@ export function renderCharacterWorkspace(
     dashboard.append(skillsColumn, competenciesColumn, referenceRail, stage);
 
     const body = createElement("div", "dd-sheet__body");
-    body.append(topRow, dashboard);
+    body.append(topRow);
+    if (!readOnly && !structuralEditing && routine.status === "ready" && routine.state !== null &&
+        handlers.resolveOrdinaryCheckMode) {
+        const checks = renderOrdinaryChecks(mechanics, handlers.resolveOrdinaryCheckMode);
+        if (checks !== null) body.append(checks);
+    }
+    body.append(dashboard);
     shell.append(body);
     if (structuralEditing) {
         shell.append(renderCharacterEditorOverlay(
