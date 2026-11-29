@@ -168,12 +168,15 @@ public sealed class CharacterPresentationService(
                         // If the supported trait is absent, no sense is invented.
                         var lowLight = VerifiedOriginVisionReader.Read(
                             reviewed.EvaluatedVision, saved.ProfileJson);
+                        var hpContribution = VerifiedOriginHitPointContribution.Read(reviewed.EvaluatedHitPointContribution);
+                        var numericCoverage = VerifiedOriginHitPointContribution.CheckCoverage(
+                            VerifiedOriginNumericCoverage.Read(reviewed.EvaluatedPrimaryProjectionCoverage),
+                            reviewed.EvaluatedHitPointContribution, hpContribution);
                         verifiedOrigin = new(reviewed.Review.RulesetId,
                             reviewed.Review.LatestNativeFingerprint, scalars, lowLight,
-                            saved.Revision, VerifiedOriginNumericCoverage.Read(
-                                reviewed.EvaluatedPrimaryProjectionCoverage),
+                            saved.Revision, numericCoverage,
                             VerifiedOriginSkillProficiency.Read(reviewed.EvaluatedSkillProficiencies),
-                            VerifiedOriginSkillModifier.Read(reviewed.EvaluatedPassiveEntitlements));
+                            VerifiedOriginSkillModifier.Read(reviewed.EvaluatedPassiveEntitlements), hpContribution);
                     }
                 }
                 if (verifiedOrigin is null)
@@ -332,14 +335,19 @@ public sealed class CharacterPresentationService(
             !root.TryGetProperty("intrinsics", out var intrinsics) ||
             VerifiedOriginIntrinsicReader.Read(intrinsics, profileJson) is not { } scalars)
             return null;
+        JsonElement? rawHp = root.TryGetProperty("originHitPointContribution", out var hp) ? hp : null;
+        var hitPointContribution = VerifiedOriginHitPointContribution.Read(rawHp);
+        var numericCoverage = VerifiedOriginHitPointContribution.CheckCoverage(
+            VerifiedOriginNumericCoverage.Read(root.TryGetProperty("primaryProjectionCoverage", out var coverage) ? coverage : null),
+            rawHp, hitPointContribution);
         return new(rulesetId, fingerprint, scalars,
             VerifiedOriginVisionReader.Read(root.TryGetProperty("vision", out var vision) ? vision : null, profileJson),
-            revision, VerifiedOriginNumericCoverage.Read(
-                root.TryGetProperty("primaryProjectionCoverage", out var coverage) ? coverage : null),
+            revision, numericCoverage,
             VerifiedOriginSkillProficiency.Read(
                 root.TryGetProperty("skillProficiencies", out var skills) ? skills : null),
             VerifiedOriginSkillModifier.Read(
-                root.TryGetProperty("passiveEntitlements", out var passives) ? passives : null));
+                root.TryGetProperty("passiveEntitlements", out var passives) ? passives : null),
+            hitPointContribution);
     }
 
     /// <summary>

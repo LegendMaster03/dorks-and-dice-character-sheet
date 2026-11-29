@@ -495,10 +495,15 @@ var tieflingChoices = offers.Where(x => x.Identity.IntrinsicSlotId is "size" or 
     .ToArray();
 var infernal = engine.Evaluate(new(infernalProposal with { Manifestations = tieflingChoices },
     AutoManifestDirectDefaults: true));
+var dwarf = new NativeOriginFirstPartyChoiceEvaluator(catalog).Evaluate(
+    new NativeOriginProposal("workstream-a-dwarf", NativeOriginIntent.Direct, method, [], [], [],
+        SelectedSpeciesId: "species.dwarf"));
 foreach (var (origin, classId, level, expectedHp, expectedProf) in new[]
 {
     (orc, "class.warlock", 1, 10, (int?)2),
     (orc, "class.warlock", 5, 34, (int?)3),
+    (dwarf, "class.warlock", 1, 11, (int?)2),
+    (dwarf, "class.warlock", 5, 39, (int?)3),
     (infernal, "class.rogue", 1, 10, (int?)null)
 })
 {
@@ -510,8 +515,10 @@ foreach (var (origin, classId, level, expectedHp, expectedProf) in new[]
         NativeOriginPrimaryProjectionCoverage.Project(catalog, origin), wire));
     Ensure(intrinsics is not null && coverage?.AbilityScores == true && coverage.MaximumHitPoints,
         "Exact real Origin profile did not yield independent primary coverage");
+    var originHp = NativeOriginHitPointProgressionProjector.Describe(catalog, origin);
     var context = new VerifiedOriginProjectionContext(catalog.RulesetId, catalog.Fingerprint,
-        intrinsics!, CommittedRevision: 1, NumericCoverage: coverage);
+        intrinsics!, CommittedRevision: 1, NumericCoverage: coverage,
+        HitPointContribution: VerifiedOriginHitPointContribution.Read(JsonSerializer.SerializeToElement(originHp, wire)));
     var primary = build with
     {
         ProgressionEntries = [entry with { RuleConceptKey = classId, Level = level }],
@@ -622,7 +629,8 @@ sealed class RealEngineGateway(NativeCatalogSnapshot catalog) : INativeRulesCore
                 advancementEligibility = "supported-subset", conditionValueIsolation = true,
                 nativeSkillSourceComposition = typeof(NativeCharacterRequest).GetProperty("EarnedSkillProficiencies") is not null,
                 nativeCompetencySourceComposition = typeof(NativeCharacterRequest).GetProperty("EarnedCompetencyTraining") is not null,
-                nativeSkillModifierComposition = typeof(NativeCharacterRequest).GetProperty("EarnedSkillModifiers") is not null }
+                nativeSkillModifierComposition = typeof(NativeCharacterRequest).GetProperty("EarnedSkillModifiers") is not null,
+                nativeOriginHitPointComposition = typeof(NativeCharacterRequest).GetProperty("OriginHitPointContribution") is not null }
         }, Options)!);
 
     public Task<JsonNode> SearchNativeOptionsAsync(

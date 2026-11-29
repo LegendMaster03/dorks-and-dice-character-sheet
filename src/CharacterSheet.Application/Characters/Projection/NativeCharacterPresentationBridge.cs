@@ -484,7 +484,11 @@ public static class NativeCharacterPresentationBridge
         var abilityUnresolved = unmodeledSelections || hasCommittedOrigin && coverage?.AbilityScores != true;
         var savesUnresolved = abilityUnresolved || hasCommittedOrigin && coverage?.SavingThrows != true;
         var initiativeUnresolved = abilityUnresolved || hasCommittedOrigin && coverage?.Initiative != true;
-        var hpUnresolved = abilityUnresolved || hasCommittedOrigin && coverage?.MaximumHitPoints != true;
+        var originHp = originIntrinsics is not null ? originProjection?.HitPointContribution : null;
+        var supportsOriginHp = metadata["capabilities"]?["nativeOriginHitPointComposition"] is JsonValue hpCapability &&
+            hpCapability.TryGetValue<bool>(out var supportsHp) && supportsHp;
+        var hpUnresolved = abilityUnresolved || hasCommittedOrigin && coverage?.MaximumHitPoints != true ||
+            originHp is not null && !supportsOriginHp;
         // Raw allocated training and resolved source-local proficiency can
         // produce a native check baseline without certifying composition.
         // An unknown Origin contribution or unknown training identity remains
@@ -595,6 +599,7 @@ public static class NativeCharacterPresentationBridge
                 occurrenceId = entry.Id.ToString("D")
             }).ToArray(),
             hitPointGains = invalidHitPointHistory || hitPointGains.Count == 0 ? null : hitPointGains,
+            originHitPointContribution = supportsOriginHp ? originHp : null,
             conditionIds = (state?.Conditions ?? []).Select(condition => condition.RuleConceptKey)
                 .Where(id => id is not null && id.StartsWith("condition.", StringComparison.Ordinal)).Distinct().ToArray(),
             selectedOptions = nativeChoices.Ids,
@@ -993,6 +998,8 @@ public static class NativeCharacterPresentationBridge
         if (manualRulesInputs) diagnosticCodes.Add("manual-adjudication:unmapped-rules-inputs");
         if (nativeChoices.HasUnmappedChoices) diagnosticCodes.Add("native-option:invalid-saved-choice");
         if (invalidHitPointHistory) diagnosticCodes.Add("missing-input:invalid-hit-point-history");
+        if (originHp is not null && !supportsOriginHp)
+            diagnosticCodes.Add("origin:hit-point-composition-unavailable");
         if (invalidAbilityIdentities) diagnosticCodes.Add("invalid-input:ability-score-identities");
         if (lifeExperiencePending && !verifiedTraining && pendingLifeTargets is null)
             diagnosticCodes.Add("life-experiences:training-unavailable");

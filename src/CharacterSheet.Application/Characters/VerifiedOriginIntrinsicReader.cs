@@ -30,7 +30,39 @@ public sealed record VerifiedOriginProjectionContext(
     long? CommittedRevision = null,
     VerifiedOriginNumericCoverage? NumericCoverage = null,
     IReadOnlyList<VerifiedOriginSkillProficiency>? SkillProficiencies = null,
-    IReadOnlyList<VerifiedOriginSkillModifier>? SkillModifiers = null);
+    IReadOnlyList<VerifiedOriginSkillModifier>? SkillModifiers = null,
+    VerifiedOriginHitPointContribution? HitPointContribution = null);
+
+/// <summary>Typed native HP progression from a matched committed Origin.</summary>
+public sealed record VerifiedOriginHitPointContribution(string GrantId, string Formula, int? PerLevelBonus)
+{
+    public static VerifiedOriginHitPointContribution? Read(JsonElement? input)
+    {
+        if (input is not { ValueKind: JsonValueKind.Object } value ||
+            !value.TryGetProperty("grantId", out var grant) || grant.ValueKind != JsonValueKind.String ||
+            grant.GetString() is not { Length: > 0 and <= 500 } id ||
+            !value.TryGetProperty("formula", out var formula) || formula.ValueKind != JsonValueKind.String)
+            return null;
+        var kind = formula.GetString();
+        int? rate = null;
+        if (value.TryGetProperty("perLevelBonus", out var raw) && raw.ValueKind != JsonValueKind.Null)
+        {
+            if (raw.ValueKind != JsonValueKind.Number || !raw.TryGetInt32(out var amount)) return null;
+            rate = amount;
+        }
+        return kind switch
+        {
+            "per-character-level" when rate is > 0 and <= 1_000_000 => new(id, kind, rate),
+            "half-character-level-minimum-one" when rate is null => new(id, kind, null),
+            _ => null
+        };
+    }
+
+    public static VerifiedOriginNumericCoverage? CheckCoverage(
+        VerifiedOriginNumericCoverage? coverage, JsonElement? raw, VerifiedOriginHitPointContribution? parsed) =>
+        raw is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } && parsed is null && coverage is not null
+            ? coverage with { MaximumHitPoints = false } : coverage;
+}
 
 /// <summary>Read only typed fixed bonuses from a fresh matched Origin evaluation.</summary>
 public sealed record VerifiedOriginSkillModifier(
