@@ -234,6 +234,10 @@ function renderSpellcastingResources(
                     : "-";
         const valueElement = createElement("span", "dd-definition-row__value", value);
         row.append(label, valueElement);
+        if (!configured && resource.maximum !== undefined) {
+            row.append(createElement("span", "dd-routine-meta",
+                "Balance not initialized. Set a starting balance or initialize to the displayed capacity."));
+        }
 
         if (resource.recoveryProcedureKey !== undefined) {
             row.append(createElement(
@@ -284,6 +288,17 @@ function renderSpellcastingResources(
                 control.onSetResource!(resource.key, parsed);
             });
             editor.append(input, save);
+            // A saved zero represents expenditure, never an uninitialized pool.
+            if (!configured && resource.maximum !== undefined &&
+                Number.isSafeInteger(resource.maximum) && resource.maximum >= 0) {
+                const maximum = resource.maximum;
+                const initialize = createElement("button", "dd-button dd-button--secondary",
+                    "Initialize to Maximum") as HTMLButtonElement;
+                initialize.type = "button";
+                initialize.disabled = save.disabled;
+                initialize.addEventListener("click", () => control.onSetResource!(resource.key, maximum));
+                editor.append(initialize);
+            }
             if (configured && resource.maximum !== undefined) {
                 if (control.onSpendResource !== undefined) {
                     const spend = createElement(
@@ -295,12 +310,11 @@ function renderSpellcastingResources(
                         control.onSpendResource!(resource.key, 1));
                     editor.append(spend);
                 }
-                const rest = resource.recoveryProcedureKey === "short-or-long-rest"
-                    ? "short-rest"
-                    : resource.recoveryProcedureKey === "long-rest"
-                        ? "long-rest"
-                        : null;
-                if (rest !== null && control.onRecoverResource !== undefined) {
+                const rests: ("short-rest" | "long-rest")[] =
+                    resource.recoveryProcedureKey === "short-or-long-rest" ? ["short-rest", "long-rest"] :
+                    resource.recoveryProcedureKey === "short-rest" ? ["short-rest"] :
+                    resource.recoveryProcedureKey === "long-rest" ? ["long-rest"] : [];
+                for (const rest of control.onRecoverResource !== undefined ? rests : []) {
                     const recover = createElement(
                         "button", "dd-button dd-button--secondary",
                         rest === "short-rest" ? "Recover Resource (Short Rest)" :
