@@ -54,23 +54,23 @@ export function renderArmorClassQuickCard(
     card.setAttribute("data-armor-class-card", "true");
 
     card.append(renderSplitStat({
-        label: "Armor Class",
+        label: qualifiedLabel("Armor Class", primary),
         primaryValue: primary === undefined ? "-" : formatMechanicalValue(primary),
         primaryAttributes: metricAttributes(primary, ARMOR_CLASS_SCAFFOLD[0]),
         className: "dd-armor-class__presentation",
         secondary: [
             {
-                label: "Touch AC",
+                label: qualifiedLabel("Touch AC", touch),
                 value: touch === undefined ? "-" : formatMechanicalValue(touch),
                 attributes: metricAttributes(touch, ARMOR_CLASS_SCAFFOLD[1])
             },
             {
-                label: "Flat-Footed AC",
+                label: qualifiedLabel("Flat-Footed AC", flatFooted),
                 value: flatFooted === undefined ? "-" : formatMechanicalValue(flatFooted),
                 attributes: metricAttributes(flatFooted, ARMOR_CLASS_SCAFFOLD[2])
             },
             ...(touchFlatFooted === undefined ? [] : [{
-                label: "Touch Flat-Footed AC",
+                label: qualifiedLabel("Touch Flat-Footed AC", touchFlatFooted),
                 value: formatMechanicalValue(touchFlatFooted),
                 attributes: metricAttributes(touchFlatFooted, ARMOR_CLASS_SCAFFOLD[3])
             }])
@@ -95,7 +95,7 @@ export function renderArmorClassCombatCard(
     const card = createElement("article", "dd-combat-band__ac");
     card.setAttribute("data-armor-class-card", "true");
     card.setAttribute("data-armor-class-location", "combat");
-    card.append(createElement("h3", "dd-combat-band__heading", "Armor Class"));
+    card.append(createElement("h3", "dd-combat-band__heading", qualifiedLabel("Armor Class", primary)));
 
     const layout = createElement("div", "dd-combat-ac__layout");
     const shield = createElement("div", "dd-combat-ac__shield");
@@ -172,7 +172,7 @@ function renderArmorClassSecondary(
         row.setAttribute(name, attribute);
     }
     row.append(
-        createElement("span", "dd-combat-ac__secondary-label", label),
+        createElement("span", "dd-combat-ac__secondary-label", qualifiedLabel(label, value)),
         createElement(
             "strong",
             "dd-combat-ac__secondary-value",
@@ -251,6 +251,10 @@ function findPrimaryArmorClassValue(
         if (primary !== undefined) return primary;
     }
     return findScaffoldValue(values, ARMOR_CLASS_SCAFFOLD[0], usedKeys);
+}
+
+function qualifiedLabel(label: string, value: CalculatedMechanicalValueView | undefined): string {
+    return value?.label.endsWith(" (baseline)") ? label + " (baseline)" : label;
 }
 
 function metricAttributes(

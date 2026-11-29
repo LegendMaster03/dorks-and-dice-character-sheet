@@ -264,6 +264,19 @@ def run_browser():
         assert cooking["effectiveValue"] == 0, cooking
         assert cooking["activityCheckModifier"] == 2, cooking
         assert cooking["activityCheckAbility"] == "intelligence", cooking
+        # A transient task read uses a different ability without changing
+        # persistent level, ordinary Skill defaults, or the saved declaration.
+        before_task = request(page, "before-transient-task", char_api + "/state")
+        transient = request(page, "transient-cooking", char_api + "/presentation?" +
+            urlencode({"taskTrainingKey": "competency.cooking", "taskAbility": "strength"}))["mechanics"]
+        cooking = next(x for x in transient["competencies"]["entries"] if x["key"] == "competency.cooking")
+        assert cooking["effectiveValue"] == 0 and cooking["activityCheckModifier"] == 0, cooking
+        assert cooking["activityCheckAbility"] == "strength", cooking
+        after_task = request(page, "after-transient-task", char_api + "/state")
+        assert before_task["rulesInputs"] == after_task["rulesInputs"], after_task
+        ordinary = presentation("ordinary-cooking-after-task")
+        cooking = next(x for x in ordinary["competencies"]["entries"] if x["key"] == "competency.cooking")
+        assert cooking["activityCheckAbility"] == "intelligence" and cooking["activityCheckModifier"] == 2, cooking
         event("competency-task-ability-native-calculation", True)
 
         request(page, "initialize-pact-magic", char_api + "/state/rules-inputs", "PUT",
