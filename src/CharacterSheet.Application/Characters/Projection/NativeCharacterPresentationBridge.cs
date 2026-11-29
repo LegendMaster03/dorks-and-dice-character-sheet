@@ -353,9 +353,11 @@ public static class NativeCharacterPresentationBridge
         var unmodeledNativeConditions = state?.Conditions.Any(condition =>
             condition.RuleConceptKey is { } key && key.StartsWith("condition.", StringComparison.Ordinal) &&
             !isolatesConditionValues) == true;
-        var unmodeledSelections = routineStateUnavailable || unknownFoundation ||
-            unmodeledNativeConditions ||
-            state?.RulesInputs?.Any(input => input.Kind is not (
+        // Other saved routine facts and malformed option slots are not
+        // dependencies of the native base-score calculation. Class-option
+        // configuration reports its own errors; unidentified effects remain
+        // table-adjudicated rather than withholding every statistic.
+        var manualRulesInputs = state?.RulesInputs?.Any(input => input.Kind is not (
                 CharacterRulesInputKinds.Resource or
                 CharacterRulesInputKinds.CompetencyRank or
                 CharacterRulesInputKinds.Training or
@@ -363,9 +365,10 @@ public static class NativeCharacterPresentationBridge
                 CharacterRulesInputKinds.Choice) &&
                 !(input.Kind == CharacterRulesInputKinds.BooleanFact &&
                     (input.Key == CharacterStartingEquipmentReceipt.Key || input.Key == "inspiration")) &&
-                !(input.Kind == CharacterRulesInputKinds.IntegerFact && IsManualDefenseKey(input.Key))) == true ||
-            nativeChoices.HasUnmappedChoices ||
-            build.BaseAbilityScoreInputs.Count != abilities.Count;
+                !(input.Kind == CharacterRulesInputKinds.IntegerFact && IsManualDefenseKey(input.Key))) == true;
+        var unmodeledSelections = routineStateUnavailable || unknownFoundation ||
+            unmodeledNativeConditions || build.BaseAbilityScoreInputs.Count != abilities.Count;
+        var manualRuleBaseline = manualRulesInputs || nativeChoices.HasUnmappedChoices;
         var abilityUnresolved = unmodeledSelections || hasCommittedOrigin && coverage?.AbilityScores != true;
         var savesUnresolved = abilityUnresolved || hasCommittedOrigin && coverage?.SavingThrows != true;
         var initiativeUnresolved = abilityUnresolved || hasCommittedOrigin && coverage?.Initiative != true;
@@ -374,7 +377,8 @@ public static class NativeCharacterPresentationBridge
         // produce a native check baseline without certifying composition.
         // An unknown Origin contribution or unknown training identity remains
         // a genuine dependency; no missing rank or modifier is fabricated.
-        var trainingBaseline = !verifiedTraining && (hasCommittedOrigin || lifeExperiencePending || unknownTraining);
+        var trainingBaseline = manualRuleBaseline ||
+            !verifiedTraining && (hasCommittedOrigin || lifeExperiencePending || unknownTraining);
         // Unknown source grants/legacy training identities qualify the
         // baseline, not every otherwise supported check. Core still withholds
         // individual totals whose governing ability or native rule is missing.
@@ -405,7 +409,7 @@ public static class NativeCharacterPresentationBridge
             if (components.ContainsKey("size"))
             {
                 defenseContributions = components;
-                defenseBaseline = verifiedDefense is null || manualDefenseInputs.Length > 0 || manualEquipment;
+                defenseBaseline = verifiedDefense is null || manualDefenseInputs.Length > 0 || manualEquipment || manualRuleBaseline;
             }
         }
 
@@ -694,6 +698,8 @@ public static class NativeCharacterPresentationBridge
         if (routineStateUnavailable) diagnosticCodes.Add("missing-input:routine-state");
         if (manualEquipment) diagnosticCodes.Add("manual-adjudication:equipment");
         if (manualConditions) diagnosticCodes.Add("manual-adjudication:conditions");
+        if (manualRulesInputs) diagnosticCodes.Add("manual-adjudication:unmapped-rules-inputs");
+        if (nativeChoices.HasUnmappedChoices) diagnosticCodes.Add("native-option:invalid-saved-choice");
         if (invalidHitPointHistory) diagnosticCodes.Add("missing-input:invalid-hit-point-history");
         if (lifeExperiencePending && !verifiedTraining) diagnosticCodes.Add(sourceGrants.Length > 0
             ? "life-experiences:source-training-resolved-composition-pending"
@@ -711,7 +717,7 @@ public static class NativeCharacterPresentationBridge
             foreach (var issue in nativeIssues)
                 if (ReadText(issue, "code") is { Length: > 0 } code)
                     diagnosticCodes.Add("native-projection:" + code);
-        var partial = hasCommittedOrigin || unmodeledSelections || manualEquipment || defenseBaseline ||
+        var partial = hasCommittedOrigin || unmodeledSelections || manualRuleBaseline || manualEquipment || defenseBaseline ||
             manualConditions || trainingUnresolved || trainingBaseline || unknownTraining ||
             invalidHitPointHistory ||
             ReadText(projection, "status") != "resolved" ||
@@ -719,7 +725,9 @@ public static class NativeCharacterPresentationBridge
             (projection["requiredChoices"] is JsonArray choices && choices.Count != 0);
         return new(partial ? "partial" : "resolved", mechanics,
             partial
-                ? hasCommittedOrigin
+                ? manualRuleBaseline
+                    ? "Calculated values exclude unmapped routine effects or invalid class choices. Review those inputs and adjudicate any missing effects."
+                    : hasCommittedOrigin
                     ? originRevisionUnverified
                         ? "The verified Origin revision is missing, invalid, or does not match the committed Origin. Origin-dependent values are withheld pending revalidation."
                         : originCatalogChanged
