@@ -25,14 +25,19 @@ public sealed class NativeCharacterPresentationBridgeTests
     [Fact]
     public async Task ManualTrainingAndUpbringingAloneReachNativeProjection()
     {
-        var gateway = new FixtureGateway();
+        var gateway = new FixtureGateway { IncludeCompetencyLevelMetadata = true };
         var build = Build();
         var state = new CharacterStateView(build.CharacterId, false, null,
             new CharacterDeathSavesView(0, 0), [], [], [],
             RulesInputs: [new(Guid.NewGuid(), CharacterRulesInputKinds.CompetencyRank,
                 "competency.alchemy", 3, null, null, Now, Now)]);
         var manual = await NativeCharacterPresentationBridge.ProjectAsync(gateway, build, state, CancellationToken.None);
-        Assert.Equal(3, manual.Mechanics!.Competencies!.Entries.Single(x => x.Key == "competency.alchemy").EffectiveValue);
+        var manualAlchemy = manual.Mechanics!.Competencies!.Entries.Single(x => x.Key == "competency.alchemy");
+        Assert.Equal(3, manualAlchemy.EffectiveValue);
+        Assert.Equal("Core-defined test name", manualAlchemy.LevelName);
+        Assert.Equal(9, manualAlchemy.MaximumLevel);
+        Assert.Equal(7, manualAlchemy.MaximumAllocatedRanks);
+        Assert.Equal(2, manualAlchemy.EarnedRanks);
         var life = JsonNode.Parse("""
             {"rulesetId":"first-party-001","result":{"resolvedTrainingGrants":[
               {"kind":"skill-training","targetId":"skill.arcana","proficient":true,
@@ -53,7 +58,11 @@ public sealed class NativeCharacterPresentationBridgeTests
         var applied = await NativeCharacterPresentationBridge.ProjectAsync(gateway,
             build with { UpbringingId = "upbringing.test" }, state with { RulesInputs = [] },
             CancellationToken.None, savedLifeTraining: life);
-        Assert.Equal("0 (baseline)", applied.Mechanics!.Competencies!.Entries.Single(x => x.Key == "competency.alchemy").FormattedValue);
+        var unresolved = applied.Mechanics!.Competencies!.Entries.Single(x => x.Key == "competency.alchemy");
+        Assert.Equal("0 (baseline)", unresolved.FormattedValue);
+        Assert.Null(unresolved.LevelName);
+        Assert.Null(unresolved.MaximumAllocatedRanks);
+        Assert.Null(unresolved.EarnedRanks);
         Assert.Contains("life-experiences:applied-training-unresolved", applied.Diagnostics!);
     }
 
@@ -997,6 +1006,7 @@ public sealed class NativeCharacterPresentationBridgeTests
         public bool IncludeSkillModifierComposition { get; init; }
         public JsonElement LastSkillModifiers { get; private set; }
         public bool IncludeCompetencyComposition { get; init; }
+        public bool IncludeCompetencyLevelMetadata { get; init; }
         public int LastCompetencyAllocatedRanks { get; private set; }
         public bool LastCompetencyAllocatedProficiency { get; private set; }
         public JsonElement LastCompetencyGrants { get; private set; }
@@ -1111,6 +1121,13 @@ public sealed class NativeCharacterPresentationBridgeTests
             LastCompetencyAllocatedRanks = alchemy.GetProperty("ranks").GetInt32();
             LastCompetencyAllocatedProficiency = alchemy.GetProperty("proficient").GetBoolean();
             LastCompetencyGrants = request.GetProperty("earnedCompetencyTraining").Clone();
+            if (IncludeCompetencyLevelMetadata)
+            {
+                projection["values"]!["competency.alchemy.level"]!["levelName"] = "Core-defined test name";
+                projection["values"]!["competency.alchemy.level"]!["maximumLevel"] = 9;
+                projection["values"]!["competency.alchemy.allocation-maximum"] = JsonNode.Parse("""{"status":"resolved","value":7}""");
+                projection["values"]!["competency.alchemy.earned-ranks"] = JsonNode.Parse("""{"status":"resolved","value":2}""");
+            }
             LastSkillModifiers = request.GetProperty("earnedSkillModifiers").Clone();
             var arcana = request.GetProperty("skills").GetProperty("skill.arcana");
             LastSkillRanks = arcana.GetProperty("ranks").GetInt32();

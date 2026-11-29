@@ -129,6 +129,10 @@ export interface CompetencyView extends CalculatedMechanicalValueView {
     presentationCategory?: CompetencyPresentationCategory;
     rankInputKey?: string;
     allocatedRanks?: number;
+    levelName?: string;
+    maximumLevel?: number;
+    maximumAllocatedRanks?: number;
+    earnedRanks?: number;
     activityCheckModifier?: number;
     trainingDependency?: string;
     activityCheckAbility?: string;

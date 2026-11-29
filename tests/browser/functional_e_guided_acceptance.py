@@ -399,6 +399,41 @@ def run_browser():
         assert cooking["activityCheckAbility"] == "intelligence" and cooking["activityCheckModifier"] == 2, cooking
         event("competency-task-ability-native-calculation", True)
 
+        if os.environ.get("COMPETENCY_LEVEL_PROGRESSION") == "1":
+            assert cooking["levelName"] == "Untrained", cooking
+            assert cooking["maximumLevel"] == 6 and cooking["maximumAllocatedRanks"] == 6, cooking
+            assert cooking["earnedRanks"] == 0, cooking
+            ranks_url = char_api + "/state/rules-inputs"
+            ranks_body = {"kind": "competencyRank", "key": "competency.cooking", "integerValue": 7}
+            before_ranks = request(page, "competency-before-invalid-rank", char_api + "/state")
+            request(page, "competency-reject-over-cap", ranks_url, "PUT", ranks_body, 400)
+            after_ranks = request(page, "competency-after-invalid-rank", char_api + "/state")
+            assert before_ranks["rulesInputs"] == after_ranks["rulesInputs"], after_ranks
+            ranks_body["integerValue"] = 6
+            request(page, "competency-allocate-at-cap", ranks_url, "PUT", ranks_body, 200)
+            capped = next(x for x in presentation("competency-at-cap")["competencies"]["entries"]
+                          if x["key"] == "competency.cooking")
+            assert capped["effectiveValue"] == 6 and capped["levelName"] == "Grandmaster", capped
+            assert capped["allocatedRanks"] == 6 and capped["maximumAllocatedRanks"] == 6, capped
+            assert capped["activityCheckModifier"] == 8, capped
+            page.reload()
+            page.locator('[data-character-sheet-state="rich-character"]').wait_for()
+            disclosure = page.locator('[data-competency-disclosure="competency.cooking"]')
+            expect(disclosure.locator(".dd-competency-row__state")).to_have_text("Grandmaster")
+            if disclosure.get_attribute("open") is None:
+                disclosure.locator("summary").first.click()
+            level_fact = disclosure.locator(".dd-competency-fact").filter(
+                has=page.get_by_text("Level", exact=True))
+            expect(level_fact.locator("dd")).to_have_text("6")
+            expect(disclosure.locator('input[type="number"]')).to_have_attribute("max", "6")
+            snapshot("functional-e-competency-level-and-cap")
+            request(page, "competency-clear-allocation", ranks_url + "/competencyRank?" +
+                    urlencode({"key": "competency.cooking"}), "DELETE", expected=200)
+            cleared = next(x for x in presentation("competency-cleared")["competencies"]["entries"]
+                           if x["key"] == "competency.cooking")
+            assert cleared["effectiveValue"] == 0 and cleared["levelName"] == "Untrained", cleared
+            event("core-owned-competency-level-and-allocation-limit", True)
+
         request(page, "initialize-pact-magic", char_api + "/state/rules-inputs", "PUT",
                 {"kind": "resource", "key": "resource.pact-magic", "integerValue": 1}, 200)
         for rest in ("short-rest", "long-rest"):

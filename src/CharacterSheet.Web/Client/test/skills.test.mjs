@@ -594,3 +594,49 @@ test("category routing remains generic and does not parse tool or Craft names", 
     const mechanicsSource = await readFile(new URL("../src/ui/character-mechanics.ts", import.meta.url), "utf8");
     assert.doesNotMatch(mechanicsSource, /Craft\s*\(|Smith's Tools|\bKit\b|\bSupplies\b/);
 });
+
+
+test("native Competency uses Core level name and remaining allocation maximum", () => {
+    let saved = null;
+    const card = renderCompetenciesCard([standalone(competency("competency.smithing", "Smithing", "3", {
+        ranks: 3, allocatedRanks: 1, training: "Proficient", supportsRanks: true,
+        rankInputKey: "competency.smithing", levelName: "Expert", maximumLevel: 6,
+        maximumAllocatedRanks: 4, earnedRanks: 2
+    }))], { onSetRank(key, value) { saved = [key, value]; } });
+    assert.equal(byClass(card, "dd-competency-row__state")[0].textContent, "Expert");
+    assert.match(visibleText(card), /Level\s+3/);
+    assert.match(visibleText(card), /Maximum level\s+6/);
+    assert.match(visibleText(card), /Allocated ranks\s+1/);
+    assert.match(visibleText(card), /Earned ranks\s+2/);
+    const editor = byAttribute(card, "data-competency-rank-editor", "competency.smithing")[0];
+    const input = walk(editor).find(node => node.tagName === "INPUT");
+    const save = walk(editor).find(node => node.tagName === "BUTTON");
+    assert.equal(input.max, "4");
+    input.value = "5";
+    save.dispatch("click");
+    assert.equal(saved, null);
+    input.value = "4";
+    save.dispatch("click");
+    assert.deepEqual(saved, ["competency.smithing", 4]);
+    const missing = renderCompetenciesCard([standalone(competency("competency.smithing", "Smithing", "3", {
+        ranks: 3, supportsRanks: true, rankInputKey: "competency.smithing"
+    }))], { onSetRank() { throw new Error("missing Core cap"); } });
+    assert.equal(byClass(missing, "dd-competency-row__state")[0].textContent, "Unresolved");
+    assert.equal(byAttribute(missing, "data-competency-rank-editor", "competency.smithing").length, 0);
+});
+
+
+test("unresolved native training cannot present a definitive named level or editable cap", () => {
+    let cleared = null;
+    const card = renderCompetenciesCard([standalone(competency("competency.smithing", "Smithing", "3", {
+        ranks: 3, allocatedRanks: 1, supportsRanks: true, rankInputKey: "competency.smithing",
+        levelName: "Expert", maximumLevel: 6, maximumAllocatedRanks: 4,
+        trainingDependency: "An earned source is unresolved."
+    }))], { onSetRank() { throw new Error("unresolved allocation"); }, onClearRank(key) { cleared = key; } });
+    assert.equal(byClass(card, "dd-competency-row__state")[0].textContent, "Unresolved");
+    assert.match(visibleText(card), /Level\s+3 \(provisional\)/);
+    assert.match(visibleText(card), /An earned source is unresolved/);
+    assert.equal(byAttribute(card, "data-competency-rank-editor", "competency.smithing").length, 0);
+    walk(card).find(node => node.tagName === "BUTTON" && node.textContent === "Clear allocation").dispatch("click");
+    assert.equal(cleared, "competency.smithing");
+});
