@@ -153,7 +153,9 @@ public static class NativeCharacterPresentationBridge
         long? committedOriginRevision = null,
         bool routineStateUnavailable = false,
         VerifiedPrimaryProjectionInputs? verifiedInputs = null,
-        JsonObject? savedLifeTraining = null)
+        JsonObject? savedLifeTraining = null,
+        string? taskTrainingKey = null,
+        string? taskAbility = null)
     {
         ArgumentNullException.ThrowIfNull(gateway);
         ArgumentNullException.ThrowIfNull(build);
@@ -381,8 +383,18 @@ public static class NativeCharacterPresentationBridge
                 ids.Contains(input.Key[prefix.Length..]) &&
                 Abilities.Contains(input.TextValue, StringComparer.Ordinal))
                 .ToDictionary(input => input.Key[prefix.Length..], input => input.TextValue!, StringComparer.Ordinal);
-        var declaredSkillAbilities = ReadTaskAbilities("native-skill-ability.", skillIds);
+        // Ordinary Skills always use their authored governing ability. Old
+        // saved task declarations are not silently applied to unrelated checks.
+        var declaredSkillAbilities = new Dictionary<string, string>(StringComparer.Ordinal);
+        // Retain the previous explicit activity projection for existing API
+        // consumers; the ordinary UI no longer saves these declarations.
         var declaredCompetencyAbilities = ReadTaskAbilities("native-competency-ability.", competencyIds);
+        if (taskTrainingKey is not null && taskAbility is not null &&
+            Abilities.Contains(taskAbility, StringComparer.Ordinal))
+        {
+            if (skillIds.Contains(taskTrainingKey)) declaredSkillAbilities[taskTrainingKey] = taskAbility;
+            if (competencyIds.Contains(taskTrainingKey)) declaredCompetencyAbilities[taskTrainingKey] = taskAbility;
+        }
         var skills = skillIds.ToDictionary(id => id,
             id => (object)new VerifiedPrimaryTrainingInput(storedRanks.GetValueOrDefault(id),
                 trained.Contains(id), Ability: declaredSkillAbilities.GetValueOrDefault(id)),

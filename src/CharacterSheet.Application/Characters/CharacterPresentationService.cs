@@ -19,7 +19,9 @@ public sealed class CharacterPresentationService(
 {
     public async Task<CharacterPresentationResult> GetAsync(
         Guid characterId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? taskTrainingKey = null,
+        string? taskAbility = null)
     {
         var buildResult = await buildService.GetAsync(characterId, cancellationToken);
         if (buildResult.Status != CharacterBuildAccessStatus.Ready || buildResult.View is null)
@@ -201,7 +203,8 @@ public sealed class CharacterPresentationService(
                 originProjection: verifiedOrigin,
                 committedOriginRevision: origin.SavedState?.Revision,
                 routineStateUnavailable: state is null,
-                savedLifeTraining: savedLifeTraining);
+                savedLifeTraining: savedLifeTraining,
+                taskTrainingKey: taskTrainingKey, taskAbility: taskAbility);
             diagnostics.AddRange(projection.Diagnostics ?? []);
         }
         catch (Exception exception) when (exception is RulesCoreGatewayException
