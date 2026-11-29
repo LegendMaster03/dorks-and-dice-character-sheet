@@ -450,19 +450,24 @@ foreach (var (origin, classId, level, expectedHp, expectedProf) in new[]
     var sheetResult = await NativeCharacterPresentationBridge.ProjectAsync(
         gateway, primary, routine, CancellationToken.None, true, context, 1);
     var rawImprovementUnresolved = classId == "class.warlock" && level == 5;
-    Ensure(rawImprovementUnresolved
+    // Older historical smoke pins still use the original response contract.
+    var hasProvisionalContract = typeof(NativeCharacterRequest).GetProperty("IncludeProvisionalAbilityValues") is not null;
+    var withholdsAllocation = rawImprovementUnresolved && !hasProvisionalContract;
+    Ensure(withholdsAllocation
         ? sheetResult.Mechanics?.AbilityValues is null &&
             sheetResult.Diagnostics?.Contains("unverified-authority:class-ability-allocation") == true
-        : sheetResult.Mechanics?.AbilityValues?.Any(v => v.Key == "strength" && Equals(v.EffectiveValue, 14)) == true,
+        : sheetResult.Mechanics?.AbilityValues?.Any(v => v.Key == "strength" && Equals(v.EffectiveValue, 14)) == true &&
+            (!rawImprovementUnresolved || sheetResult.Diagnostics?.Contains("provisional:class-ability-allocation") == true),
         "Raw creation scores were not distinguished from composed effective values");
-    Ensure(rawImprovementUnresolved
+    Ensure(withholdsAllocation
         ? sheetResult.Mechanics?.HealthTracks?.Single().Maximum is null
         : Equals(sheetResult.Mechanics?.HealthTracks?.Single().Maximum, expectedHp),
         "Native primary maximum HP did not respect ability allocation coverage");
     Ensure(Equals(sheetResult.Mechanics?.HealthTracks?.Single().Current, 5), "Persisted current HP was lost");
     Ensure(Equals(sheetResult.Mechanics?.Training?.SingleOrDefault()?.EffectiveValue, expectedProf),
         "Sheet fabricated or lost native proficiency");
-    Ensure(sheetResult.Mechanics?.Competencies?.Entries.All(x => x.FormattedValue == "Unresolved") == true,
+    Ensure(sheetResult.Mechanics?.Competencies?.Entries.All(x =>
+        x.FormattedValue == "Unresolved" || x.FormattedValue?.EndsWith(" (baseline)", StringComparison.Ordinal) == true) == true,
         "Incomplete Life Experiences must not be converted into authoritative training totals");
     var badRoutine = routine with
     {
@@ -473,11 +478,11 @@ foreach (var (origin, classId, level, expectedHp, expectedProf) in new[]
         gateway, primary, badRoutine, CancellationToken.None, true, context, 1);
     Ensure(bad.Mechanics?.HealthTracks?.Single().Maximum is null &&
         Equals(bad.Mechanics?.HealthTracks?.Single().Current, 5) &&
-        (rawImprovementUnresolved || bad.Mechanics?.AbilityValues is not null),
+        (withholdsAllocation || bad.Mechanics?.AbilityValues is not null),
         "Invalid die occurrence erased unrelated values or exposed HP");
     var wetState = routine with { Conditions = [new(Guid.NewGuid(), "condition.wet", null, null, null, null, null, null, now, now)] };
     var wet = await NativeCharacterPresentationBridge.ProjectAsync(gateway, primary, wetState, CancellationToken.None, true, context, 1);
-    Ensure(rawImprovementUnresolved
+    Ensure(withholdsAllocation
         ? wet.Mechanics?.CombatFundamentals is null
         : Equals(wet.Mechanics?.CombatFundamentals?.Single().EffectiveValue, 1),
         "Wet erased independent initiative or hid an unresolved ability allocation");

@@ -74,7 +74,7 @@ export function createExperienceWorkflow(environment: HostEnvironment, character
             shell.append(createElement("p", undefined, busy || !error ? "Loading Life Experiences…" : "Life Experiences are unavailable."));
         } else if (mode === "equipment") {
             shell.append(preview ? renderExperienceEquipment({ evaluation: preview, catalog, draft, readOnly: true }) :
-                createElement("p", undefined, "Life Experiences equipment intentions: select both sources and review the current benefits."));
+                createElement("p", undefined, "Life Experiences equipment intentions: select a source and review its current benefits."));
         } else {
             shell.append(renderExperienceWorkspace({ characterId, catalog, draft, preview, readOnly: disabled,
                 decisionId: decision, navigate: id => { decision = id; query = ""; inspectedId = null; notify(); },

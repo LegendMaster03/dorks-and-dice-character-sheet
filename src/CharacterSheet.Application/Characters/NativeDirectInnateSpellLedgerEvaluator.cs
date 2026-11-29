@@ -90,8 +90,8 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
                 !scores.TryAdd(ability.AbilityKey, ability.Score))
                 return null;
         }
-        if (scores.Count != Abilities.Length)
-            return null;
+        // Fixed-use innate entitlements do not require all six ability scores.
+        // The native ledger checks the actual level and any formula dependencies.
 
         // Only native Class occurrences are currently covered by this
         // bootstrap slice. Do not guess how a custom/prestige progression,

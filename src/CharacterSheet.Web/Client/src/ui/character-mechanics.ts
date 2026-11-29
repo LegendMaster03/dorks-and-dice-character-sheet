@@ -128,6 +128,7 @@ export interface CompetencyView extends CalculatedMechanicalValueView {
     compatibilityMechanicKeys?: readonly string[];
     presentationCategory?: CompetencyPresentationCategory;
     rankInputKey?: string;
+    allocatedRanks?: number;
 }
 
 export interface CompetencyRelationshipView {
@@ -333,6 +334,7 @@ export interface NativeClassConfigurationView {
 
 export interface CharacterMechanicsView {
     nativeClassConfiguration?: NativeClassConfigurationView;
+    unavailableChecks?: readonly { key: string; label: string; reason: string }[];
     abilityValues?: readonly CalculatedMechanicalValueView[];
     inspiration?: CalculatedMechanicalValueView;
     passiveValues?: readonly CalculatedMechanicalValueView[];

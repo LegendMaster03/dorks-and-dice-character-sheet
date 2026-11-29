@@ -1467,13 +1467,17 @@ test("native resource actions expose spend and supported recovery without claimi
     const buttons = byTag(resource, "button");
     const spend = buttons.find(button => button.textContent === "Spend 1");
     const recover = buttons.find(button => button.textContent === "Recover Resource (Short Rest)");
+    const longRest = buttons.find(button => button.textContent === "Recover Resource (Long Rest)");
     assert.ok(spend);
     assert.ok(recover);
+    assert.ok(longRest);
     spend.dispatchEvent({ type: "click" });
     recover.dispatchEvent({ type: "click" });
+    longRest.dispatchEvent({ type: "click" });
     assert.deepEqual(actions, [
         ["spend", "resource.pact-magic", 1],
-        ["recover", "resource.pact-magic", "short-rest"]
+        ["recover", "resource.pact-magic", "short-rest"],
+        ["recover", "resource.pact-magic", "long-rest"]
     ]);
 });
 
@@ -2174,7 +2178,39 @@ test("ordinary checks only use resolved numeric modifiers and skip family contai
     assert.deepEqual(targets.map(x => [x.key, x.modifier]), [
         ["ability:strength", 4], ["save:save.will", -1], ["initiative", 3], ["training:skill.athletics", 5]
     ]);
-    assert.equal(renderOrdinaryChecks(null, async () => "normal"), null);
+    const unavailable = renderOrdinaryChecks(null, async () => "normal");
+    assert.match(visibleText(unavailable), /Roll a Check/);
+    assert.match(visibleText(unavailable), /loading or unavailable/);
+    assert.equal(byTag(unavailable, "button").length, 0);
+    const unresolved = renderOrdinaryChecks({}, async () => "normal");
+    assert.match(visibleText(unresolved), /No numeric check modifiers/);
+    assert.equal(byTag(unresolved, "button").length, 0);
+    assert.equal(ordinaryCheckTargets({
+        combatFundamentals: [{ key: "initiative", label: "Initiative", effectiveValue: 0 }]
+    })[0].modifier, 0);
+});
+
+test("task ability editor excludes composite parents and supports clearing an individual declaration", () => {
+    const changes = [];
+    const panel = renderOrdinaryChecks({
+        competencies: { entries: [
+            { key: "skill.stealth", label: "Stealth", effectiveValue: 4, childCompetencyKeys: ["skill.hide", "skill.move-silently"] },
+            { key: "skill.hide", label: "Hide", effectiveValue: 4, governingAbility: "dexterity" },
+            { key: "skill.move-silently", label: "Move Silently", effectiveValue: "—" },
+            { key: "competency.cooking", label: "Cooking", effectiveValue: "—" }
+        ], relationships: [{ parentKey: "skill.stealth", componentKeys: ["skill.hide", "skill.move-silently"] }] }
+    }, async () => "normal", (key, ability) => changes.push([key, ability]));
+    const task = byAttribute(panel, "aria-label", "Skill or Competency task")[0];
+    const ability = byAttribute(panel, "aria-label", "Task ability")[0];
+    assert.deepEqual(byTag(task, "option").map(option => option.value),
+        ["skill.hide", "skill.move-silently", "competency.cooking"]);
+    assert.equal(task.value, "skill.hide");
+    assert.equal(ability.value, "dexterity");
+    ability.value = "";
+    byTag(panel, "button").find(button => button.textContent === "Set task ability").dispatchEvent({ type: "click" });
+    ability.value = "wisdom";
+    byTag(panel, "button").find(button => button.textContent === "Set task ability").dispatchEvent({ type: "click" });
+    assert.deepEqual(changes, [["skill.hide", null], ["skill.hide", "wisdom"]]);
 });
 
 test("ordinary roll uses native condition selection and does not invent missing modifiers", async () => {

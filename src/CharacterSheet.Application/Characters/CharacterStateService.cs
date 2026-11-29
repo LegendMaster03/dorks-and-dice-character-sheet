@@ -364,6 +364,11 @@ public sealed class CharacterStateService(
         CancellationToken cancellationToken = default)
     {
         RejectSystemOwnedRulesInput(kind, key);
+        if (kind == CharacterRulesInputKinds.IntegerFact && key is not null &&
+            key.StartsWith("native-defense.", StringComparison.Ordinal) &&
+            (!NativeCharacterPresentationBridge.IsManualDefenseKey(key) ||
+             integerValue is null or < -1_000_000 or > 1_000_000))
+            throw new ArgumentException("Supply a supported defense contribution and bounded integer value.");
         return MutateAsync(
             characterId,
             (changedAt, token) => stateStore.SetRulesInputAsync(

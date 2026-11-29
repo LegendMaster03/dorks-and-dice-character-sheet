@@ -427,9 +427,10 @@ function renderRankEditor(
     input.min = "0";
     input.max = "2147483647";
     input.inputMode = "numeric";
-    input.value = typeof competency.ranks === "number"
-        && Number.isSafeInteger(competency.ranks)
-        ? String(competency.ranks)
+    const editableRanks = competency.allocatedRanks ?? competency.ranks;
+    input.value = typeof editableRanks === "number"
+        && Number.isSafeInteger(editableRanks)
+        ? String(editableRanks)
         : "";
     input.setAttribute("aria-label", `${competency.label} ranks`);
     input.addEventListener("input", () => input.setCustomValidity(""));
@@ -453,8 +454,8 @@ function renderRankEditor(
         },
         pending));
 
-    if (typeof competency.ranks === "number"
-        && Number.isSafeInteger(competency.ranks)
+    if (typeof editableRanks === "number"
+        && Number.isSafeInteger(editableRanks)
         && control.onClearRank !== undefined) {
         actions.append(createButton(
             "Clear",

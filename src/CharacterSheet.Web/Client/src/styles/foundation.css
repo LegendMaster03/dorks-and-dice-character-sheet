@@ -1439,6 +1439,22 @@ button.dd-inspiration__indicator[aria-pressed="true"] {
     background: var(--dd-sheet-surface-muted);
 }
 
+/* Long sense descriptions and source attribution need their own wrapping rows. */
+.dd-support-values[data-support-values-kind="senses"] .dd-support-scaffold__row:not(.dd-support-scaffold__row--empty),
+.dd-support-values [data-support-group="senses"] .dd-support-scaffold__row:not(.dd-support-scaffold__row--empty) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-content: stretch;
+    gap: 0.25rem;
+    align-items: start;
+}
+.dd-support-values[data-support-values-kind="senses"] .dd-support-scaffold__row > *,
+.dd-support-values [data-support-group="senses"] .dd-support-scaffold__row > * {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
 .dd-support-scaffold__row + .dd-support-scaffold__row {
     border-top: 1px solid var(--dd-sheet-border);
 }

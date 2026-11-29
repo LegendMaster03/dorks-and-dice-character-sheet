@@ -91,7 +91,7 @@ def run_browser():
             card = page.locator('[data-guided-builder-active-section="abilities"] [data-ability-key="' + key + '"]')
             card.get_by_label(name + " Base Score").fill("14")
             card.get_by_role("button", name="Set", exact=True).click()
-            expect(card.get_by_role("button", name="Replace", exact=True)).to_be_enabled()
+            expect(card.get_by_role("button", name="Replace", exact=True)).to_be_enabled(timeout=45000)
 
         step("class")
         configure.click()
@@ -148,7 +148,12 @@ def run_browser():
         page.locator('[data-sheet-mode-control="guided-close"]').click()
         panel = page.locator('[data-ordinary-checks="true"]')
         expect(panel).to_be_visible(timeout=45000)
-        panel.locator("summary").click()
+        # A loading panel is visible before the actual native check targets.
+        # Wait for the select to exist, then open idempotently.
+        expect(panel.get_by_label("Check or saving throw")).to_be_attached(timeout=45000)
+        if panel.get_attribute("open") is None:
+            panel.locator("summary").first.click()
+        expect(panel.get_by_label("Check or saving throw")).to_be_visible(timeout=45000)
         check = panel.get_by_label("Check or saving throw")
         result = panel.locator('[data-ordinary-check-result="true"]')
         for key, label in (("ability:strength", "Strength Check"),
@@ -174,13 +179,182 @@ def run_browser():
         page.reload()
         page.locator('[data-character-sheet-state="rich-character"]').wait_for()
         expect(panel).to_be_visible(timeout=45000)
-        panel.locator("summary").click()
+        # A loading panel is visible before the actual native check targets.
+        # Wait for the select to exist, then open idempotently.
+        expect(panel.get_by_label("Check or saving throw")).to_be_attached(timeout=45000)
+        if panel.get_attribute("open") is None:
+            panel.locator("summary").first.click()
+        expect(panel.get_by_label("Check or saving throw")).to_be_visible(timeout=45000)
         check.select_option("ability:strength")
         panel.get_by_label("Check roll mode").select_option("automatic")
         panel.get_by_role("button", name="Roll", exact=True).click()
         expect(result).to_contain_text("Disadvantage [", timeout=45000)
         event("ordinary-check-native-condition-mode", True)
         snapshot("functional-e-condition-check")
+
+        # Declared task checks remain usable independently of condition mode.
+        for mode, label in (("take-10", "Take 10"), ("take-20", "Take 20")):
+            panel.get_by_label("Check roll mode").select_option(mode)
+            panel.get_by_role("button", name="Roll", exact=True).click()
+            expect(result).to_contain_text(label + " + 0 = " + label.split()[1])
+        event("declared-take-checks", True)
+
+        # Verify native defense contribution and resource persistence through
+        # the actual authenticated character service, not mocked projections.
+        char_api = API + "/characters/" + ids["direct"]
+        def presentation(label):
+            return request(page, label, char_api + "/presentation")["mechanics"]
+
+        def armor(label):
+            return {v["key"]: v["effectiveValue"] for v in presentation(label)["defenses"]["values"]}
+
+        before = armor("medium-unarmored")
+        assert before == {"ac.normal": 12, "ac.touch": 12,
+                          "ac.flat-footed": 10, "ac.touch-flat-footed": 10}, before
+        request(page, "declared-armor", char_api + "/state/rules-inputs", "PUT",
+                {"kind": "integerFact", "key": "native-defense.armor", "integerValue": 4}, 200)
+        after = armor("declared-armor-projection")
+        assert after == {"ac.normal": 16, "ac.touch": 12,
+                         "ac.flat-footed": 14, "ac.touch-flat-footed": 10}, after
+        event("native-unarmored-and-manual-defense", True)
+
+        request(page, "cooking-task-ability", char_api + "/state/rules-inputs", "PUT",
+                {"kind": "choice", "key": "native-competency-ability.competency.cooking",
+                 "textValue": "intelligence"}, 200)
+        mechanics = presentation("declared-cooking-projection")
+        cooking = next(x for x in mechanics["competencies"]["entries"] if x["key"] == "competency.cooking")
+        assert cooking["effectiveValue"] == 2, cooking
+        event("competency-task-ability-native-calculation", True)
+
+        request(page, "initialize-pact-magic", char_api + "/state/rules-inputs", "PUT",
+                {"kind": "resource", "key": "resource.pact-magic", "integerValue": 1}, 200)
+        for rest in ("short-rest", "long-rest"):
+            request(page, "spend-pact-" + rest, char_api + "/state/resources/resolve", "POST",
+                    {"resourceId": "resource.pact-magic", "spend": 1}, 200)
+            page.reload()
+            page.locator('[data-character-sheet-state="rich-character"]').wait_for()
+            state = request(page, "zero-pact-" + rest, char_api + "/state")
+            assert any(x["key"] == "resource.pact-magic" and x["integerValue"] == 0
+                       for x in state["rulesInputs"]), state
+            request(page, "recover-pact-" + rest, char_api + "/state/resources/resolve", "POST",
+                    {"resourceId": "resource.pact-magic", "rest": rest}, 200)
+            state = request(page, "recovered-pact-" + rest, char_api + "/state")
+            assert any(x["key"] == "resource.pact-magic" and x["integerValue"] == 1
+                       for x in state["rulesInputs"]), state
+        event("pact-zero-reload-short-and-long-recovery", True)
+
+        # Owner state is valid input for independently supported native
+        # statistics even when a table is adjudicating item/condition effects.
+        inventory_url = char_api + "/state/inventory"
+        def primary(label):
+            view = presentation(label)
+            return {
+                "abilityValues": view["abilityValues"],
+                "savingThrows": view["savingThrows"],
+                "combatFundamentals": view["combatFundamentals"],
+                "movement": view.get("movement"),
+                "healthTracks": view.get("healthTracks"),
+                "training": {entry["key"]: entry["effectiveValue"]
+                             for entry in view["competencies"]["entries"]},
+                "defenses": {entry["key"]: entry["effectiveValue"]
+                             for entry in view["defenses"]["values"]},
+            }
+        expected_primary = primary("before-manual-state")
+        state = request(page, "manual-item-add", inventory_url, "POST",
+                        {"customName": "QA manual item", "quantity": 1}, 200)
+        item = next(x for x in state["inventoryItemOccurrences"] if x.get("customName") == "QA manual item")
+        for equipped, attuned in ((False, False), (True, False), (True, True), (False, True), (False, False)):
+            label = str(int(equipped)) + str(int(attuned))
+            request(page, "manual-item-" + label, inventory_url + "/" + item["id"], "PUT",
+                    {"quantity": 1, "isCarried": True, "isEquipped": equipped,
+                     "isAttuned": attuned, "containerOccurrenceId": None}, 200)
+            assert primary("manual-item-projection-" + label) == expected_primary
+        request(page, "manual-item-remove", inventory_url + "/" + item["id"], "DELETE")
+        assert primary("manual-item-removed-projection") == expected_primary
+        state = request(page, "manual-condition-add", conditions_url, "POST",
+                        {"customName": "QA table reminder"}, 200)
+        condition = next(x for x in state["conditions"] if x.get("customName") == "QA table reminder")
+        assert primary("manual-condition-projection") == expected_primary
+        page.reload()
+        page.locator('[data-character-sheet-state="rich-character"]').wait_for()
+        expect(check).to_be_attached(timeout=45000)
+        if panel.get_attribute("open") is None:
+            panel.locator("summary").first.click()
+        check.select_option("ability:strength")
+        panel.get_by_label("Check roll mode").select_option("automatic")
+        panel.get_by_role("button", name="Roll", exact=True).click()
+        expect(result).to_contain_text("player-declared roll mode", timeout=45000)
+        panel.get_by_label("Check roll mode").select_option("normal")
+        panel.get_by_role("button", name="Roll", exact=True).click()
+        expect(result).to_contain_text("Strength Check: d20")
+        request(page, "manual-condition-remove", conditions_url + "/" + condition["id"], "DELETE")
+        assert primary("manual-condition-removed-projection") == expected_primary
+        state = request(page, "native-condition-state", char_api + "/state")
+        poisoned = next(x for x in state["conditions"] if x.get("ruleConceptKey") == "condition.poisoned")
+        request(page, "native-condition-remove", conditions_url + "/" + poisoned["id"], "DELETE")
+        assert primary("native-condition-removed-projection") == expected_primary
+
+        # A linked condition whose native definition is unpublished must
+        # retain the baseline just like a manual reminder; known effects
+        # remain native, and automatic mode may not guess the missing effect.
+        state = request(page, "unpublished-condition-add", conditions_url, "POST",
+                        {"conceptKey": "condition.qa-unpublished"}, 200)
+        unpublished = next(x for x in state["conditions"] if x.get("ruleConceptKey") == "condition.qa-unpublished")
+        assert primary("unpublished-condition-projection") == expected_primary
+        view = request(page, "unpublished-condition-message", char_api + "/presentation")
+        assert "unavailable conditions" in view["mechanicsMessage"], view["mechanicsMessage"]
+        request(page, "unpublished-condition-remove", conditions_url + "/" + unpublished["id"], "DELETE")
+        assert primary("unpublished-condition-removed-projection") == expected_primary
+        page.reload()
+        page.locator('[data-character-sheet-state="rich-character"]').wait_for()
+        expect(check).to_be_attached(timeout=45000)
+        if panel.get_attribute("open") is None:
+            panel.locator("summary").first.click()
+        check.select_option("ability:strength")
+        panel.get_by_label("Check roll mode").select_option("automatic")
+        panel.get_by_role("button", name="Roll", exact=True).click()
+        expect(result).to_contain_text("Strength Check: d20")
+        event("independent-primary-stats-through-manual-state-and-condition-removal", True)
+
+        for key in ("skill.hide", "skill.move-silently"):
+            request(page, "declare-task-" + key, char_api + "/state/rules-inputs", "PUT",
+                    {"kind": "choice", "key": "native-skill-ability." + key,
+                     "textValue": "dexterity"}, 200)
+
+        # Exercise the saved-source integration with no source, each individual
+        # source, and both. Duplicate Intimidation is not two proficiencies.
+        life_url = char_api + "/life-experiences/draft"
+        for label, upbringing, background, intimidation in (
+                ("none", None, None, 2),
+                ("upbringing", "upbringing.giant-foundling", None, 4),
+                ("background", None, "background.soldier", 4),
+                ("both", "upbringing.giant-foundling", "background.soldier", 4)):
+            draft = request(page, "life-read-" + label, life_url)
+            request(page, "life-save-" + label, life_url, "PUT",
+                    {"expectedRevision": draft["revision"], "rulesetId": catalog["rulesetId"],
+                     "fingerprint": fingerprint,
+                     "proposal": {"upbringingId": upbringing, "backgroundId": background,
+                                  "selections": {}, "startingItemIds": {}}}, 200)
+            entries = {x["key"]: x for x in presentation("life-projection-" + label)["competencies"]["entries"]}
+            assert entries["skill.intimidation"]["effectiveValue"] == intimidation, entries["skill.intimidation"]
+            for key in ("skill.hide", "skill.move-silently", "competency.cooking"):
+                assert entries[key]["effectiveValue"] == 2, entries[key]
+        event("independent-life-experience-training-and-nested-skills", True)
+
+        # Retained invalid choice evidence must not discard otherwise valid
+        # fixed source benefits. It remains visible for explicit review.
+        draft = request(page, "life-read-stale-choice", life_url)
+        proposal = draft["proposal"]
+        proposal["selections"]["upbringing.giant-foundling/stale-choice"] = ["skill.insight"]
+        request(page, "life-save-stale-choice", life_url, "PUT",
+                {"expectedRevision": draft["revision"], "rulesetId": catalog["rulesetId"],
+                 "fingerprint": fingerprint, "proposal": proposal}, 200)
+        entries = {x["key"]: x for x in presentation("life-projection-stale-choice")["competencies"]["entries"]}
+        assert entries["skill.intimidation"]["effectiveValue"] == 4, entries["skill.intimidation"]
+        assert entries["skill.insight"]["effectiveValue"] == 2, entries["skill.insight"]
+        event("stale-life-choice-preserves-unaffected-training", True)
+
+
 
 
         def select_method(method_id):

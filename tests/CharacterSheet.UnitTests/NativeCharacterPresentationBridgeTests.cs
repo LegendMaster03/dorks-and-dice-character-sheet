@@ -393,8 +393,8 @@ public sealed class NativeCharacterPresentationBridgeTests
         Assert.Equal("partial", result.Status);
         Assert.Equal(14, Assert.Single(result.Mechanics!.AbilityValues!).EffectiveValue);
         Assert.Equal(2, Assert.Single(result.Mechanics.Training!).EffectiveValue);
-        Assert.All(result.Mechanics.Competencies!.Entries,
-            entry => Assert.Equal("Unresolved", entry.FormattedValue));
+        Assert.Equal("+3 (baseline)", result.Mechanics.Competencies!.Entries.First(e => e.Key == "skill.arcana").FormattedValue);
+        Assert.Equal("Unresolved", result.Mechanics.Competencies!.Entries.First(e => e.Key == "competency.alchemy").FormattedValue);
     }
 
     [Fact]
@@ -503,22 +503,46 @@ public sealed class NativeCharacterPresentationBridgeTests
     }
 
     [Fact]
-    public async Task MalformedNativeChoiceWithholdsIndependentNativeCalculations()
+    public async Task MalformedNativeChoicePreservesIndependentCalculationsButNotClassConfiguration()
     {
         var gateway = new FixtureGateway();
         var entry = new CharacterAdvancementEntryView(
             Guid.NewGuid(), 0, "class", "class.warlock", null, Now, Now, 1);
-        var state = new CharacterStateView(Guid.NewGuid(), false, null,
+        var build = Build(entry) with { BaseAbilityScoreInputs = [new BaseAbilityScoreInputView(Guid.NewGuid(), "strength", 14, Now, Now)] };
+        var state = new CharacterStateView(build.CharacterId, false, null,
             new CharacterDeathSavesView(0, 0), [], [], [],
             RulesInputs: [new CharacterRulesInputStateView(
                 Guid.NewGuid(), "choice", "native-option.", null, null,
                 "source:unknown", Now, Now)]);
         var result = await NativeCharacterPresentationBridge.ProjectAsync(
-            gateway, Build(entry), state, CancellationToken.None);
+            gateway, build, state, CancellationToken.None);
         Assert.Equal("partial", result.Status);
-        Assert.Null(result.Mechanics!.AbilityValues);
+        Assert.Equal(14, Assert.Single(result.Mechanics!.AbilityValues!).EffectiveValue);
+        Assert.Equal("unavailable", result.Mechanics.NativeClassConfiguration!.Status);
+        Assert.Contains("native-option:invalid-saved-choice", result.Diagnostics!);
         // Native class-level proficiency is independent of invalid class options.
         Assert.Equal(2, Assert.Single(result.Mechanics.Training!).EffectiveValue);
+    }
+
+    [Fact]
+    public async Task UnmappedRoutineFactsAndClassSkillDeclarationsDoNotEraseNativePrimaryValues()
+    {
+        var gateway = new FixtureGateway();
+        var entry = new CharacterAdvancementEntryView(Guid.NewGuid(), 0, "class", "class.warlock", null, Now, Now, 1);
+        var build = Build(entry) with { BaseAbilityScoreInputs = [
+            new BaseAbilityScoreInputView(Guid.NewGuid(), "strength", 14, Now, Now)] };
+        var state = new CharacterStateView(build.CharacterId, false, 5,
+            new CharacterDeathSavesView(0, 0), [], [], [],
+            RulesInputs: [
+                new CharacterRulesInputStateView(Guid.NewGuid(), "stringFact", "table.note", null, null, "Manual reminder", Now, Now),
+                new CharacterRulesInputStateView(Guid.NewGuid(), "classSkill", "skill.arcana", null, true, null, Now, Now)]);
+        var result = await NativeCharacterPresentationBridge.ProjectAsync(gateway, build, state, CancellationToken.None);
+        Assert.Equal("partial", result.Status);
+        Assert.Equal(14, Assert.Single(result.Mechanics!.AbilityValues!).EffectiveValue);
+        Assert.Equal(2, Assert.Single(result.Mechanics.Training!).EffectiveValue);
+        Assert.Equal(5, Assert.Single(result.Mechanics.HealthTracks!).Current);
+        Assert.Equal("+3 (baseline)", result.Mechanics.Competencies!.Entries.First(e => e.Key == "skill.arcana").FormattedValue);
+        Assert.Contains("manual-adjudication:unmapped-rules-inputs", result.Diagnostics!);
     }
 
     [Fact]
@@ -541,10 +565,13 @@ public sealed class NativeCharacterPresentationBridgeTests
         Assert.Equal(["patron.warlock.fiend"], selected.Ids);
     }
 
-    [Fact]
-    public async Task NativeResourceProjectionKeepsPactSlotsAndSpellSlotsSeparate()
+    [Theory]
+    [InlineData("short-rest")]
+    [InlineData("long-rest")]
+    [InlineData("short-or-long-rest")]
+    public async Task NativeResourceProjectionKeepsPactSlotsAndSpellSlotsSeparate(string recovery)
     {
-        var gateway = new FixtureGateway { IncludeResources = true };
+        var gateway = new FixtureGateway { IncludeResources = true, PactRecovery = recovery };
         var occurrence = new CharacterAdvancementEntryView(
             Guid.NewGuid(), 0, "class", "class.warlock", null, Now, Now, 1);
         var state = new CharacterStateView(
@@ -562,6 +589,7 @@ public sealed class NativeCharacterPresentationBridgeTests
         Assert.Equal("resource.pact-magic", pactResource.Key);
         Assert.Equal(1, pactResource.Current);
         Assert.Equal(2, pactResource.Maximum);
+        Assert.Equal(recovery, pactResource.RecoveryProcedureKey);
         var slots = Assert.Single(profiles, profile => profile.Key == "native.spell-slots");
         Assert.Equal("resource.spell-slot.1", Assert.Single(slots.Resources!).Key);
         Assert.Null(Assert.Single(slots.Resources!).RecoveryProcedureKey);
@@ -654,6 +682,37 @@ public sealed class NativeCharacterPresentationBridgeTests
     }
 
     [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    public async Task ManualOccurrencesPreserveIndependentNativeValues(bool equipped, bool attuned, bool condition)
+    {
+        var gateway = new FixtureGateway();
+        var entry = new CharacterAdvancementEntryView(Guid.NewGuid(), 0, "class", "class.warlock", null, Now, Now, 1);
+        var build = Build(entry) with { BaseAbilityScoreInputs = [
+            new BaseAbilityScoreInputView(Guid.NewGuid(), "strength", 14, Now, Now)] };
+        var state = new CharacterStateView(build.CharacterId, false, 5,
+            new CharacterDeathSavesView(0, 0),
+            [new CharacterInventoryItemOccurrenceView(Guid.NewGuid(), null, Now,
+                IsEquipped: equipped, IsAttuned: attuned, CustomName: "Manual item")], [],
+            condition ? [new CharacterConditionOccurrenceView(Guid.NewGuid(), null, "Reminder",
+                null, null, null, null, null, Now, Now)] : [],
+            HitPointGains: [new CharacterHitPointGainStateView(Guid.NewGuid(), entry.Id, 1, 8, Now, Now)]);
+        var origin = new VerifiedOriginProjectionContext("first-party-001", Fingerprint,
+            new VerifiedOriginIntrinsics("humanoid", "medium", 30), CommittedRevision: 1,
+            NumericCoverage: new(true, true, true, true, true, true));
+        var result = await NativeCharacterPresentationBridge.ProjectAsync(gateway, build, state,
+            CancellationToken.None, true, origin, 1);
+        Assert.Equal(14, Assert.Single(result.Mechanics!.AbilityValues!).EffectiveValue);
+        Assert.Equal(10, Assert.Single(result.Mechanics.HealthTracks!).Maximum);
+        Assert.Equal(30, Assert.Single(result.Mechanics.Movement!).EffectiveValue);
+        Assert.Empty(gateway.LastConditionIds);
+        Assert.Contains(condition ? "manual-adjudication:conditions" : "manual-adjudication:equipment",
+            result.Diagnostics!);
+    }
+
+    [Theory]
     [InlineData("class.warlock", 1, 8, true)]
     [InlineData("class.warlock", 5, 8, true)]
     [InlineData("class.rogue", 1, 9, false)]
@@ -678,8 +737,37 @@ public sealed class NativeCharacterPresentationBridgeTests
         Assert.Equal(5, Assert.Single(result.Mechanics.HealthTracks!).Current);
         if (valid) Assert.Equal(10, Assert.Single(result.Mechanics.HealthTracks!).Maximum);
         else Assert.Null(Assert.Single(result.Mechanics.HealthTracks!).Maximum);
-        Assert.Null(result.Mechanics.Defenses);
-        Assert.Equal("Unresolved", result.Mechanics.Competencies!.Entries.First(e => e.Key == "skill.arcana").FormattedValue);
+        Assert.True(gateway.SentDefenses);
+        Assert.All(result.Mechanics.Defenses!.Values, value => Assert.EndsWith(" (baseline)", value.Label));
+        Assert.Equal("+3 (baseline)", result.Mechanics.Competencies!.Entries.First(e => e.Key == "skill.arcana").FormattedValue);
+    }
+
+    [Fact]
+    public async Task LinkedEquipmentAndManualDefenseInputsDoNotWithholdPrimaryValues()
+    {
+        var gateway = new FixtureGateway();
+        var entry = new CharacterAdvancementEntryView(Guid.NewGuid(), 0, "class", "class.warlock", null, Now, Now, 1);
+        var build = Build(entry) with { BaseAbilityScoreInputs = [
+            new BaseAbilityScoreInputView(Guid.NewGuid(), "strength", 14, Now, Now)] };
+        var state = new CharacterStateView(build.CharacterId, false, 5,
+            new CharacterDeathSavesView(0, 0),
+            [new CharacterInventoryItemOccurrenceView(Guid.NewGuid(), "item.unpublished", Now,
+                IsEquipped: true)], [], [],
+            RulesInputs: [
+                new CharacterRulesInputStateView(Guid.NewGuid(), "integerFact", "native-defense.armor", 4, null, null, Now, Now),
+                new CharacterRulesInputStateView(Guid.NewGuid(), "booleanFact", "inspiration", null, true, null, Now, Now)]);
+        var origin = new VerifiedOriginProjectionContext("first-party-001", Fingerprint,
+            new VerifiedOriginIntrinsics("humanoid", "medium", 30), CommittedRevision: 1,
+            NumericCoverage: new(true, true, true, true, true, true));
+        var result = await NativeCharacterPresentationBridge.ProjectAsync(gateway, build, state,
+            CancellationToken.None, true, origin, 1);
+        Assert.Equal(14, Assert.Single(result.Mechanics!.AbilityValues!).EffectiveValue);
+        Assert.Equal(30, Assert.Single(result.Mechanics.Movement!).EffectiveValue);
+        Assert.Equal(4, gateway.LastDefenseContributions!["armor"]);
+        Assert.Equal(0, gateway.LastDefenseContributions["size"]);
+        Assert.False(gateway.LastDefenseContributions.ContainsKey("dexterity"));
+        Assert.Contains("manual-adjudication:equipment", result.Diagnostics!);
+        Assert.Contains("baseline:defenses", result.Diagnostics!);
     }
 
     [Fact]
@@ -702,9 +790,12 @@ public sealed class NativeCharacterPresentationBridgeTests
         Assert.Equal(3, result.Mechanics.Competencies!.Entries.First(e => e.Key == "skill.arcana").EffectiveValue);
         var stale = await NativeCharacterPresentationBridge.ProjectAsync(gateway, build, state,
             CancellationToken.None, true, origin, 1, verifiedInputs: inputs with { Fingerprint = new string('b', 64) });
-        Assert.False(gateway.SentDefenses);
-        Assert.Null(stale.Mechanics!.Defenses);
-        Assert.Equal("Unresolved", stale.Mechanics.Competencies!.Entries.First(e => e.Key == "skill.arcana").FormattedValue);
+        // Stale verified map is discarded; the neutral baseline is independent.
+        Assert.True(gateway.SentDefenses);
+        Assert.Equal(0, gateway.LastDefenseContributions!["size"]);
+        Assert.False(gateway.LastDefenseContributions.ContainsKey("dexterity"));
+        Assert.All(stale.Mechanics!.Defenses!.Values, value => Assert.EndsWith(" (baseline)", value.Label));
+        Assert.Equal("+3 (baseline)", stale.Mechanics.Competencies!.Entries.First(e => e.Key == "skill.arcana").FormattedValue);
     }
 
     [Theory]
@@ -744,7 +835,7 @@ public sealed class NativeCharacterPresentationBridgeTests
         }
         else
         {
-            Assert.Equal("Unresolved", skill.FormattedValue);
+            Assert.Equal("+3 (baseline)", skill.FormattedValue);
             Assert.Contains(result.Diagnostics!, d => d.EndsWith("training", StringComparison.Ordinal) ||
                 d.Contains("training-primary", StringComparison.Ordinal));
         }
@@ -756,6 +847,7 @@ public sealed class NativeCharacterPresentationBridgeTests
         public int Calls { get; private set; }
         public bool ReturnClass { get; init; } = true;
         public bool IncludeResources { get; init; }
+        public string PactRecovery { get; init; } = "short-or-long-rest";
         public bool IncludeHierarchy { get; init; }
         public Dictionary<string, int> LastCurrentResources { get; private set; } = [];
         public string? LastAdvancementClassId { get; private set; }
@@ -766,6 +858,7 @@ public sealed class NativeCharacterPresentationBridgeTests
         public bool ConditionMovementUnresolved { get; init; }
         public bool SentHitPointGains { get; private set; }
         public bool SentDefenses { get; private set; }
+        public Dictionary<string, int>? LastDefenseContributions { get; private set; }
         public string? TrainingOutcome { get; init; }
         public Guid TrainingOccurrence { get; set; }
         public int TrainingCalls { get; private set; }
@@ -842,7 +935,7 @@ public sealed class NativeCharacterPresentationBridgeTests
                 resources = IncludeResources
                     ? new[] {
                         new { id = "resource.pact-magic", maximum = 2,
-                            current = (int?)1, recovery = "short-or-long-rest",
+                            current = (int?)1, recovery = PactRecovery,
                             spellLevel = (int?)1 },
                         new { id = "resource.spell-slot.1", maximum = 4,
                             current = (int?)null, recovery = "unsupported",
@@ -855,6 +948,9 @@ public sealed class NativeCharacterPresentationBridgeTests
             LastSkillProficient = arcana.GetProperty("proficient").GetBoolean();
             SentHitPointGains = request.GetProperty("hitPointGains").ValueKind == JsonValueKind.Object;
             SentDefenses = request.GetProperty("defenseContributions").ValueKind == JsonValueKind.Object;
+            LastDefenseContributions = SentDefenses
+                ? request.GetProperty("defenseContributions").Deserialize<Dictionary<string, int>>()
+                : null;
             if (SentHitPointGains)
                 projection["values"]!["hit-points.maximum"] = JsonNode.Parse("{\"status\":\"resolved\",\"value\":10}");
             if (SentDefenses)

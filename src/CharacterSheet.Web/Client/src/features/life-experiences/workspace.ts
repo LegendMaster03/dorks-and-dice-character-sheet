@@ -275,7 +275,7 @@ export function renderExperienceWorkspace(context: ExperienceWorkspaceContext): 
     }
     if (context.decisionId === "benefits" || context.decisionId === "review") {
         if (!preview) work.append(createElement("p", undefined,
-            !draft.upbringingId || !draft.backgroundId ? "Select both sources to evaluate benefits." : "Current native preview unavailable."));
+            !draft.upbringingId && !draft.backgroundId ? "Select an Upbringing or Background to evaluate its benefits." : "Current native preview unavailable."));
         else {
             const native = new Map(preview.choices.map(c => [c.key, c]));
             const actions: ChoiceActions = {

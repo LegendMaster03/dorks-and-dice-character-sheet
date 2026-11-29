@@ -56,14 +56,24 @@ public sealed class CharacterLifeExperienceDraftService(
         var loaded = await GetAsync(characterId, cancellationToken);
         if (loaded.Draft is not { } draft || draft.Revision != revision ||
             draft.RulesetId is null || draft.Fingerprint is null ||
-            draft.Proposal.UpbringingId is null || draft.Proposal.BackgroundId is null ||
-            draft.UpbringingSelectionId is not Guid upbringing || draft.BackgroundSelectionId is not Guid background)
+            (draft.Proposal.UpbringingId is null && draft.Proposal.BackgroundId is null) ||
+            (draft.Proposal.UpbringingId is not null) != draft.UpbringingSelectionId.HasValue ||
+            (draft.Proposal.BackgroundId is not null) != draft.BackgroundSelectionId.HasValue)
             return null;
         var response = await rules.VerifyNativeLifeExperiencePlanAsync(JsonSerializer.SerializeToElement(new
         {
             characterId, characterRevision = revision, originRevision,
-            draft.RulesetId, draft.Fingerprint, proposal = draft.Proposal,
-            savedSources = new { upbringingSelectionId = upbringing, backgroundSelectionId = background }
+            draft.RulesetId, draft.Fingerprint,
+            proposal = draft.Proposal with
+            {
+                UpbringingId = draft.Proposal.UpbringingId ?? "",
+                BackgroundId = draft.Proposal.BackgroundId ?? ""
+            },
+            savedSources = new
+            {
+                upbringingSelectionId = draft.UpbringingSelectionId,
+                backgroundSelectionId = draft.BackgroundSelectionId
+            }
         }, JsonOptions), cancellationToken);
         bool Matches(string key, object value) =>
             response[key]?.ToJsonString() == JsonSerializer.Serialize(value, JsonOptions);

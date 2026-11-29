@@ -273,6 +273,12 @@ function renderWorkspace(
                     void rulesInputWorkflow.setChoice(character.characterId, choiceKey, value),
                 clearChoice: choiceKey =>
                     void rulesInputWorkflow.clearChoice(character.characterId, choiceKey),
+                setDefenseContribution: (key, value) =>
+                    void rulesInputWorkflow.set(character.characterId, {
+                        kind: "integerFact", key: "native-defense." + key, integerValue: value
+                    }),
+                clearDefenseContribution: key =>
+                    void rulesInputWorkflow.remove(character.characterId, "integerFact", "native-defense." + key),
                 setResource: (resourceKey, currentValue) =>
                     void rulesInputWorkflow.setResource(character.characterId, resourceKey, currentValue),
                 spendResource: (resourceKey, amount) =>
