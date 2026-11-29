@@ -30,7 +30,25 @@ public static class EstablishedOriginFeatureReader
             committed.ValueKind == JsonValueKind.Object && JsonElement.DeepEquals(committed, profile);
     }
 
-    public static IReadOnlyList<CharacterFeaturePresentationView> Read(JsonElement profile)
+    /// <summary>
+    /// A committed custom profile also retains the exact native evaluated
+    /// candidates. Use these only for attribution of its actual contributing
+    /// occurrences and configured parameters, never as additional grants.
+    /// </summary>
+    public static IReadOnlyList<CharacterFeaturePresentationView> ReadCommittedConstruction(
+        JsonElement evidence, JsonElement committed, long revision)
+    {
+        if (!TryGetCommittedConstructionProfile(evidence, committed, revision, out var profile, out var methodId))
+            return [];
+        Object(evidence, "nativeResult", out var nativeOrigin);
+        if (methodId == "construct-assembly" && Object(nativeOrigin, "origin", out var origin))
+            nativeOrigin = origin;
+        return Read(profile, Object(nativeOrigin, "evaluatedProposal", out var proposal) ? proposal : null);
+    }
+
+    public static IReadOnlyList<CharacterFeaturePresentationView> Read(JsonElement profile) => Read(profile, null);
+
+    private static IReadOnlyList<CharacterFeaturePresentationView> Read(JsonElement profile, JsonElement? evaluatedProposal)
     {
         if (!Object(profile, "underlying", out var underlying) ||
             !Object(profile, "current", out var current) ||
@@ -38,6 +56,17 @@ public static class EstablishedOriginFeatureReader
             !current.TryGetProperty("inherentGrants", out var grants) ||
             grants.ValueKind != JsonValueKind.Array)
             return [];
+        var candidateSources = new Dictionary<string, (string SourceId, string? OccurrencePath)>(StringComparer.Ordinal);
+        if (evaluatedProposal is { ValueKind: JsonValueKind.Object } proposal &&
+            proposal.TryGetProperty("candidates", out var candidates) && candidates.ValueKind == JsonValueKind.Array)
+            foreach (var candidate in candidates.EnumerateArray())
+                if (Text(candidate, "id") is { Length: > 0 } candidateId &&
+                    Object(candidate, "identity", out var candidateIdentity) &&
+                    Object(candidateIdentity, "occurrence", out var candidateOccurrence) &&
+                    Object(candidateOccurrence, "source", out var candidateSource) &&
+                    Text(candidateSource, "id") is { Length: > 0 } candidateSourceId)
+                    candidateSources.TryAdd(candidateId, (candidateSourceId, Text(candidateOccurrence, "occurrencePath")));
+
         var entries = new List<CharacterFeaturePresentationView>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var grant in grants.EnumerateArray())
@@ -70,10 +99,36 @@ public static class EstablishedOriginFeatureReader
                                 .Where(option => option.ValueKind == JsonValueKind.String)
                                 .Select(option => option.GetString()))));
             fields.Add(new("execution", "Execution", "Established trait; use supported mechanics or manual adjudication. This entry does not execute the effect."));
+            var attributions = new List<SourceAttributionPresentationView>
+            {
+                new("origin-grant:" + id, sourceId, Detail: Text(occurrence, "occurrencePath"), PresentationRequired: true)
+            };
+            var contributors = grant.TryGetProperty("sourceCandidateIds", out var contributing) &&
+                contributing.ValueKind == JsonValueKind.Array
+                ? contributing.EnumerateArray().Where(value => value.ValueKind == JsonValueKind.String)
+                    .Select(value => value.GetString()!).ToHashSet(StringComparer.Ordinal)
+                : new HashSet<string>(StringComparer.Ordinal);
+            var attributedCandidates = new HashSet<string>(StringComparer.Ordinal);
+            if (Object(grant, "parameterSources", out var parameterSources))
+                foreach (var parameter in parameterSources.EnumerateObject())
+                {
+                    if (parameter.Value.ValueKind != JsonValueKind.String ||
+                        parameter.Value.GetString() is not { } candidateId ||
+                        !contributors.Contains(candidateId) || !candidateSources.TryGetValue(candidateId, out var contributor))
+                        continue;
+                    attributedCandidates.Add(candidateId);
+                    attributions.Add(new("origin-grant:" + id + ":parameter:" + parameter.Name,
+                        contributor.SourceId, Detail: DisplayId(parameter.Name) + " — " + contributor.OccurrencePath,
+                        PresentationRequired: true));
+                }
+            foreach (var candidateId in contributors.Order(StringComparer.Ordinal))
+                if (!attributedCandidates.Contains(candidateId) && candidateSources.TryGetValue(candidateId, out var contributor) &&
+                    contributor.SourceId != sourceId)
+                    attributions.Add(new("origin-grant:" + id + ":contributor:" + candidateId,
+                        contributor.SourceId, Detail: contributor.OccurrencePath, PresentationRequired: true));
             entries.Add(new("origin-grant:" + id, name, "origin-trait", "established",
                 SourceConceptKey: definition ?? sourceId, GrantingSourceKind: "Origin",
-                Effects: fields, SourceAttributions: [new("origin-grant:" + id, sourceId,
-                    Detail: Text(occurrence, "occurrencePath"), PresentationRequired: true)]));
+                Effects: fields, SourceAttributions: attributions));
         }
         return entries;
     }

@@ -88,7 +88,8 @@ public sealed class CharacterPresentationService(
                         // These are the character's persisted established traits,
                         // not a calculation using the active catalog. A catalog
                         // update must not erase their configured descriptions.
-                        establishedOriginFeatures = EstablishedOriginFeatureReader.Read(profile);
+                        establishedOriginFeatures = EstablishedOriginFeatureReader.ReadCommittedConstruction(
+                            root, stored.RootElement, saved.Revision);
                         establishedFromSavedConstruction = true;
 
                         // Numerical coverage is a separate contract; do not

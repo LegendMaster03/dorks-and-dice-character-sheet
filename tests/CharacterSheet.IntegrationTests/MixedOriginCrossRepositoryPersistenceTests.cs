@@ -1453,6 +1453,16 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
         Assert.Equal("fire", grant.GetProperty("parameters").GetProperty("damageType").GetString());
         Assert.Equal("cone", grant.GetProperty("parameters").GetProperty("area").GetProperty("shape").GetString());
         Assert.Equal(2, grant.GetProperty("sourceCandidateIds").GetArrayLength());
+        using var committedProfile = JsonDocument.Parse(stored.ProfileJson);
+        var feature = Assert.Single(EstablishedOriginFeatureReader.ReadCommittedConstruction(
+            evidence.RootElement, committedProfile.RootElement, stored.Revision), x => x.SourceConceptKey == "trait.breath-weapon");
+        Assert.Equal("fire", feature.Effects!.Single(x => x.Key == "parameter.damageType").Value);
+        Assert.Contains("cone", feature.Effects!.Single(x => x.Key == "parameter.area").Value);
+        Assert.Contains("Length Feet", feature.Effects!.Single(x => x.Key == "parameter.area").Value);
+        Assert.Contains(feature.SourceAttributions!, x => x.Key.EndsWith(":parameter:damageType") &&
+            x.Label == "ancestry.dragonborn.red");
+        Assert.Contains(feature.SourceAttributions!, x => x.Key.EndsWith(":parameter:area") &&
+            x.Label == "ancestry.dragonborn.bronze");
         var projection = await CharacterPresentationService.ReevaluateCommittedBiologicalAsync(
             native, id, stored.RulesetId, stored.Revision, stored.ProfileJson,
             evidence.RootElement.GetProperty("proposal"), default);

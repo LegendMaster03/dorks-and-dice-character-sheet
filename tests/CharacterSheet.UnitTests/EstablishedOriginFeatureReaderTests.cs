@@ -57,6 +57,34 @@ public sealed class EstablishedOriginFeatureReaderTests
     }
 
     [Fact]
+    public void ConfiguredParametersOnlyAttributeActualContributingCandidates()
+    {
+        using var configuration = JsonDocument.Parse("""
+            {"inherentGrants":[{"id":"breath","identity":{"kind":1,
+              "mechanicalDefinitionId":"trait.breath-weapon","occurrence":{"source":{"id":"ancestry.red"}}},
+              "parameters":{"damageType":"fire","area":{"shape":"cone"}},
+              "sourceCandidateIds":["red","bronze"],"parameterSources":{"damageType":"red","area":"bronze","unused":"unselected"}}]}
+            """);
+        var profile = JsonSerializer.SerializeToElement(new
+        {
+            underlying = configuration.RootElement, current = configuration.RootElement
+        });
+        using var candidates = JsonDocument.Parse("""
+            {"candidates":[{"id":"red","identity":{"occurrence":{"source":{"id":"ancestry.red"},"occurrencePath":"/traits/0"}}},
+              {"id":"bronze","identity":{"occurrence":{"source":{"id":"ancestry.bronze"},"occurrencePath":"/traits/0"}}},
+              {"id":"unselected","identity":{"occurrence":{"source":{"id":"ancestry.other"}}}}]}
+            """);
+        var evidence = JsonSerializer.SerializeToElement(new
+        {
+            methodId = "biological", nativeResult = new { profile, evaluatedProposal = candidates.RootElement }
+        });
+        var feature = Assert.Single(EstablishedOriginFeatureReader.ReadCommittedConstruction(evidence, profile, 1));
+        Assert.Contains(feature.SourceAttributions!, x => x.Key.EndsWith(":parameter:damageType") && x.Label == "ancestry.red");
+        Assert.Contains(feature.SourceAttributions!, x => x.Key.EndsWith(":parameter:area") && x.Label == "ancestry.bronze");
+        Assert.DoesNotContain(feature.SourceAttributions!, x => x.Label == "ancestry.other");
+    }
+
+    [Fact]
     public void DifferentCurrentConfigurationDoesNotClaimPrimaryTraitsAreActive()
     {
         using var doc = JsonDocument.Parse("""{"underlying":{"inherentGrants":[]},"current":{"inherentGrants":[],"changed":true}}""");
