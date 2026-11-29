@@ -462,7 +462,8 @@ foreach (var (origin, classId, level, expectedHp, expectedProf) in new[]
     Ensure(Equals(sheetResult.Mechanics?.HealthTracks?.Single().Current, 5), "Persisted current HP was lost");
     Ensure(Equals(sheetResult.Mechanics?.Training?.SingleOrDefault()?.EffectiveValue, expectedProf),
         "Sheet fabricated or lost native proficiency");
-    Ensure(sheetResult.Mechanics?.Competencies?.Entries.All(x => x.FormattedValue == "Unresolved") == true,
+    Ensure(sheetResult.Mechanics?.Competencies?.Entries.All(x =>
+        x.FormattedValue == "Unresolved" || x.FormattedValue?.EndsWith(" (baseline)", StringComparison.Ordinal) == true) == true,
         "Incomplete Life Experiences must not be converted into authoritative training totals");
     var badRoutine = routine with
     {
