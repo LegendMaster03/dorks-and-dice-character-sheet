@@ -331,12 +331,17 @@ export function renderCharacterWorkspace(
     // Manual occurrences have no automatic contribution. The displayed
     // native values are a baseline for adjudicating their effects at the table.
     const manualEquipment = routine.state?.inventoryItemOccurrences.some(item =>
-        (item.isEquipped || item.isAttuned) && item.ruleConceptKey === null);
-    const manualConditions = routine.state?.conditions.some(condition => condition.ruleConceptKey === null);
+        item.isEquipped || item.isAttuned);
+    const manualConditions = routine.state?.conditions.some(condition =>
+        !condition.ruleConceptKey?.startsWith("condition."));
     if (manualEquipment || manualConditions) {
         body.append(createInlineState(
-            "Calculated values exclude custom equipment and custom condition effects. Apply those effects manually, including any required roll mode.",
+            "Calculated values exclude unautomated equipment and condition effects. Apply those effects manually, including any required roll mode or defense contribution.",
             "warning"));
+    }
+    if (!readOnly && !structuralEditing && routine.status === "ready" && routine.state !== null &&
+        handlers.rules.setDefenseContribution && handlers.rules.clearDefenseContribution) {
+        body.append(renderManualDefenseContributions(routine, handlers));
     }
     if (!readOnly && !structuralEditing && handlers.resolveOrdinaryCheckMode) {
         // Do not execute against an unloaded routine-state snapshot.
@@ -824,6 +829,56 @@ function renderGuidedCharacterPreview(builder: CharacterBuilderUiState, routine:
     if (mechanics === null) section.append(createInlineState("Current mechanical presentation unavailable.", "warning"));
     section.append(renderFacts(facts));
     return section;
+}
+
+// Contributions are player-declared component totals, not equipment grants.
+// The native projector handles all defense formulas and condition effects.
+function renderManualDefenseContributions(routine: CharacterRoutineUiState,
+    handlers: CharacterSheetHandlers): HTMLElement {
+    const details = createElement("details", "dd-support-card");
+    details.setAttribute("data-manual-defense-contributions", "true");
+    details.append(createElement("summary", "dd-stat__label", "Defense Contributions"));
+    details.append(createElement("p", "dd-stat__detail",
+        "Native baseline defenses use the applicable Dexterity modifier and neutral Medium size. Enter component totals for manual equipment, armor caps, natural armor, size, or other applicable bonuses. Unspecified effects are not included. Clearing a component restores the supported baseline."));
+    const fields = [
+        ["armor", "Armor"], ["shield", "Shield"], ["natural-armor", "Natural Armor"],
+        ["dexterity", "Effective Dexterity (override)"], ["dodge", "Dodge"],
+        ["size", "Size"], ["deflection", "Deflection"]
+    ] as const;
+    const pending = routine.mutation?.kind === "rules-input-update" ||
+        routine.mutation?.kind === "rules-input-delete";
+    for (const [key, label] of fields) {
+        const saved = routine.state?.rulesInputs?.find(value =>
+            value.kind === "integerFact" && value.key === "native-defense." + key)?.integerValue;
+        const row = createElement("div", "dd-stat__editor");
+        const input = createElement("input", "dd-rule-chooser__input");
+        input.type = "number";
+        input.step = "1";
+        input.min = "-1000000";
+        input.max = "1000000";
+        input.value = saved == null ? "" : String(saved);
+        input.placeholder = "Not declared";
+        input.setAttribute("aria-label", label + " contribution");
+        input.disabled = pending;
+        const message = createElement("span", "dd-stat__detail");
+        message.setAttribute("role", "status");
+        row.append(createElement("span", "dd-stat__label", label), input,
+            createButton("Set", "dd-button dd-button--secondary", () => {
+                const value = Number(input.value);
+                if (!input.value.trim() || !Number.isSafeInteger(value) || Math.abs(value) > 1_000_000) {
+                    message.textContent = "Enter a bounded whole number.";
+                    return;
+                }
+                handlers.rules.setDefenseContribution!(key, value);
+            }, pending),
+            createButton("Clear", "dd-button dd-button--ghost",
+                () => handlers.rules.clearDefenseContribution!(key), pending || saved == null), message);
+        details.append(row);
+    }
+    if (routine.mutationError && (routine.mutationErrorKind === "rules-input-update" ||
+        routine.mutationErrorKind === "rules-input-delete"))
+        details.append(createInlineState(routine.mutationError, "error"));
+    return details;
 }
 
 interface RulesChoiceRenderOptions {
