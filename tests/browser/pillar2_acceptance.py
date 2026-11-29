@@ -179,8 +179,13 @@ def request_on_page(page, name, path, method="GET", body=None, expected=200):
             let data; try { data = JSON.parse(raw); } catch { data = raw; }
             return {status: response.status, body: data};
         }""", {"path": path, "method": method, "body": body})
-    expect_event(name, result["status"] == expected,
-                 {"status": result["status"]})
+    detail = {"status": result["status"]}
+    if result["status"] != expected and isinstance(result["body"], dict):
+        # Preserve only bounded diagnostic fields from a failed fixture request.
+        for key in ("error", "status", "reason"):
+            if isinstance(result["body"].get(key), str):
+                detail[key if key != "status" else "resultStatus"] = result["body"][key][:240]
+    expect_event(name, result["status"] == expected, detail)
     return result["body"]
 
 
