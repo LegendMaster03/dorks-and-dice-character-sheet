@@ -55,6 +55,36 @@ def run_browser():
         methods = request(page, "native-methods", API + "/native-rules/origins/methods?" +
                           urlencode({"fingerprint": fingerprint}))["methods"]
 
+        # Fresh disposable character: reproduce the Infernal initialization path
+        # through the actual owner UI, native Core, and PostgreSQL ledger.
+        open_guided("drow")
+        step("class")
+        page.locator('[data-builder-choice="startingClass"]').get_by_role("button", name="Choose", exact=True).click()
+        page.locator('[data-rule-chooser="startingClass"]').get_by_role("button", name="Rogue", exact=True).click()
+        step("species")
+        page.get_by_label("Search Species and Ancestries").fill("Infernal Tiefling")
+        page.get_by_role("button", name="Infernal Tiefling", exact=True).click()
+        save_draft("drow", lambda: page.get_by_role("button", name="Select preset", exact=True).click())
+        size = page.get_by_role("checkbox", name="Medium", exact=True)
+        expect(size).to_be_enabled()
+        save_draft("drow", size.click)
+        ability = page.get_by_role("checkbox", name="Charisma", exact=True)
+        expect(ability).to_be_enabled()
+        save_draft("drow", ability.click)
+        page.get_by_role("button", name="Activate Native Origin").click()
+        page.get_by_text("Origin construction is committed at revision 1", exact=False).wait_for()
+        ledger_url = API + "/characters/" + ids["drow"] + "/state/innate-spells"
+        assert request(page, "infernal-before-initialize", ledger_url)["ledger"] is None
+        applied = request(page, "infernal-initialize", ledger_url, "POST",
+                          {"action": "initialize", "grantId": None, "expectedRevision": None})
+        assert applied["status"] == "Applied" and applied["revision"] == 0, applied
+        initialized = request(page, "infernal-initialized", ledger_url)
+        assert initialized["ledger"]["characterLevel"] == 1, initialized
+        assert initialized["ledger"]["remainingFreeCasts"] == {}, initialized
+        page.reload()
+        assert request(page, "infernal-reload", ledger_url)["ledger"] == initialized["ledger"]
+        event("infernal-initialization-and-persistence", True)
+
         open_guided("direct")
         class_nav = page.locator('[data-guided-builder-section="class"]')
         expect(class_nav).to_have_attribute("data-guided-builder-status", "incomplete")
@@ -433,35 +463,6 @@ def run_browser():
         event("construct-category-retained-after-save", True)
         event("construct-component-saved", len(assembled["draft"]["proposal"]["constructAssembly"]["components"]) == 1)
         snapshot("functional-e-construct-category")
-        # Fresh disposable character: reproduce the Infernal initialization path
-        # through the actual owner UI, native Core, and PostgreSQL ledger.
-        open_guided("drow")
-        step("class")
-        page.locator('[data-builder-choice="startingClass"]').get_by_role("button", name="Choose", exact=True).click()
-        page.locator('[data-rule-chooser="startingClass"]').get_by_role("button", name="Rogue", exact=True).click()
-        step("species")
-        page.get_by_label("Search Species and Ancestries").fill("Infernal Tiefling")
-        page.get_by_role("button", name="Infernal Tiefling", exact=True).click()
-        save_draft("drow", lambda: page.get_by_role("button", name="Select preset", exact=True).click())
-        size = page.get_by_role("checkbox", name="Medium", exact=True)
-        expect(size).to_be_enabled()
-        save_draft("drow", size.check)
-        ability = page.get_by_role("checkbox", name="Charisma", exact=True)
-        expect(ability).to_be_enabled()
-        save_draft("drow", ability.check)
-        page.get_by_role("button", name="Activate Native Origin").click()
-        page.get_by_text("Origin construction is committed at revision 1", exact=False).wait_for()
-        ledger_url = API + "/characters/" + ids["drow"] + "/state/innate-spells"
-        assert request(page, "infernal-before-initialize", ledger_url)["ledger"] is None
-        applied = request(page, "infernal-initialize", ledger_url, "POST",
-                          {"action": "initialize", "grantId": None, "expectedRevision": None})
-        assert applied["status"] == "Applied" and applied["revision"] == 0, applied
-        initialized = request(page, "infernal-initialized", ledger_url)
-        assert initialized["ledger"]["characterLevel"] == 1, initialized
-        assert initialized["ledger"]["remainingFreeCasts"] == {}, initialized
-        page.reload()
-        assert request(page, "infernal-reload", ledger_url)["ledger"] == initialized["ledger"]
-        event("infernal-initialization-and-persistence", True)
         event("no-page-errors", not errors, errors)
         browser.close()
 
