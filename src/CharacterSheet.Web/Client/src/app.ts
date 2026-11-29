@@ -536,7 +536,11 @@ function guidedExperiences(characterId: string) {
 let originWorkspace: { characterId: string; workspace: ReturnType<typeof createConventionalWorkspace<CustomOriginContext>> } | undefined;
 function guidedOrigins(characterId: string) {
     if (originWorkspace?.characterId === characterId) return originWorkspace.workspace;
-    const customHost = createCustomOriginHost(environment, characterId, originWorkflow, () => application.render());
+    const customHost = createCustomOriginHost(environment, characterId, originWorkflow, () => application.render(),
+        async () => {
+            await Promise.all([buildStateWorkflow.load(characterId), presentationWorkflow.load(characterId),
+                routineStateWorkflow.load(characterId)]);
+        });
     const workspace = createConventionalWorkspace<CustomOriginContext>(environment, characterId, {
         current: originWorkflow.current,
         canEditDraft: () => !originWorkflow.current().readOnly,

@@ -28,6 +28,44 @@ public sealed class CustomOriginEstablishmentService(
     public sealed record Verification(CharacterEstablishmentStatus Status,
         VerifiedOriginPersistenceCommand? Command = null, IReadOnlyList<string>? Issues = null);
 
+    /// <summary>
+    /// Establish the exact reviewed draft without requiring the browser to
+    /// obtain a whole-character receipt or know the aggregate revision. The
+    /// existing verification and transactional store still enforce CAS.
+    /// </summary>
+    public async Task<Result> EstablishDraftAsync(Guid id, Guid requestId,
+        long expectedDraftRevision, string rulesetId, string fingerprint, CancellationToken ct = default)
+    {
+        var access = await site.GetAuthorizedCharacterAsync(id, ct);
+        if (access.Status == SiteCharacterAccessStatus.Unauthenticated)
+            return new(CharacterEstablishmentStatus.Unauthenticated);
+        if (access.Status == SiteCharacterAccessStatus.NotFoundOrNotOwned)
+            return new(CharacterEstablishmentStatus.NotFoundOrNotOwned);
+        if (access.Status != SiteCharacterAccessStatus.Authorized || access.Character?.CharacterId != id)
+            return new(CharacterEstablishmentStatus.ProjectionUnavailable);
+        if (!access.Character.AllowsOrdinaryEditingByLifecycle)
+            return new(CharacterEstablishmentStatus.ArchivedReadOnly);
+
+        var root = await builds.GetAsync(id, ct);
+        if (root is null) return new(CharacterEstablishmentStatus.SheetNotInitialized);
+        var request = new CharacterEstablishmentRequest(requestId, root.MutationRevision,
+            0, expectedDraftRevision, rulesetId, fingerprint);
+        if (!CharacterEstablishmentService.Valid(request))
+            return new(CharacterEstablishmentStatus.InvalidRequest);
+        var saved = await origins.GetAsync(id, ct);
+        if (saved is not null)
+        {
+            // Repeated activation of the same initial draft cannot issue
+            // another grant, even if the client lost the original response.
+            if (saved.Revision == 1 && saved.ConstructionEvidenceJson is not null &&
+                saved.SourceDraftRevision == expectedDraftRevision &&
+                saved.RulesetId == rulesetId && saved.Fingerprint == fingerprint)
+                return new(CharacterEstablishmentStatus.AlreadyApplied, saved.Revision);
+            return new(CharacterEstablishmentStatus.AlreadyEstablished, saved.Revision);
+        }
+        return await EstablishAsync(id, request, ct);
+    }
+
     public async Task<Result> EstablishAsync(Guid id, CharacterEstablishmentRequest request,
         CancellationToken ct = default)
     {
@@ -133,9 +171,8 @@ public sealed class CustomOriginEstablishmentService(
                     return Block("verified-parent-authority-required");
                 var proof = evidence.Issue(id, root.MutationRevision, draft.Revision,
                     draft.RulesetId, draft.Fingerprint!, proposal);
-                if (proof is null)
-                    return new(CharacterEstablishmentStatus.VerificationUnavailable,
-                        Issues: ["biological-creation-authority-unconfigured"]);
+                // Older deployments may still supply a credential. Native-only
+                // evaluation in current Core does not require one.
                 response = await core.PreviewVerifiedBiologicalOriginAsync(JsonSerializer.SerializeToElement(new
                 {
                     characterId = id, rulesetId = draft.RulesetId, fingerprint = draft.Fingerprint,
@@ -220,8 +257,8 @@ public sealed class CustomOriginEstablishmentService(
             !JsonElement.DeepEquals(underlying, current))
             return Block("custom-origin-not-authorized");
 
-        // Persist the complete exact native input/output, not the temporary
-        // credential. The assembly evaluation is explicitly not live power.
+        // Persist the complete native input/output, not optional transport
+        // evidence. Assembly evaluation is explicitly not live power.
         var constructionEvidence = JsonSerializer.Serialize(new
         {
             version = 1, methodId, sourceDraftRevision = draft.Revision,
