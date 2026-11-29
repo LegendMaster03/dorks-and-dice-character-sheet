@@ -1197,17 +1197,12 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
             JsonSerializer.Serialize(source, Wire), 0, DateTimeOffset.UtcNow));
         var activation = new CharacterOriginInitialActivationService(site, builds, drafts, origins, native, TimeProvider.System);
         Assert.Equal(CharacterOriginActivationStatus.Applied, (await activation.ApplyAsync(id, 1)).Status);
-        // Simulate an older committed catalog identity without changing the
-        // established source, profile, character or receipt.
-        Assert.Equal(1, await db.AuthorizedOrigins.Where(o => o.CharacterId == id)
-            .ExecuteUpdateAsync(update => update.SetProperty(o => o.Fingerprint, "historical-native-catalog")));
         foreach (var ability in new[] { "strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma" })
             Assert.NotNull(await builds.SetBaseAbilityScoreInputAsync(id, ability, 14, DateTimeOffset.UtcNow));
         // Persisted class history is a fixture for the ledger test; the
         // existing separate advancement acceptance exercises class choices.
         var first = await builds.ApplyClassAdvancementAsync(id, null, "class.warlock", null, null, DateTimeOffset.UtcNow);
         var occurrence = Assert.Single(first!.AdvancementEntries, entry => entry.RuleConceptKey == "class.warlock");
-        Assert.NotNull(await builds.ApplyClassAdvancementAsync(id, occurrence.Id, "class.warlock", 4, null, DateTimeOffset.UtcNow));
         var routine = new PostgresCharacterStateStore(db);
         Assert.NotNull(await routine.SetRulesInputAsync(id, CharacterRulesInputKind.Resource,
             "resource.pact-magic", 1, null, null, DateTimeOffset.UtcNow));
@@ -1240,10 +1235,14 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
             return await Read();
         }
         var initial = await Apply(CharacterInnateSpellLedgerAction.Initialize);
-        Assert.Equal(2, initial.CharacterLevel);
+        Assert.Equal(1, initial.CharacterLevel);
         Assert.Empty(initial.RemainingFreeCasts);
         Assert.Equal(catalog.Fingerprint, initial.CatalogFingerprint);
-        Assert.Equal("historical-native-catalog", (await origins.GetAsync(id))!.Fingerprint);
+        Assert.Equal(catalog.Fingerprint, (await origins.GetAsync(id))!.Fingerprint);
+        Assert.NotNull(await builds.ApplyClassAdvancementAsync(id, occurrence.Id, "class.warlock", 4, null, DateTimeOffset.UtcNow));
+        var levelTwo = await Apply(CharacterInnateSpellLedgerAction.Advance);
+        Assert.Equal(2, levelTwo.CharacterLevel);
+        Assert.Empty(levelTwo.RemainingFreeCasts);
         Assert.NotNull(await builds.ApplyClassAdvancementAsync(id, occurrence.Id, "class.warlock", 4, null, DateTimeOffset.UtcNow));
         var levelThree = await Apply(CharacterInnateSpellLedgerAction.Advance);
         Assert.Equal(3, levelThree.CharacterLevel);

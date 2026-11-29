@@ -59,10 +59,9 @@ public sealed class CharacterLifeExperienceDraftService(
             (draft.Proposal.UpbringingId is not null) != draft.UpbringingSelectionId.HasValue ||
             (draft.Proposal.BackgroundId is not null) != draft.BackgroundSelectionId.HasValue)
             return null;
-        // Foundational selections predate the draft-evidence record. The
-        // persisted source occurrence is sufficient for a read-only native
-        // calculation; no choice is invented when its old record is absent.
-        // If an explicit ruleset was saved, preserve that identity boundary.
+        // A saved foundational selection is itself sufficient for fixed
+        // native source training. Choice records are needed only for selected
+        // choices; the ordinary source read does not require a certificate.
         var active = await rules.GetNativeRulesetAsync(cancellationToken);
         if (active is not JsonObject ||
             active["rulesetId"]?.GetValue<string>() is not { Length: > 0 } rulesetId ||

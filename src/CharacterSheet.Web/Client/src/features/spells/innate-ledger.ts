@@ -45,7 +45,7 @@ export function renderInnateLedger(
             case "spell-ledger-spell-locked": return "The spell is not yet unlocked at the saved character level";
             case "spell-ledger-free-cast-not-granted": return "This spell has no free-cast pool";
             case "spell-ledger-grant-not-selected": return "This spell is not granted by the committed Origin";
-            case "initialized-ledger-catalog-changed":
+            case "committed-origin-catalog-changed":
             case "spell-ledger-course-changed":
             case "spell-ledger-snapshot-mismatch": return "The saved spell course needs reconciliation with current character progression or rules";
             case "committed_origin_source_mismatch": return "The saved Origin does not match its current native reconstruction";

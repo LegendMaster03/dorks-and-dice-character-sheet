@@ -264,7 +264,7 @@ public sealed class LifeExperiencePersistenceTests
     }
 
     [Fact]
-    public async Task HistoricalFoundationalSelectionWithoutDraftEvidenceUsesActiveNativeCatalog()
+    public async Task OrdinaryFoundationalSelectionWithoutChoiceRecordUsesActiveNativeCatalog()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         await using var db = new CharacterSheetDbContext(database.CreateOptions());

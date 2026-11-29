@@ -48,10 +48,8 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
 
         var origin = input.CommittedOrigin;
         var draft = await drafts.GetAsync(input.CharacterId, cancellationToken);
-        // Both stored fingerprints record the source's historical catalog.
-        // Core will reconstruct the unchanged proposal against the current
-        // catalog and must match the exact committed profile before any use
-        // ledger can be initialized or changed.
+        // The saved draft is the source of the committed Origin. Its proposal
+        // must still match the profile under the current development ruleset.
         if (draft is null || draft.CharacterId != input.CharacterId ||
             draft.Revision != origin.SourceDraftRevision ||
             draft.RulesetId != origin.RulesetId)
@@ -125,12 +123,10 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
             throw new NativeInnateSpellUnresolvedException("native-innate-ledger-contract-unavailable");
         if (ReadText(metadata, "fingerprint") is not { Length: > 0 and <= 200 } fingerprint)
             throw new NativeInnateSpellUnresolvedException("native-catalog-identity-unavailable");
-        // An uninitialized ledger has no previous balance to migrate. Rebuild
-        // the saved source against the active catalog, without rewriting the
-        // committed Origin. An initialized ledger is different: never reset
-        // or silently rebase its balances on a different entitlement course.
-        if (input.CurrentLedger is { } savedLedger && savedLedger.Fingerprint != fingerprint)
-            throw new NativeInnateSpellUnresolvedException("initialized-ledger-catalog-changed");
+        // No cross-catalog ledger migration is supported during development.
+        // Reject mismatched state without resetting an existing balance.
+        if (origin.Fingerprint != fingerprint)
+            throw new NativeInnateSpellUnresolvedException("committed-origin-catalog-changed");
 
         var ledger = input.CurrentLedger is null ? null : JsonNode.Parse(input.CurrentLedger.LedgerJson);
         var previousLevel = ReadInt(ledger, "characterLevel");
@@ -235,8 +231,7 @@ public sealed class NativeDirectInnateSpellLedgerEvaluator(
         return new TrustedInnateSpellLedgerCandidate(ledgerJson,
             "origin:" + proposalId, proposalId,
             "native-direct:" + fingerprint,
-            ExpectedCharacterMutationRevision: expectedMutationRevision.Value,
-            CatalogFingerprint: fingerprint);
+            ExpectedCharacterMutationRevision: expectedMutationRevision.Value);
     }
 
     private static string? ReadText(JsonNode? node, string key) =>
