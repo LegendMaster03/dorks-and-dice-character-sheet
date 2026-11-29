@@ -345,7 +345,7 @@ function renderRequiredChoice(
         createElement("h5", "dd-character-advancement__choice-title", choice.displayName),
         createElement("span", "dd-character-advancement__choice-kind", humanizeChoiceKind(choice.kind)));
 
-    if (choice.kind.trim().toLowerCase() === "subclass") {
+    if (choice.kind.trim().toLowerCase() === "subclass" && !choice.choiceKey.startsWith("native-option.")) {
         card.append(createButton(
             "Choose Subclass",
             "dd-button dd-button--secondary",
@@ -355,7 +355,9 @@ function renderRequiredChoice(
 
     if (choice.options.length === 0) {
         card.append(createInlineState(
-            "Rules Core requires this choice but did not provide selectable options.",
+            choice.kind === "subclass"
+                ? "No published native subclass is available for this class. Advancement requires subclass content."
+                : "Rules Core requires this choice but did not provide selectable options.",
             "warning"));
         return card;
     }
