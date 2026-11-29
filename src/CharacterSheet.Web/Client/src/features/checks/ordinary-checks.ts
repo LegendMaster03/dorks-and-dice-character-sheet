@@ -57,7 +57,7 @@ export function ordinaryCheckTargets(mechanics: CharacterMechanicsView | null): 
 export function renderOrdinaryChecks(
     mechanics: CharacterMechanicsView | null,
     resolveMode: ResolveOrdinaryCheckMode,
-    declareTaskAbility?: (competencyKey: string, ability: string) => void
+    declareTaskAbility?: (trainingKey: string, ability: string) => void
 ): HTMLElement {
     const targets = ordinaryCheckTargets(mechanics);
     const panel = createElement("details", "dd-support-card dd-ordinary-checks");
@@ -73,12 +73,12 @@ export function renderOrdinaryChecks(
             panel.append(details);
         }
         const competencies = mechanics?.competencies?.entries.filter(entry =>
-            entry.presentationCategory === "competency" && !entry.isFamily && entry.key.startsWith("competency.")) ?? [];
+            !entry.isFamily && (entry.key.startsWith("competency.") || (entry.key.startsWith("skill.") && !entry.governingAbility))) ?? [];
         if (declareTaskAbility && competencies.length > 0) {
             const configuration = createElement("details", "dd-stat__detail");
-            configuration.append(createElement("summary", undefined, "Declare Competency task ability"));
+            configuration.append(createElement("summary", undefined, "Declare skill or Competency task ability"));
             const competency = createElement("select", "dd-rule-chooser__input");
-            competency.setAttribute("aria-label", "Competency task");
+            competency.setAttribute("aria-label", "Skill or Competency task");
             for (const entry of competencies) {
                 const option = createElement("option", undefined, entry.label);
                 option.value = entry.key;
