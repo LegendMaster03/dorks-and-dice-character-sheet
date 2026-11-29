@@ -293,10 +293,19 @@ public static class NativeCharacterPresentationBridge
             s.Category == CharacterBuildSelectionCategories.Background && s.RuleConceptKey.StartsWith("background.", StringComparison.Ordinal));
         var unknownFoundation = build.FoundationalSelections.Any(s =>
             s.Category != CharacterBuildSelectionCategories.Background || !s.RuleConceptKey.StartsWith("background.", StringComparison.Ordinal));
-        var unmodeledEquipment = state?.InventoryItemOccurrences.Any(item => item.IsEquipped || item.IsAttuned) == true;
+        // A custom occurrence is a player-declared record, not an automatic
+        // numeric contribution. Preserve native calculations and identify the
+        // manual layer separately; do not assign effects to custom names.
+        var manualEquipment = state?.InventoryItemOccurrences.Any(item =>
+            (item.IsEquipped || item.IsAttuned) && item.RuleConceptKey is null) == true;
+        var manualConditions = state?.Conditions.Any(condition => condition.RuleConceptKey is null) == true;
+        var unmodeledEquipment = state?.InventoryItemOccurrences.Any(item =>
+            (item.IsEquipped || item.IsAttuned) && item.RuleConceptKey is not null) == true;
+        var unmodeledNativeConditions = state?.Conditions.Any(condition =>
+            condition.RuleConceptKey is { } key && (!isolatesConditionValues ||
+                !key.StartsWith("condition.", StringComparison.Ordinal))) == true;
         var unmodeledSelections = routineStateUnavailable || unknownFoundation ||
-            state?.Conditions.Any(condition => !isolatesConditionValues || condition.RuleConceptKey is null ||
-                !condition.RuleConceptKey.StartsWith("condition.", StringComparison.Ordinal)) == true ||
+            unmodeledNativeConditions ||
             state?.RulesInputs?.Any(input => input.Kind is not (
                 CharacterRulesInputKinds.Resource or
                 CharacterRulesInputKinds.CompetencyRank or
@@ -497,8 +506,7 @@ public static class NativeCharacterPresentationBridge
                 .Select(item => new CompetencyRelationshipPresentationView(
                     item.Id, item.ComponentIds!, Composition: item.Composition)).ToArray());
         var resolvedWalkingSpeed = originIntrinsics is null || routineStateUnavailable ||
-            state?.Conditions.Any(c => !isolatesConditionValues || c.RuleConceptKey is null ||
-                !c.RuleConceptKey.StartsWith("condition.", StringComparison.Ordinal)) == true || unmodeledEquipment
+            unmodeledNativeConditions || unmodeledEquipment
             ? null : Numeric(values, "movement.walk");
         var defenses = new List<DefensePresentationView>();
         if (defenseContributions is not null && !classAbilityAllocationUnresolved)
@@ -572,6 +580,8 @@ public static class NativeCharacterPresentationBridge
         if (originCatalogChanged) diagnosticCodes.Add("ruleset-fingerprint-mismatch:origin");
         if (hasCommittedOrigin && coverage is null) diagnosticCodes.Add("unverified-authority:origin-coverage");
         if (routineStateUnavailable) diagnosticCodes.Add("missing-input:routine-state");
+        if (manualEquipment) diagnosticCodes.Add("manual-adjudication:equipment");
+        if (manualConditions) diagnosticCodes.Add("manual-adjudication:conditions");
         if (invalidHitPointHistory) diagnosticCodes.Add("missing-input:invalid-hit-point-history");
         if (lifeExperiencePending && !verifiedTraining) diagnosticCodes.Add(sourceGrants.Length > 0
             ? "life-experiences:source-training-resolved-composition-pending"
@@ -585,7 +595,8 @@ public static class NativeCharacterPresentationBridge
             foreach (var issue in nativeIssues)
                 if (ReadText(issue, "code") is { Length: > 0 } code)
                     diagnosticCodes.Add("native-projection:" + code);
-        var partial = hasCommittedOrigin || unmodeledSelections || unmodeledEquipment || trainingUnresolved || unknownTraining ||
+        var partial = hasCommittedOrigin || unmodeledSelections || unmodeledEquipment || manualEquipment ||
+            manualConditions || trainingUnresolved || unknownTraining ||
             invalidHitPointHistory ||
             ReadText(projection, "status") != "resolved" ||
             (projection["issues"] is JsonArray issues && issues.Count != 0) ||
