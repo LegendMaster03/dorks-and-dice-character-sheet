@@ -459,6 +459,7 @@ public static class NativeCharacterPresentationBridge
             abilityScores = effectiveScores ?? abilities,
             abilityScoresAreBaseInputs = effectiveScores is null,
             includeProvisionalAbilityValues = true,
+            includeManualConditionBaselines = true,
             abilityImprovements,
             advancements = classEntries.Select(entry => new
             {
@@ -487,6 +488,14 @@ public static class NativeCharacterPresentationBridge
         if (ReadText(projection, "status") == "invalid")
             return new("unavailable", null,
                 "Rules Core rejected the native character projection. The saved build was not changed.");
+
+        // An unavailable linked condition was explicitly excluded by Core.
+        // Keep its baseline usable, but never present it as fully automated.
+        var manualNativeCondition = projection["issues"] is JsonArray conditionIssues &&
+            conditionIssues.Any(issue => ReadText(issue, "code") == "condition-manual-adjudication");
+        manualConditions |= manualNativeCondition;
+        trainingBaseline |= manualNativeCondition;
+        defenseBaseline |= manualNativeCondition && defenseContributions is not null;
 
         // Compatibility with a Core deployment that predates raw-score
         // isolation: the known ASI feature identity still must not turn
@@ -732,8 +741,8 @@ public static class NativeCharacterPresentationBridge
             (projection["requiredChoices"] is JsonArray choices && choices.Count != 0);
         return new(partial ? "partial" : "resolved", mechanics,
             partial
-                ? manualRuleBaseline
-                    ? "Calculated values exclude unmapped routine effects or invalid class choices. Review those inputs and adjudicate any missing effects."
+                ? manualRuleBaseline || manualNativeCondition
+                    ? "Calculated values exclude unmapped routine effects, unavailable conditions, or invalid class choices. Review those inputs and adjudicate any missing effects."
                     : hasCommittedOrigin
                     ? originRevisionUnverified
                         ? "The verified Origin revision is missing, invalid, or does not match the committed Origin. Origin-dependent values are withheld pending revalidation."
