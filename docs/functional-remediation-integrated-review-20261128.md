@@ -1,6 +1,6 @@
 # Integrated functional remediation review — 2026-11-28
 
-**Disposition: Partial source integration; NOT READY for merge, deployment, or independent human playtesting.** This is an integration checkpoint, not a completed acceptance report. The three workstreams were reported done externally but each repository handoff explicitly identifies unfinished implementation.
+**Disposition: Integrated automated and selected browser workflows pass; NOT READY for unrestricted human playtesting or merge approval.** Section 8 records the latest implementation and exact-candidate validation. Earlier sections retain historical integration evidence. The three workstreams were reported done externally but each repository handoff explicitly identifies unfinished implementation.
 
 ## 1. Exact starting and workstream revisions
 
@@ -88,3 +88,41 @@ Unpublished ordinary equipment and learned spell definitions, executable startin
 Deploy Core before Sheet if later approved, because Sheet calls the new batch eligibility and source-local Life Experiences contracts. Site requires no change; re-evaluate catalog fingerprint and normal configuration at deployment. No new schema migration or production authority secret required by the changes reviewed. No authorization to merge main or deploy.
 
 Not ready. The three workstreams leave known implementation defects; full automated and actual browser acceptance against the combined candidate are outstanding. Existing live baseline can support facilitated Origin draft exercises, manual inventory, observed conventional HP/resource operations and Harvesting/manual Manufacturing, not independent full-lifecycle playtesting. Do not initiate a new architecture or ruleset development cycle to finish these defects. Draft PRs should remain validation/review only until the remaining supported mechanics and acceptance scenarios succeed.
+
+
+## 8. Follow-on implementation and exact-candidate validation
+
+This section supersedes earlier candidate-validation statements and advances the integration checkpoint. Exact tested source candidates:
+
+- Character Sheet: `359e37694d4ad4462216cea9da5533fdd0424219`
+- Rules Core: `908093a00b22f1a988664f7dc1d456d21063d7d8`
+- Site: `aa15e85c5edf032275320b20442fe6c09501be5f`
+- Draft PRs: [Sheet #94](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/pull/94), [Core #227](https://github.com/LegendMaster03/dorks-and-dice-rules-core/pull/227).
+
+Implemented ordinary checks for numeric projected ability modifiers, saving throws, initiative and resolved non-family training entries. Reuse the existing d20 helper for normal/advantage/disadvantage and delegate automatic condition modes to native Core. Manual declared roll mode is explicitly identified; unresolved automatic condition context reports an error. The browser exercised ordinary ability, save and initiative rolls, explicit roll modes and persisted Poisoned condition without a whole-character receipt. Training totals still need complete composition; a generic check UI does not establish their correctness.
+
+Implemented the authored Warlock ability increase as native occurrence-specific allocation. The native projector determines eligible distributions, enforces the authored cap and recalculates effective scores and HP. Sheet stores ordinary allocation choices using existing rule-input persistence; no new certification. Core tests cover allocation, invalid over-cap choice and stale unearned level; the exact advancement browser exercised persistent level-four Constitution increase and verified effective maximum HP through level five. This does not certify every feature or level-up interaction.
+
+Connected existing direct native innate ledger initialization, spend, short/long rest and single-class advancement through the current authenticated Character Sheet service and transactionally revision-checked PostgreSQL store. Added a native source-matched transition preview and authenticated host regression for recovery and stale revision rejection. Sheet exposes owner-authorized usage controls and saved free-cast balances separately from actual casting. Advancement is explicit synchronization, not an implicit rest. The current direct-source evaluator remains bounded to the matching committed direct Origin and catalog fingerprint; mixed/historical Origins, changed capacity policies and unresolved source/course migration are not generalized. Independent actual Infernal Tiefling Rogue expenditure, recovery, advancement and reload were not exercised by the passing browser scenarios. No new migration.
+
+Fixed obsolete Guided Review browser expectation (not-recorded rather than unavailable) and narrowed Construct component locator to the catalog browser after insertion so installed component headings do not collide. Retained meaningful draft persistence checks. No other test was skipped to achieve a pass.
+
+### Exact candidate CI results
+
+| Workflow | Run | Result |
+| --- | --- | --- |
+| Core structure | [46209460795](https://github.com/LegendMaster03/dorks-and-dice-rules-core/actions/runs/46209460795) | Passed |
+| Core API and mechanics | [46209460806](https://github.com/LegendMaster03/dorks-and-dice-rules-core/actions/runs/46209460806) | Passed |
+| Sheet complete validation | [46209488139](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46209488139) | Passed |
+| Exact advancement | [46209488063](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46209488063) | Passed |
+| Integrated projection, establishment, browser | [46209488250](https://github.com/LegendMaster03/dorks-and-dice-character-sheet/actions/runs/46209488250) | All three jobs passed |
+
+The commands and isolated dependencies are as described above; the two integrated workflows now explicitly pin Core 908093a0. The exact integrated browser includes the original Warlock configuration regression, resolved ordinary checks and condition mode, fresh Biological draft and Construct category persistence. It is not equivalent to full four-character acceptance.
+
+### Updated finding dispositions
+
+F-01 remains partial: independent custom activation is implemented, but exact Red/Bronze and wheeled Construct application plus effective installed projection are not yet demonstrated. F-02 improved: ordinary rolls and ASI/HP are demonstrated; training composition, defense, and additional supported passive and scoped effects remain incomplete. F-03 remains partial: independently resolved source benefits are preserved but full effective ranks, cross-source replacement, language/equipment and scoped application are not established. F-04/F-05 remain bounded by unpublished item and spell content. F-06: original Warlock advancement/configuration regression and level-four ASI are corrected in exact browser tests; remaining broader class feature/resource acceptance is not inferred. F-07 improved: actual native ledger controls and transition contracts are connected and CI passes; representative live browser usage remains unverified. F-08: stable retry journal and server transaction integrity retained; interrupted-response and Manufacturing output end-to-end coverage outstanding. F-09: fresh Biological draft browser passed.
+
+No blanket Take 10/20 rule was fabricated; the existing native resolver's roll modes do not establish broad applicability. Further integration of authored applicable checks, supported feature actions, defenses, Life Experiences and full custom Origin projection remains required. Do not treat these as all being missing ruleset content. Existing-character representative compatibility and the four-fixture acceptance matrix are incomplete.
+
+**Recommendation: NOT READY for unrestricted human playtesting or merge approval.** Automated and selected exact-pin browser workflows now pass. The full acceptance criteria have not been fulfilled. Deployment ordering, if later approved, is Core before Sheet, with Site unchanged. Both main branches and deployments remain untouched. The documentation commit following the tested code candidate does not change application code.
