@@ -46,7 +46,8 @@ export function ordinaryCheckTargets(mechanics: CharacterMechanicsView | null): 
         // A family is a container, not an individual check. Unresolved native
         // training and unknown ability values do not become a zero modifier.
         if (!competency.isFamily && numeric(competency.effectiveValue))
-            result.push({ key: "training:" + competency.key, label: competency.label,
+            result.push({ key: "training:" + competency.key,
+                label: competency.label + (competency.formattedValue?.endsWith(" (baseline)") ? " (baseline)" : ""),
                 modifier: competency.effectiveValue, appliesTo: "ability-check",
                 ability: competency.governingAbility });
     }
