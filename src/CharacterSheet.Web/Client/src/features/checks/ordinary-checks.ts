@@ -56,12 +56,21 @@ export function ordinaryCheckTargets(mechanics: CharacterMechanicsView | null): 
 export function renderOrdinaryChecks(
     mechanics: CharacterMechanicsView | null,
     resolveMode: ResolveOrdinaryCheckMode
-): HTMLElement | null {
+): HTMLElement {
     const targets = ordinaryCheckTargets(mechanics);
-    if (targets.length === 0) return null;
     const panel = createElement("details", "dd-support-card dd-ordinary-checks");
     panel.setAttribute("data-ordinary-checks", "true");
     panel.append(createElement("summary", "dd-stat__label", "Roll a Check"));
+    // Keep the panel visible without manufacturing a missing modifier.
+    if (targets.length === 0) {
+        panel.open = true;
+        const notice = createElement("p", "dd-stat__detail", mechanics === null
+            ? "Character calculations are loading or unavailable. Reload or review the character configuration."
+            : "No numeric check modifiers are currently resolved. Review outstanding choices and character inputs in Guided Setup or Advancement.");
+        notice.setAttribute("role", "status");
+        panel.append(notice);
+        return panel;
+    }
     const controls = createElement("div", "dd-stat__editor");
     const target = createElement("select", "dd-rule-chooser__input");
     target.setAttribute("aria-label", "Check or saving throw");
@@ -135,5 +144,7 @@ export function renderOrdinaryChecks(
     }
     controls.append(target, mode, fear, roll, status);
     panel.append(controls);
+    panel.append(createElement("p", "dd-stat__detail",
+        "Only checks with resolved numeric modifiers are listed. Review character configuration for missing targets; declare a roll mode manually when automatic condition adjudication is unavailable."));
     return panel;
 }
