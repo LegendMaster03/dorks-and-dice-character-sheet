@@ -7,7 +7,7 @@ Do not merge independently. The Core catalog/grant and Life Experience audit, mu
 
 ## Coordinated candidate
 
-Native state mutation rejects newly submitted Skill rank and Competency proficiency records. Existing inputs remain deletable and their retired effects are ignored. Generic storage remains intact for historical compatibility. Native presentation and contract tests have been reconciled; PR #108 is included by ancestry. Integration workflows pin Rules Core `85a1ab07f852dd30fd76488576670675fe59370c`. Manual manufacturing IsQualified is a distinct procedure-specific input and is unchanged. Do not merge until all applicable CI has passed and remaining contract compatibility and Adaptable Learning have been reviewed.
+Native state mutation rejects newly submitted Skill rank and Competency proficiency records. Existing inputs remain deletable and their retired effects are ignored. Generic storage remains intact for historical compatibility. Native presentation and contract tests have been reconciled; PR #108 is included by ancestry. Integration workflows pin Rules Core `248c6111a6cf4bc41e3ed354793a926f9be34fee`. Manual manufacturing IsQualified is a distinct procedure-specific input and is unchanged. Do not merge until all applicable CI has passed and remaining contract compatibility and Adaptable Learning have been reviewed.
 
 Browser acceptance checks the newly converted Street-Raised Cooking grant and rejection of retired state writes without mutation. The Adaptable Learning native rank schedule is retired in the pinned Core; its replacement and load remain a Rules Core design dependency.
 
