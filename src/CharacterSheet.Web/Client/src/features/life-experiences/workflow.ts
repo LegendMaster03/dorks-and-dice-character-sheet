@@ -64,7 +64,7 @@ export function createExperienceWorkflow(environment: HostEnvironment, character
         }
         if (token === generation) { busy = false; notify(); }
     }
-    function render(readOnly: boolean, openEquipment: () => void, mode?: "equipment", training?: CompetencyCollectionView): HTMLElement {
+    function render(readOnly: boolean, openEquipment: () => void, mode?: "equipment" | "editor", training?: CompetencyCollectionView): HTMLElement {
         if (!started) { started = true; queueMicrotask(() => void load()); }
         const disabled = readOnly || busy || !!draft?.readOnly;
         const shell = createElement("div", "dd-life-experiences");
@@ -82,7 +82,7 @@ export function createExperienceWorkflow(environment: HostEnvironment, character
                 query, inspectedId, onSearch: value => { query = value; notify(); },
                 inspect: id => { inspectedId = id; notify(); },
                 pendingSourceChange: sourceChange, reviewSourceChange: value => { sourceChange = value; notify(); },
-                openEquipment, trainingNodes: training ? trainingHierarchy(training) : undefined }));
+                openEquipment, editorMode: mode === "editor", trainingNodes: training ? trainingHierarchy(training) : undefined }));
             if (draft.saveStatus === "stale") shell.append(createButton("Review saved choices against current rules", "dd-button dd-button--secondary",
                 () => { if (draft && !disabled) void save(draft.proposal); }, disabled));
         }

@@ -19,6 +19,7 @@ export interface ExperienceWorkspaceContext extends EditorContext<ExperienceDraf
     readonly pendingSourceChange: (SourceChange & { draftRevision: number }) | null;
     readonly reviewSourceChange: (change: (SourceChange & { draftRevision: number }) | null) => void;
     readonly openEquipment: () => void;
+    readonly editorMode?: boolean;
     /** The application supplies the real Skill/Competency hierarchy, including
      * nonselectable families and independently trainable composite nodes. */
     readonly trainingNodes?: readonly RuleNode[];
@@ -217,7 +218,7 @@ function renderTrainingChoice(requirement: ChoiceRequirement, nodes: readonly Ru
 }
 
 export function renderExperienceWorkspace(context: ExperienceWorkspaceContext): HTMLElement {
-    const work = createSectionCard("Life Experiences");
+    const work = createSectionCard(context.editorMode ? "Selections" : "Life Experiences");
     work.append(renderDecisionNavigation(experienceDecisions, context.decisionId, context.navigate));
     if (!context.draft) {
         work.append(createElement("p", undefined, "Life Experiences draft storage is unavailable."));
@@ -326,8 +327,10 @@ export function renderExperienceWorkspace(context: ExperienceWorkspaceContext): 
             }
         }
     }
-    work.append(createButton("Continue to Equipment intentions", secondary, context.openEquipment));
+    if (!context.editorMode) work.append(createButton("Continue to Equipment intentions", secondary, context.openEquipment));
     const summary = preview ? renderExperienceBenefits(preview, context.catalog) : createSectionCard("Candidate benefits");
     if (!preview) summary.append(createElement("p", undefined, "Awaiting current native evaluation."));
-    return renderWorkspace(work, browser, summary);
+    const workspace = renderWorkspace(work, browser, summary);
+    if (context.editorMode) workspace.setAttribute("data-experience-editor", "true");
+    return workspace;
 }

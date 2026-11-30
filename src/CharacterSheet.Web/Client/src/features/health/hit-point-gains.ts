@@ -11,7 +11,8 @@ export function renderHitPointGainEditors(
     occurrences: readonly AdvancementOccurrenceView[],
     routine: CharacterRoutineUiState,
     readOnly: boolean,
-    handlers: RulesInputCharacterHandlers
+    handlers: RulesInputCharacterHandlers,
+    options: { context?: "editor" } = {}
 ): HTMLElement | null {
     const levelOwners = occurrences
         .map(occurrence => ({
@@ -30,7 +31,9 @@ export function renderHitPointGainEditors(
     section.append(createElement(
         "p",
         "dd-guided-builder__section-copy",
-        "Enter the raw hit-die outcome for each Class level. Rules Core applies the effective Hit Point rules and Constitution modifier."));
+        options.context === "editor"
+            ? "Recorded hit-die results by class level, before Constitution and other applicable modifiers."
+            : "Enter the raw hit-die outcome for each Class level. Rules Core applies the effective Hit Point rules and Constitution modifier."));
 
     if (routine.status !== "ready" || routine.state === null) {
         section.append(createInlineState(
@@ -45,10 +48,12 @@ export function renderHitPointGainEditors(
         group.setAttribute(
             "data-hit-point-gain-advancement",
             occurrence.occurrenceId);
-        group.append(createElement(
-            "h4",
-            "dd-hit-point-gain-group__title",
-            occurrence.displayName));
+        if (options.context !== "editor" || levelOwners.length > 1) {
+            group.append(createElement(
+                "h4",
+                "dd-hit-point-gain-group__title",
+                occurrence.displayName));
+        }
 
         const list = createElement("div", "dd-hit-point-gain-list");
         for (let classLevel = 1; classLevel <= level!; classLevel++) {

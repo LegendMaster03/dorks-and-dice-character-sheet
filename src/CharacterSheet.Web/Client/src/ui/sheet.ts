@@ -505,9 +505,11 @@ function renderCharacterEditorOverlay(
     const header = createElement("div", "dd-character-editor-surface__header");
     const title = createElement("h2", "dd-character-editor-surface__title", "Edit Character");
     title.id = "dd-character-editor-title";
-    header.append(
-        title,
-        createButton("Done", "dd-button dd-button--ghost", handlers.leaveEditMode));
+    const headingGroup = createElement("div", "dd-character-editor-surface__heading");
+    headingGroup.append(title);
+    const done = createButton("Done", "dd-button dd-button--ghost", handlers.leaveEditMode);
+    done.setAttribute("data-character-editor-done", "true");
+    header.append(headingGroup, done);
 
     const layout = createElement("div", "dd-character-editor-surface__layout");
     const nav = createElement("nav", "dd-character-editor-nav");
@@ -528,7 +530,7 @@ function renderCharacterEditorOverlay(
                 ? "Current rules projection is unavailable."
                 : `${pendingCount} outstanding ${pendingCount === 1 ? "selection" : "selections"}`);
         status.setAttribute("role", "status");
-        header.append(status);
+        headingGroup.append(status);
     }
 
     // Navigation groups carry the same choice identities as their children;
@@ -597,7 +599,8 @@ function renderCharacterEditorOverlay(
                         configuration.append(configure);
                         content.push(configuration);
                     }
-                    const hitPoints = renderHitPointGainEditors([occurrence], routine, false, handlers.rules);
+                    const hitPoints = renderHitPointGainEditors([occurrence], routine, false, handlers.rules,
+                        { context: "editor" });
                     if (hitPoints) content.push(hitPoints);
                 }
                 break;
@@ -617,7 +620,7 @@ function renderCharacterEditorOverlay(
                     : createInlineState("Origin editor is not loaded.", "warning"));
                 break;
             case "life-experiences":
-                if (handlers.renderLifeExperiences) content.push(handlers.renderLifeExperiences());
+                if (handlers.renderLifeExperiences) content.push(handlers.renderLifeExperiences("editor"));
                 else if (handlers.renderExperiencePicker) content.push(
                     handlers.renderExperiencePicker("upbringing"), handlers.renderExperiencePicker("background"));
                 break;
