@@ -814,8 +814,9 @@ public static class NativeCharacterPresentationBridge
                     // Native Competencies have one effective level, not a
                     // second total rank statistic. The generic Ranks field
                     // remains for Skill rank inputs only.
-                    Ranks: item.IsFamily || isCompetency ? null :
-                        storedRanks.GetValueOrDefault(item.Id),
+                    Ranks: item.IsFamily || isCompetency || item.SupportsRanks == false ? null :
+                        item.SupportsRanks == true || storedRanks.ContainsKey(item.Id)
+                            ? (object)storedRanks.GetValueOrDefault(item.Id) : null,
                     // Composite totals derive from child results; an old task declaration
                     // for the parent must not masquerade as its governing ability.
                     GoverningAbility: isCompetency ? null : item.ComponentIds?.Count > 0 ? item.GoverningAbility :

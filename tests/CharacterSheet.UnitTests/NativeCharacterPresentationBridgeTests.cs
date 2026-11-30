@@ -769,16 +769,24 @@ public sealed class NativeCharacterPresentationBridgeTests
         Assert.Equal("skill", family.PresentationCategory);
         Assert.Equal(new[] { "skill.perform-act" }, family.ChildCompetencyKeys);
         Assert.Null(family.RankInputKey);
+        Assert.Null(family.Ranks);
         var member = Assert.Single(collection.Entries, item => item.Key == "skill.perform-act");
         Assert.Equal(family.Key, member.Family);
         Assert.True(member.SupportsRanks);
+        Assert.Equal(0, member.Ranks);
         Assert.Equal("Unresolved", member.FormattedValue);
         var relationship = Assert.Single(collection.Relationships!);
         Assert.Equal("skill.perception", relationship.ParentKey);
         Assert.Equal(new[] { "skill.listen", "skill.spot" }, relationship.ComponentKeys);
         Assert.Equal("arithmetic-mean", relationship.Composition);
-        Assert.Null(Assert.Single(collection.Entries,
-            item => item.Key == "skill.perception").RankInputKey);
+        var composite = Assert.Single(collection.Entries, item => item.Key == "skill.perception");
+        Assert.False(composite.SupportsRanks);
+        Assert.Null(composite.RankInputKey);
+        Assert.Null(composite.Ranks);
+        Assert.Null(composite.AllocatedRanks);
+        using var serialized = JsonDocument.Parse(JsonSerializer.Serialize(composite,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        Assert.False(serialized.RootElement.TryGetProperty("ranks", out _));
     }
 
     [Theory]

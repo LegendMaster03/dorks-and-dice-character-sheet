@@ -408,6 +408,7 @@ test("rank editing is not exposed for competencies that do not support ranks", (
     const card = renderSkillsCard([
         standalone(competency("tool.thieves-tools", "Thieves' Tools", "+5", {
             supportsRanks: false,
+            ranks: 0,
             supportsTrainingState: true
         }))
     ], {
@@ -417,6 +418,14 @@ test("rank editing is not exposed for competencies that do not support ranks", (
         }
     });
     assert.equal(byClass(card, "dd-skill-rank-editor").length, 0);
+    assert.doesNotMatch(visibleText(card), /Ranks/);
+});
+
+test("rank-bearing Skills retain a real zero rank value", () => {
+    const card = renderSkillsCard([standalone(competency("skill.arcana", "Arcana", "+3", {
+        ranks: 0, supportsRanks: true, allocatedRanks: 0
+    }))]);
+    assert.match(visibleText(card), /Ranks\s+0/);
 });
 
 test("skill rows use reference-style proficiency markers without guessing unresolved training", () => {
