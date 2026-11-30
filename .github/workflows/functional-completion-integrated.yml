@@ -10,6 +10,36 @@ permissions:
   contents: read
 
 jobs:
+  native-inventory-candidate:
+    # Exact feature-pair validation; fold into the standard pin when Core lands.
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'feature/inventory-workspace-20261130'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: LegendMaster03/dorks-and-dice-rules-core
+          ref: 89ed5b70f524fd51aacc4c0a3a80b36835929ba4
+          path: rules-core
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Verify exact inventory candidate
+        run: test "$(git -C rules-core rev-parse HEAD)" = "89ed5b70f524fd51aacc4c0a3a80b36835929ba4"
+      - name: Native item projection through the real Sheet bridge
+        run: >-
+          dotnet run
+          --project tests/NativeCoreContractProbe/NativeCoreContractProbe.csproj
+          -p:RulesCoreCheckout="$GITHUB_WORKSPACE/rules-core"
+          -p:DefineConstants=INVENTORY_PROJECTION
+          --
+          "$GITHUB_WORKSPACE/rules-core/data/rulesets"
+
   native-projection:
     runs-on: ubuntu-latest
     timeout-minutes: 15

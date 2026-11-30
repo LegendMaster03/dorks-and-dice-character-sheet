@@ -152,6 +152,41 @@ Ensure(withOptions.Status != "unavailable", "Character Sheet rejected native cho
 Ensure(gateway.LastSelectedOptions.SequenceEqual(knownOptions),
     "Character Sheet omitted native options from the real Core request.");
 
+#if INVENTORY_PROJECTION
+// Exercise the actual Core request/response wire through the Sheet bridge,
+// not a simulated weight response or UI-only arithmetic.
+var swordId = Guid.NewGuid();
+var shieldId = Guid.NewGuid();
+var storedId = Guid.NewGuid();
+var itemState = state with { InventoryItemOccurrences = [
+    new(swordId, "baseitem.longsword", now, Quantity: 2),
+    new(shieldId, "baseitem.shield", now, IsEquipped: true),
+    new(storedId, null, now, IsCarried: false, CustomName: "Stored custom item")
+] };
+var loaded = await NativeCharacterPresentationBridge.ProjectAsync(
+    gateway, build, itemState, CancellationToken.None);
+var inventory = loaded.Mechanics?.Inventory;
+Ensure(inventory?.Carrying?.Carried?.Value == "12 lb",
+    "Native inventory mass did not reach the Character Sheet.");
+Ensure(inventory?.ItemOccurrences?.Single(item => item.OccurrenceId == shieldId)
+    .Facts?.Any(fact => fact.Key == "equipment-category" && fact.Value == "shield") == true,
+    "Explicit native equipment type did not reach the owned occurrence.");
+Ensure(inventory?.Snapshot?.Count == 3, "Inventory snapshot omitted an occurrence.");
+var changed = itemState with { InventoryItemOccurrences = itemState.InventoryItemOccurrences
+    .Select(item => item.Id == swordId ? item with { Quantity = 1 } : item).ToArray() };
+var refreshed = await NativeCharacterPresentationBridge.ProjectAsync(
+    gateway, build, changed, CancellationToken.None);
+Ensure(refreshed.Mechanics?.Inventory?.Carrying?.Carried?.Value == "9 lb",
+    "Native inventory projection did not reflect quantity changes.");
+var unknown = changed with { InventoryItemOccurrences = changed.InventoryItemOccurrences
+    .Select(item => item.Id == storedId ? item with { IsCarried = true } : item).ToArray() };
+var unavailable = await NativeCharacterPresentationBridge.ProjectAsync(
+    gateway, build, unknown, CancellationToken.None);
+Ensure(unavailable.Mechanics?.Inventory?.Carrying?.Carried?.Value == "Unavailable",
+    "Unknown carried item mass was silently treated as zero.");
+Console.WriteLine("Exact native inventory occurrence and carrying contract passed.");
+#endif
+
 // The real native catalog must reach the existing family/composite renderer
 // as structure, even when individual numerical totals remain unresolved.
 var training = withOptions.Mechanics!.Competencies!;
@@ -760,7 +795,9 @@ sealed class RealEngineGateway(NativeCatalogSnapshot catalog) : INativeRulesCore
                 nativeSkillSourceComposition = typeof(NativeCharacterRequest).GetProperty("EarnedSkillProficiencies") is not null,
                 nativeCompetencySourceComposition = typeof(NativeCharacterRequest).GetProperty("EarnedCompetencyTraining") is not null,
                 nativeSkillModifierComposition = typeof(NativeCharacterRequest).GetProperty("EarnedSkillModifiers") is not null,
-                nativeOriginHitPointComposition = typeof(NativeCharacterRequest).GetProperty("OriginHitPointContribution") is not null }
+                nativeOriginHitPointComposition = typeof(NativeCharacterRequest).GetProperty("OriginHitPointContribution") is not null,
+                inventoryProjection = typeof(NativeCharacterRequest).GetProperty("InventoryOccurrences") is not null
+                    ? "occurrence-mass-v1" : null }
         }, Options)!);
 
     public Task<JsonNode> SearchNativeOptionsAsync(
