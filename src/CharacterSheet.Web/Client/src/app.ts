@@ -140,6 +140,9 @@ function render(): void {
     }
     const focused = document.activeElement;
     const wasEditorFocused = focused instanceof HTMLElement && previousEditor?.contains(focused);
+    const returningFromAdvancement = !!previousEditor &&
+        !!appRoot.querySelector("[data-player-advancement]") &&
+        !content.querySelector("[data-player-advancement]");
     const navKey = wasEditorFocused && focused instanceof HTMLElement
         ? focused.dataset.characterEditorNavigation : undefined;
     const navScroll = previousEditor?.querySelector<HTMLElement>(".dd-character-editor-nav");
@@ -154,10 +157,14 @@ function render(): void {
         nextNav.scrollTop = navPosition.top;
         nextNav.scrollLeft = navPosition.left;
     }
-    if (wasEditorFocused && nextEditor && !nextEditor.querySelector('[role="dialog"] [role="dialog"]')) {
-        const replacement = navKey
-            ? nextEditor.querySelector<HTMLElement>('[data-character-editor-navigation="' + CSS.escape(navKey) + '"]')
-            : nextEditor.querySelector<HTMLElement>('[data-character-editor-navigation][aria-current="page"]');
+    if ((wasEditorFocused || returningFromAdvancement) && nextEditor &&
+        !nextEditor.hasAttribute("inert") && !nextEditor.querySelector('[role="dialog"] [role="dialog"]')) {
+        const replacement = returningFromAdvancement
+            ? nextEditor.querySelector<HTMLElement>("[data-editor-configure-class]")
+                ?? nextEditor.querySelector<HTMLElement>('[data-character-editor-navigation][aria-current="page"]')
+            : navKey
+                ? nextEditor.querySelector<HTMLElement>('[data-character-editor-navigation="' + CSS.escape(navKey) + '"]')
+                : nextEditor.querySelector<HTMLElement>('[data-character-editor-navigation][aria-current="page"]');
         replacement?.focus({ preventScroll: true });
     }
 }
