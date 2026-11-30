@@ -8,7 +8,7 @@ import {
     type CharacterMechanicsView
 } from "../../ui/character-mechanics.js";
 import { createElement, createSectionCard } from "../../ui/components.js";
-import { findProficiencyBonusValue } from "../proficiency/proficiency.js";
+import { isProficiencyBonusValue } from "../../core/mechanics/mechanic-value.js";
 
 export function renderPassiveValuesCard(mechanics: CharacterMechanicsView | null): HTMLElement {
     return renderSupportValuesCard("Passive Values", "passive", mechanics?.passiveValues);
@@ -39,7 +39,7 @@ export function renderTrainingCard(mechanics: CharacterMechanicsView | null): HT
     return renderSupportValuesCard(
         "Proficiencies & Training",
         "training",
-        mechanics?.training?.filter(value => findProficiencyBonusValue([value]) === undefined));
+        mechanics?.training?.filter(value => !isProficiencyBonusValue(value)));
 }
 
 function renderSupportGroup(

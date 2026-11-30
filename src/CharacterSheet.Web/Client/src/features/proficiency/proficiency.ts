@@ -5,18 +5,12 @@
 import type { CalculatedMechanicalValueView } from "../../ui/character-mechanics.js";
 import { createElement } from "../../ui/components.js";
 import { renderQuickMechanicalValue } from "../../core/mechanics/mechanic-value.js";
-import { normalizeMechanicalLabel } from "../../core/mechanics/mechanic-value.js";
+import { isProficiencyBonusValue } from "../../core/mechanics/mechanic-value.js";
 
 export function findProficiencyBonusValue(
     values: readonly CalculatedMechanicalValueView[] | undefined
 ): CalculatedMechanicalValueView | undefined {
-    return values?.find(value => {
-        const key = normalizeMechanicalLabel(value.key);
-        const label = normalizeMechanicalLabel(value.label);
-        return key === "proficiencybonus"
-            || key.endsWith("proficiencybonus")
-            || label === "proficiencybonus";
-    });
+    return values?.find(isProficiencyBonusValue);
 }
 
 export function renderProficiencyQuickCard(

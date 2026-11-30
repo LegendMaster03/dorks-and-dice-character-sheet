@@ -151,6 +151,16 @@ export function normalizeMechanicalLabel(value: string): string {
     return value.toLowerCase().replace(/[^a-z0-9]+/g, "");
 }
 
+// Shared identity test so the top strip and support lists cannot disagree
+// about which projected value is the character-wide Proficiency Bonus.
+export function isProficiencyBonusValue(value: CalculatedMechanicalValueView): boolean {
+    const key = normalizeMechanicalLabel(value.key);
+    const label = normalizeMechanicalLabel(value.label);
+    return key === "proficiencybonus"
+        || key.endsWith("proficiencybonus")
+        || label === "proficiencybonus";
+}
+
 export function joinOptional(
     left: string | undefined,
     right: string | undefined,
