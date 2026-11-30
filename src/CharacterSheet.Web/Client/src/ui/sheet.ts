@@ -77,7 +77,7 @@ import { renderCombatSummaryBand } from "../features/combat/combat-summary.js";
 import { renderConditionsCard } from "../features/conditions/conditions.js";
 import type { CharacterSheetHandlers } from "./sheet-contracts.js";
 import { renderEstablishmentReview } from "../features/guided/establishment-review.js";
-import { renderOrdinaryChecks } from "../features/checks/ordinary-checks.js";
+import { attachContextualChecks } from "../features/checks/ordinary-checks.js";
 import { renderHarvestingCraftingOverlay } from "../features/harvesting/harvesting-workspace.js";
 
 export function renderCharacterWorkspace(
@@ -330,14 +330,13 @@ export function renderCharacterWorkspace(
         handlers.rules.setDefenseContribution && handlers.rules.clearDefenseContribution) {
         body.append(renderManualDefenseContributions(routine, handlers));
     }
-    if (!readOnly && !structuralEditing && handlers.resolveOrdinaryCheckMode) {
-        // Do not execute against an unloaded routine-state snapshot.
-        const checkMechanics = routine.status === "ready" && routine.state !== null ? mechanics : null;
-        body.append(renderOrdinaryChecks(checkMechanics, handlers.resolveOrdinaryCheckMode,
-            handlers.resolveTaskCheck));
-    }
     body.append(dashboard);
     shell.append(body);
+    if (!readOnly && !structuralEditing && routine.status === "ready" &&
+        routine.state !== null && handlers.resolveOrdinaryCheckMode) {
+        attachContextualChecks(shell, mechanics, handlers.resolveOrdinaryCheckMode, handlers.resolveTaskCheck,
+            routine.state.conditions.some(condition => condition.ruleConceptKey === "condition.frightened"));
+    }
     if (structuralEditing) {
         shell.append(renderCharacterEditorOverlay(
             character.characterId,
