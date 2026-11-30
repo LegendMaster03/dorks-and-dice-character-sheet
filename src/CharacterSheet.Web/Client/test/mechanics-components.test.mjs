@@ -536,3 +536,53 @@ test("persistent Competency levels are not ordinary check modifiers", () => {
     ]);
     assert.ok(!targets.some(target => target.key.startsWith("training:competency.")));
 });
+
+test("action filters follow native metadata and preserve unknown activation categories", () => {
+    const rendered = renderActionsPresentation([
+        { key: "sword", name: "Longsword", actionType: "action",
+            attackOrCheck: mechanical("attack.sword", "Attack", "+8"), damage: "1d8", damageType: "slashing" },
+        { key: "ward", name: "Ward", actionType: "reaction" },
+        { key: "heal", name: "Heal", actionType: "special-action" },
+        { key: "unknown", name: "Unknown" }
+    ], { projection: { actions: [
+        { actionKey: "sword", attackMechanicKey: "attack.sword" },
+        { actionKey: "ward", resourceKey: "resource.ward", resourceCost: 1, state: "resolved" }
+    ], resources: [{ resourceKey: "resource.ward", displayName: "Ward Uses", state: "resolved", currentValue: 0, maximumValue: 2 }] } });
+    const row = key => byAttribute(rendered, "data-action-row-key", key)[0];
+    const click = key => byAttribute(rendered, "data-action-filter", key)[0].dispatchEvent({ type: "click" });
+    assert.equal(byTag(rendered, "table").length, 1);
+    assert.equal(byAttribute(rendered, "data-action-key", "sword").length, 1);
+    assert.match(visibleText(row("ward")), /Ward Uses: 0 \/ 2/);
+    click("attack");
+    assert.equal(row("sword").hidden, false);
+    assert.equal(row("ward").hidden, true);
+    click("limited-use");
+    assert.equal(row("sword").hidden, true);
+    assert.equal(row("ward").hidden, false);
+    click("type:special-action");
+    assert.equal(row("heal").hidden, false);
+    assert.equal(row("unknown").hidden, true);
+    click("all");
+    assert.ok(["sword", "ward", "heal", "unknown"].every(key => row(key).hidden === false));
+});
+
+test("limited-use actions delegate explicit resource expenditure to the existing handler", () => {
+    const actions = [{ key: "ward", name: "Ward", actionType: "reaction" }];
+    const projection = {
+        actions: [{ actionKey: "ward", resourceKey: "resource.ward", resourceCost: 2, state: "resolved" }],
+        resources: [{ resourceKey: "resource.ward", displayName: "Ward Uses", state: "resolved", currentValue: 3, maximumValue: 4 }]
+    };
+    const calls = [];
+    const options = { projection, readOnly: false, onSpendResource: (...args) => calls.push(args) };
+    const findSpend = root => byTag(root, "button").find(button => button.textContent === "Spend 2 Ward Uses");
+    const rendered = renderActionsPresentation(actions, options);
+    const spend = findSpend(rendered);
+    assert.equal(spend.disabled, false);
+    spend.dispatchEvent({ type: "click" });
+    assert.deepEqual(calls, [["resource.ward", 2]]);
+    assert.equal(findSpend(renderActionsPresentation(actions, { ...options, readOnly: true })), undefined);
+    assert.equal(findSpend(renderActionsPresentation(actions, { ...options, resourceMutationPending: true })).disabled, true);
+    assert.equal(findSpend(renderActionsPresentation(actions, { ...options, projection: {
+        ...projection, resources: [{ ...projection.resources[0], currentValue: 0 }]
+    }})).disabled, true);
+});

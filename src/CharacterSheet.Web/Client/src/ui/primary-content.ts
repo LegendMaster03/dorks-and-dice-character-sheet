@@ -14,6 +14,7 @@ import {
     type SheetSection
 } from "./sheet-model.js";
 import type { CharacterSheetHandlers } from "./sheet-contracts.js";
+import { getRulesCoreContext } from "../rules-core-context.js";
 import { renderActionsPresentation } from "../features/actions/actions.js";
 import {
     renderChecksAndProceduresPresentation,
@@ -139,7 +140,12 @@ export function renderPrimaryContent(
         case "actions": {
             const presentation = createElement("div", "dd-action-workflows");
             presentation.append(
-                renderActionsPresentation(mechanics?.actions),
+                renderActionsPresentation(mechanics?.actions, {
+                    projection: getRulesCoreContext(mechanics),
+                    readOnly: readOnly || structuralEditing || routine.status !== "ready" || routine.state === null,
+                    resourceMutationPending: routine.mutation !== undefined && routine.mutation !== null,
+                    onSpendResource: handlers.rules.spendResource
+                }),
                 renderChecksAndProceduresPresentation(
                     mechanics?.checks,
                     mechanics?.procedures));

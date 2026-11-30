@@ -40,7 +40,20 @@ export interface RulesCoreCharacterResolvedMechanicContextView {
 
 export interface RulesCoreCharacterActionContextView {
     actionKey: string;
+    attackMechanicKey?: string | null;
+    state?: string;
+    resourceKey?: string | null;
+    resourceCost?: number | null;
     attackResolution?: RulesCoreCharacterAttackResolutionView | null;
+}
+
+export interface RulesCoreCharacterResourceContextView {
+    resourceKey: string;
+    displayName: string;
+    state: string;
+    currentValue?: number | null;
+    maximumValue?: number | null;
+    recoveryProcedureKey?: string | null;
 }
 
 export interface RulesCoreCharacterGrantContextView {
@@ -54,6 +67,7 @@ export interface RulesCoreCharacterGrantContextView {
 export interface RulesCoreCharacterProjectionContextView {
     mechanics?: readonly RulesCoreCharacterResolvedMechanicContextView[];
     actions?: readonly RulesCoreCharacterActionContextView[];
+    resources?: readonly RulesCoreCharacterResourceContextView[];
     grants?: readonly RulesCoreCharacterGrantContextView[];
     helpTopics?: readonly RulesCoreContextualHelpView[] | null;
 }
