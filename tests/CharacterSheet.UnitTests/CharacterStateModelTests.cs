@@ -447,6 +447,20 @@ public sealed class CharacterStateModelTests
             assembly => assembly.Name?.StartsWith("RulesCore", StringComparison.Ordinal) == true);
     }
 
+    [Theory]
+    [InlineData(CharacterRulesInputKinds.CompetencyRank, "skill.hide", 1, null)]
+    [InlineData(CharacterRulesInputKinds.Training, "competency.cooking", null, true)]
+    [InlineData(" training ", " competency.cooking ", null, false)]
+    public void NativeStateServiceRejectsRetiredTrainingBeforeStorage(
+        string kind, string key, int? integerValue, bool? booleanValue)
+    {
+        // These requests must fail before consulting the storage or access
+        // dependencies, which are deliberately not supplied for this test.
+        var service = new CharacterStateService(null!, null!, TimeProvider.System);
+        Assert.Throws<ArgumentException>(() => service.SetRulesInputAsync(
+            Guid.NewGuid(), kind, key, integerValue, booleanValue, null));
+    }
+
     private static CharacterSheetRoot Root() =>
         new(Guid.NewGuid(), DateTimeOffset.UtcNow.AddHours(-1));
 }

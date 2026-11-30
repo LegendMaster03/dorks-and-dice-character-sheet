@@ -364,6 +364,17 @@ public sealed class CharacterStateService(
         CancellationToken cancellationToken = default)
     {
         RejectSystemOwnedRulesInput(kind, key);
+        // The native owner-facing state API must not create new retired training
+        // records. Deletion remains available for old records; the generic
+        // storage model and historical profile contracts are not changed.
+        var normalizedKind = kind?.Trim();
+        var normalizedKey = key?.Trim();
+        if (normalizedKind == CharacterRulesInputKinds.CompetencyRank &&
+            normalizedKey?.StartsWith("skill.", StringComparison.Ordinal) == true)
+            throw new ArgumentException("Native Skills do not use ranks.");
+        if (normalizedKind == CharacterRulesInputKinds.Training &&
+            normalizedKey?.StartsWith("competency.", StringComparison.Ordinal) == true)
+            throw new ArgumentException("Native Competencies do not use proficiency.");
         if (kind == CharacterRulesInputKinds.IntegerFact && key is not null &&
             key.StartsWith("native-defense.", StringComparison.Ordinal) &&
             (!NativeCharacterPresentationBridge.IsManualDefenseKey(key) ||

@@ -580,9 +580,6 @@ public static class NativeCharacterPresentationBridge
         var suppressedSkillProficiencies = (state?.RulesInputs ?? [])
             .Where(input => input.Kind == CharacterRulesInputKinds.Training && input.BooleanValue == false &&
                 skillIds.Contains(input.Key)).Select(input => input.Key).ToArray();
-        var suppressedCompetencyProficiencies = (state?.RulesInputs ?? [])
-            .Where(input => input.Kind == CharacterRulesInputKinds.Training && input.BooleanValue == false &&
-                competencyIds.Contains(input.Key)).Select(input => input.Key).ToArray();
         var request = JsonSerializer.SerializeToElement(new
         {
             rulesetId,
@@ -612,7 +609,6 @@ public static class NativeCharacterPresentationBridge
             earnedSkillModifiers,
             skillDuplicateSelections,
             earnedCompetencyTraining,
-            suppressedCompetencyProficiencies,
             defenseContributions,
             // Supplied only after server-owned Origin and current Rules Core
             // verification; this is not an untrusted Species-ID shortcut.
@@ -1019,6 +1015,10 @@ public static class NativeCharacterPresentationBridge
             diagnosticCodes.Add("class:skill-choices-pending");
         if (unknownTraining)
             diagnosticCodes.Add("training:unknown-saved-identity");
+        if ((state?.RulesInputs ?? []).Any(input =>
+                input.Kind == CharacterRulesInputKinds.CompetencyRank && skillIds.Contains(input.Key) ||
+                input.Kind == CharacterRulesInputKinds.Training && competencyIds.Contains(input.Key)))
+            diagnosticCodes.Add("training:retired-native-inputs-ignored");
         if (defenseContributions is null) diagnosticCodes.Add(validManualDefense
             ? "missing-input:defense-contributions" : "invalid-input:manual-defense-contribution");
         if (verifiedInputs is not null && verified is null) diagnosticCodes.Add("unverified-authority:primary-input-snapshot");
