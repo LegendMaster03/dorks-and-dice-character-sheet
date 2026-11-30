@@ -724,3 +724,21 @@ test("rankless native Skills expose disclosures only for additional information"
     assert.match(visibleText(card), /Example Trait/);
     assert.doesNotMatch(visibleText(card), /Skill rules|Skill mechanics|Ranks/);
 });
+
+
+test("catalog usage descriptions open compact Skill and Competency details without redundant rules", () => {
+    const plain = competency("skill.arcana", "Arcana", "+1", {
+        supportsRanks: false, training: "not proficient", description: ["Analyze magical phenomena."]
+    });
+    const skillCard = renderSkillsCard([standalone(plain)]);
+    assert.equal(byAttribute(skillCard, "data-skill-disclosure", plain.key).length, 1);
+    assert.match(visibleText(skillCard), /Analyze magical phenomena/);
+    assert.doesNotMatch(visibleText(skillCard), /Skill rules|Ranks/);
+    const craft = competency("competency.alchemy", "Alchemy", "0", {
+        effectiveValue: 0, maximumLevel: 6, levelName: "Untrained",
+        supportsRanks: true, description: ["Prepare alchemical compounds."]
+    });
+    const competencyCard = renderCompetenciesCard([standalone(craft)]);
+    assert.match(visibleText(competencyCard), /Prepare alchemical compounds/);
+    assert.match(visibleText(competencyCard), /Untrained · 0 \/ 6/);
+});

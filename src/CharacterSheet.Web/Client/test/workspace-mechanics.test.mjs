@@ -1576,7 +1576,7 @@ test("Features & Traits renders Rules Core-granted features without replacing Ch
     assert.match(visibleText(supplied), /Resource: Second Wind use/);
 });
 
-test("ordinary sheet keeps outstanding choices compact and opens Guided Setup review", () => {
+test("Edit Character notifications route outstanding choices to their editor sections", () => {
     const configuredBuilder = {
         ...builder,
         status: "ready",
@@ -1603,24 +1603,38 @@ test("ordinary sheet keeps outstanding choices compact and opens Guided Setup re
     let saved;
     const choiceHandlers = {
         ...handlers,
+        enterEditMode() { destination = "edit"; },
         openGuidedBuilder(section) { destination = section; },
         rules: { ...handlers.rules, setChoice(key, value) { saved = [key, value]; } }
     };
     const draw = (choices, guided = guidedBuilder, readOnly = false, mode = "view") =>
         renderCharacterWorkspace(character, configuredBuilder, routine([], {}, readOnly),
             "actions", readOnly, mode, guided, null, { ruleChoices: choices }, choiceHandlers);
+    const unavailable = { ...pending[0], choiceKey: "unavailable", state: "source-unavailable" };
+    const equipment = { ...pending[0], choiceKey: "equipment", kind: "starting-equipment" };
     const choices = [...pending, completed];
-    for (const mode of ["view", "edit"]) {
-        const ordinary = draw(choices, guidedBuilder, false, mode);
-        for (const choice of choices)
-            assert.equal(byAttribute(ordinary, "data-rule-choice-key", choice.choiceKey).length, 0);
-        const button = byAttribute(ordinary, "data-sheet-mode-control", "outstanding-selections")[0];
-        assert.equal(button.textContent, "3 outstanding selections");
-        button.dispatchEvent({ type: "click" });
-        assert.equal(destination, "review");
-    }
-    assert.equal(byAttribute(draw([completed]), "data-sheet-mode-control", "outstanding-selections").length, 0);
-    assert.equal(byAttribute(draw(choices, guidedBuilder, true), "data-sheet-mode-control", "outstanding-selections").length, 0);
+    const ordinary = draw([...choices, unavailable, equipment]);
+    for (const choice of choices)
+        assert.equal(byAttribute(ordinary, "data-rule-choice-key", choice.choiceKey).length, 0);
+    const edit = byAttribute(ordinary, "data-sheet-mode-control", "edit")[0];
+    assert.equal(byAttribute(edit, "data-editor-notification-count", "3").length, 1);
+    edit.dispatchEvent({ type: "click" });
+    assert.equal(destination, "edit");
+    assert.equal(byAttribute(ordinary, "data-sheet-mode-control", "outstanding-selections").length, 0);
+    const editor = draw([...choices, unavailable, equipment], guidedBuilder, false, "edit");
+    const skills = byAttribute(editor, "data-character-editor-section", "skills")[0];
+    const abilities = byAttribute(editor, "data-character-editor-section", "abilities")[0];
+    assert.equal(byAttribute(skills, "data-editor-notification-count", "2").length, 1);
+    assert.equal(byAttribute(abilities, "data-editor-notification-count", "1").length, 1);
+    assert.equal(byAttribute(editor, "data-editor-choice-notification", completed.choiceKey).length, 0);
+    assert.equal(byAttribute(editor, "data-editor-choice-notification", unavailable.choiceKey).length, 0);
+    assert.equal(byAttribute(editor, "data-rule-choice-key", equipment.choiceKey).length, 0);
+    const editorReplacement = byAttribute(skills, "data-rule-choice-key", pending[1].choiceKey)[0];
+    byTag(editorReplacement, "select")[0].value = "option-a";
+    byTag(editorReplacement, "button").find(button => button.textContent === "Choose").dispatchEvent({ type: "click" });
+    assert.deepEqual(saved, [pending[1].choiceKey, "option-a"]);
+    assert.equal(byClass(draw([completed]), "dd-editor-notification").length, 0);
+    assert.equal(byClass(draw(choices, guidedBuilder, true), "dd-editor-notification").length, 0);
 
     const review = draw(choices, { ...guidedBuilder, open: true, activeSection: "review" });
     assert.match(visibleText(review), /Outstanding Character Selections/);
@@ -1630,8 +1644,8 @@ test("ordinary sheet keeps outstanding choices compact and opens Guided Setup re
     byTag(replacement, "select")[0].value = "option-a";
     byTag(replacement, "button").find(button => button.textContent === "Choose").dispatchEvent({ type: "click" });
     assert.deepEqual(saved, [pending[1].choiceKey, "option-a"]);
-    assert.equal(byAttribute(draw(pending.slice(0, 1)), "data-sheet-mode-control",
-        "outstanding-selections")[0].textContent, "1 outstanding selection");
+    const one = byAttribute(draw(pending.slice(0, 1)), "data-sheet-mode-control", "edit")[0];
+    assert.equal(byAttribute(one, "data-editor-notification-count", "1").length, 1);
 });
 
 test("Guided Setup renders Rules Core choices and delegates the selected value without interpreting it", () => {
