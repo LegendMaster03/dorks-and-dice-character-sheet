@@ -327,6 +327,8 @@ function renderCompositeDetails(
     control: CompetencyRankControlOptions
 ): HTMLElement {
     const body = createElement("div", "dd-skill-disclosure__body dd-skill-composite-details");
+    appendTrainingDescription(body, item.parent);
+    for (const component of item.components) appendTrainingDescription(body, component, component.label);
 
     const resolution = createElement("section", "dd-skill-detail-section dd-skill-detail-section--resolution");
     resolution.append(createElement("h4", "dd-skill-detail-section__title", "Calculation"));
@@ -451,6 +453,7 @@ function renderCompetencyDetailsBody(
 
 function renderCompetencyDetailContent(competency: CompetencyView): HTMLElement {
     const content = createElement("div", "dd-skill-detail-content");
+    appendTrainingDescription(content, competency);
 
     const calculation = createElement("section", "dd-skill-detail-section");
     calculation.append(createElement("h4", "dd-skill-detail-section__title", "Calculation"));
@@ -639,7 +642,18 @@ function hasCompetencyMechanicalDetails(competency: CompetencyView): boolean {
 
 function hasCompetencyDetails(competency: CompetencyView): boolean {
     return hasCompetencyMechanicalDetails(competency)
+        || (competency.description?.some(text => text.trim().length > 0) ?? false)
         || (competency.sourceAttributions?.length ?? 0) > 0;
+}
+
+function appendTrainingDescription(body: HTMLElement, competency: CompetencyView, heading?: string): void {
+    const paragraphs = competency.description?.filter(text => text.trim().length > 0) ?? [];
+    if (paragraphs.length === 0) return;
+    const section = createElement("section", "dd-training-use-description");
+    if (heading) section.append(createElement("strong", "dd-training-use-description__label", heading));
+    for (const paragraph of paragraphs)
+        section.append(createElement("p", "dd-training-use-description__text", paragraph));
+    body.append(section);
 }
 
 function abbreviateAbility(ability: string): string {

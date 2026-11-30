@@ -324,6 +324,13 @@ function appendCompetencyDetails(
     competency: CompetencyView,
     control: CompetencyRankControlOptions
 ): void {
+    const description = competency.description?.filter(text => text.trim().length > 0) ?? [];
+    if (description.length > 0) {
+        const use = createElement("section", "dd-training-use-description");
+        for (const paragraph of description)
+            use.append(createElement("p", "dd-training-use-description__text", paragraph));
+        body.append(use);
+    }
     const stateFacts = createElement("dl", "dd-competency-facts");
     const native = competency.key.startsWith("competency.");
     if (!native) appendFact(stateFacts, "Training / Proficiency",
@@ -596,7 +603,8 @@ function parseRank(value: string, maximum: number): number | null {
 }
 
 function hasCompetencyBreakout(competency: CompetencyView): boolean {
-    return competency.ranks !== undefined
+    return (competency.description?.some(text => text.trim().length > 0) ?? false)
+        || competency.ranks !== undefined
         || competency.key.startsWith("competency.") && typeof competency.effectiveValue === "number"
         || competency.key.startsWith("competency.") && (competency.sourceAttributions?.length ?? 0) > 0
         || competency.governingAbility !== undefined
