@@ -194,8 +194,8 @@ var expandedProjection = await NativeCharacterPresentationBridge.ProjectAsync(
     gateway, build, expanded, CancellationToken.None);
 Ensure(expandedProjection.Mechanics?.Inventory?.Carrying?.Carried?.Value == "70.15 lb",
     "Expanded native SRD inventory did not preserve fractional ammunition weight.");
-var plateFacts = expandedProjection.Mechanics?.Inventory?.ItemOccurrences?
-    .Single(item => item.OccurrenceId == plateId).Facts;
+var plateFacts = expandedProjection.Mechanics?.Inventory?.ItemOccurrences
+    ?.Single(item => item.OccurrenceId == plateId).Facts;
 Ensure(plateFacts?.Any(fact => fact.Key == "item-type" && fact.Value == "armor") == true &&
     plateFacts?.Any(fact => fact.Key == "equipment-type") == false,
     "Physical armor classification must not assert an unreviewed qualification link.");
