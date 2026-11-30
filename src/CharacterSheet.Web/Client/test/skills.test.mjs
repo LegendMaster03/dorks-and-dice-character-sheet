@@ -95,6 +95,7 @@ test("opt-in skill search still works across parent and component names", () => 
 
     const arcana = byAttribute(card, "data-skill-id", "arcana")[0];
     const compositeDisclosure = byAttribute(card, "data-composite-skill", "acrobatics")[0];
+    assert.equal(compositeDisclosure.getAttribute("name"), "dd-training-detail");
     assert.equal(arcana.hidden, true);
     assert.equal(compositeDisclosure.hidden, false);
 });
@@ -652,10 +653,12 @@ test("native Competency uses Core level name and remaining allocation maximum", 
         maximumAllocatedRanks: 4, earnedRanks: 2
     }))], { onSetRank(key, value) { saved = [key, value]; } });
     assert.equal(byClass(card, "dd-competency-row__state")[0].textContent, "Expert");
+    assert.equal(byClass(card, "dd-competency-disclosure")[0].getAttribute("name"), "dd-training-detail");
     assert.match(visibleText(card), /Level\s+3/);
-    assert.match(visibleText(card), /Maximum level\s+6/);
-    assert.match(visibleText(card), /Allocated ranks\s+1/);
-    assert.match(visibleText(card), /Earned ranks\s+2/);
+    assert.match(visibleText(card), /Level\s+3 \/ 6/);
+    assert.match(visibleText(card), /Calculation\s+2 earned \+ 1 allocated/);
+    assert.match(visibleText(card), /Allocate 0–4 ranks/);
+    assert.doesNotMatch(visibleText(card), /Maximum level|Maximum allocated ranks|Allocated ranks\s+1/);
     const editor = byAttribute(card, "data-competency-rank-editor", "competency.smithing")[0];
     const input = walk(editor).find(node => node.tagName === "INPUT");
     const save = walk(editor).find(node => node.tagName === "BUTTON");

@@ -37,7 +37,11 @@ export function renderCompetenciesCard(
     const rendered = orderedItems.map((item, index) => {
         const wrapper = createElement("div", "dd-competency-list-item");
         wrapper.setAttribute("data-competency-list-item", presentationItemKey(item));
-        wrapper.append(renderPresentationItem(item, index, control));
+        const presentation = renderPresentationItem(item, index, control);
+        if (presentation.tagName === "DETAILS") {
+            presentation.setAttribute("name", "dd-training-detail");
+        }
+        wrapper.append(presentation);
         list.append(wrapper);
         return {
             element: wrapper,
@@ -321,25 +325,20 @@ function appendCompetencyDetails(
     control: CompetencyRankControlOptions
 ): void {
     const stateFacts = createElement("dl", "dd-competency-facts");
-    appendFact(
-        stateFacts,
-        "Training / Proficiency",
+    const native = competency.key.startsWith("competency.");
+    appendFact(stateFacts, "Training / Proficiency",
         competency.training ?? (competency.supportsTrainingState === true ? "-" : undefined));
-    appendFact(
-        stateFacts,
-        competency.key.startsWith("competency.") ? "Level" : "Ranks",
-        competency.ranks === undefined
-            ? competency.supportsRanks === true ? "-" : undefined
-            : String(competency.ranks) + (competency.key.startsWith("competency.") && competency.trainingDependency ? " (provisional)" : ""));
-    appendFact(stateFacts, "Maximum level", competency.maximumLevel === undefined
-        ? undefined : String(competency.maximumLevel));
-    if (competency.key.startsWith("competency.")) {
-        appendFact(stateFacts, "Allocated ranks", competency.allocatedRanks === undefined
-            ? undefined : String(competency.allocatedRanks));
-        appendFact(stateFacts, "Earned ranks", competency.earnedRanks === undefined
-            ? undefined : String(competency.earnedRanks));
-        appendFact(stateFacts, "Maximum allocated ranks", competency.maximumAllocatedRanks === undefined
-            ? undefined : String(competency.maximumAllocatedRanks));
+    const level = competency.ranks === undefined
+        ? competency.supportsRanks === true ? "-" : undefined
+        : String(competency.ranks) + (native && competency.trainingDependency ? " (provisional)" : "");
+    appendFact(stateFacts, native ? "Level" : "Ranks",
+        native && level !== undefined && competency.maximumLevel !== undefined &&
+            !competency.trainingDependency ? `${level} / ${competency.maximumLevel}` : level);
+    if (native) {
+        const parts = [];
+        if (competency.earnedRanks !== undefined) parts.push(`${competency.earnedRanks} earned`);
+        if (competency.allocatedRanks !== undefined) parts.push(`${competency.allocatedRanks} allocated`);
+        appendFact(stateFacts, "Calculation", parts.length > 0 ? parts.join(" + ") : undefined);
         appendFact(stateFacts, "Resolution", competency.trainingDependency);
     }
     appendFact(stateFacts, "Ability", competency.governingAbility);
@@ -520,6 +519,10 @@ function renderRankEditor(
             pending));
     }
 
+    if (competency.key.startsWith("competency.")) {
+        const limit = createElement("span", "dd-competency-rank-limit", `Allocate 0–${maximum} ranks`);
+        editor.append(limit);
+    }
     editor.append(input, actions);
     return editor;
 }
