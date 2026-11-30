@@ -239,6 +239,15 @@ export interface CraftingProcedureView {
 }
 
 export interface InventoryMechanicsView {
+    snapshot?: readonly {
+        id: string;
+        ruleConceptKey: string | null;
+        quantity: number;
+        isCarried: boolean;
+        isEquipped: boolean;
+        isAttuned: boolean;
+        containerOccurrenceId: string | null;
+    }[];
     itemOccurrences?: readonly ItemOccurrenceMechanicsView[];
     carrying?: CarryingLoadView;
     components?: readonly ComponentMaterialView[];

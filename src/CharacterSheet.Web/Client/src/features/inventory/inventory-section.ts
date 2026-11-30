@@ -52,6 +52,18 @@ export function renderInventorySection(
     }
 
     const occurrences = routine.state.inventoryItemOccurrences;
+    // The presentation request may still be refreshing after a successful
+    // inventory mutation. Do not attach its previous total to new quantities.
+    if (mechanics?.snapshot !== undefined) {
+        const previous = new Map(mechanics.snapshot.map(item => [item.id, item]));
+        if (previous.size !== occurrences.length || occurrences.some(item => {
+            const saved = previous.get(item.id);
+            return saved === undefined || saved.ruleConceptKey !== item.ruleConceptKey ||
+                saved.quantity !== item.quantity || saved.isCarried !== item.isCarried ||
+                saved.isEquipped !== item.isEquipped || saved.isAttuned !== item.isAttuned ||
+                (saved.containerOccurrenceId ?? null) !== (item.containerOccurrenceId ?? null);
+        })) mechanics = undefined;
+    }
     content.setAttribute("data-inventory-character", routine.state.characterId);
     const overview = createElement("div", "dd-inventory-overview");
     const load = createElement("div", "dd-inventory-overview__load");
