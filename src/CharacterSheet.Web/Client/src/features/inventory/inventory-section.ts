@@ -69,7 +69,8 @@ export function renderInventorySection(
     const load = createElement("div", "dd-inventory-overview__load");
     load.append(createElement("span", "dd-inventory-caption", "Weight carried"),
         createElement("strong", "dd-inventory-overview__weight", mechanics?.carrying?.carried?.value ?? "Unavailable"),
-        createElement("span", "dd-inventory-caption", mechanics?.carrying?.load?.value ?? "Load not resolved"));
+        createElement("span", "dd-inventory-caption", mechanics?.carrying?.load?.value ?? "Load not resolved"),
+        ...(mechanics?.snapshot !== undefined ? [createElement("span", "dd-inventory-caption", "Currency weight excluded")] : []));
     const balances = routine.state.currencyBalances ?? [];
     const currency = renderCurrencyBalances(routine, editable, pending, handlers);
     const currencyButton = inventoryDisclosureButton("inventory-currency", "Currency", currency);
@@ -155,7 +156,13 @@ export function renderInventorySection(
                 const toggle = createElement("input", "dd-inventory-equip-toggle");
                 toggle.type = "checkbox";
                 toggle.checked = occurrence.isEquipped;
-                toggle.disabled = pending || occurrence.isCarried === false;
+                toggle.disabled = pending || (!occurrence.isEquipped &&
+                    (occurrence.isCarried === false || occurrence.quantity !== 1 ||
+                        occurrence.containerOccurrenceId != null));
+                if (occurrence.quantity !== 1 && !occurrence.isEquipped)
+                    toggle.title = "Equip individual item occurrences, not stacks.";
+                else if (occurrence.containerOccurrenceId != null && !occurrence.isEquipped)
+                    toggle.title = "Move the item out of its container before equipping.";
                 toggle.setAttribute("aria-label", `Equipped: ${label}`);
                 toggle.addEventListener("change", () => {
                     if (pending || toggle.disabled) return;
@@ -192,7 +199,7 @@ export function renderInventorySection(
             const occurrenceMechanics = renderItemOccurrenceMechanics(metadata);
             if (occurrenceMechanics !== null) detail.append(occurrenceMechanics);
             if (editable) {
-                const stateEditor = renderOccurrenceStateEditor(occurrence, routine, pending, handlers);
+                const stateEditor = renderOccurrenceStateEditor(occurrence, routine, pending, handlers, metadata);
                 stateEditor.setAttribute("open", "");
                 detail.append(stateEditor, createButton(
                     "Remove item", "dd-button dd-button--ghost",
@@ -476,7 +483,8 @@ function renderOccurrenceStateEditor(
     occurrence: CharacterInventoryItemOccurrenceResponse,
     routine: CharacterRoutineUiState,
     pending: boolean,
-    handlers: RoutineCharacterHandlers
+    handlers: RoutineCharacterHandlers,
+    metadata: ReturnType<typeof findItemOccurrenceMechanics>
 ): HTMLElement {
     const details = createElement("details", "dd-inventory-item__state-details");
     details.setAttribute("data-inventory-state-editor", occurrence.id);
@@ -502,6 +510,8 @@ function renderOccurrenceStateEditor(
     quantity.disabled = pending;
     for (const check of [carried, equipped, attuned]) check.input.disabled = pending;
     editor.append(carried.label, equipped.label, attuned.label);
+    for (const check of [carried, equipped, attuned])
+        check.input.addEventListener("change", () => quantity.setCustomValidity(""));
 
     const containerLabel = createElement("label", "dd-sheet-screen__label", "Container");
     const container = createElement("select", "dd-sheet-screen__input");
@@ -522,6 +532,7 @@ function renderOccurrenceStateEditor(
     }
     container.value = occurrence.containerOccurrenceId ?? "";
     container.disabled = pending;
+    container.addEventListener("change", () => quantity.setCustomValidity(""));
     containerLabel.append(container);
     editor.append(containerLabel);
 
@@ -538,7 +549,19 @@ function renderOccurrenceStateEditor(
                 quantity.reportValidity();
                 return;
             }
-            quantity.setCustomValidity("");
+            // Existing unresolved/manual entries remain editable and can be
+            // repaired; never create an ambiguous equipped or attuned stack.
+            const equippedNow = equipped.input.checked;
+            const attunedNow = attuned.input.checked;
+            const invalid = (equippedNow || attunedNow) && parsed !== 1
+                ? "Equipped or attuned items must be individual occurrences."
+                : equippedNow && (!carried.input.checked || container.value.length !== 0)
+                    ? "Equipped items must be carried outside a container."
+                    : attunedNow && !occurrence.isAttuned &&
+                        itemFact(metadata, "requires-attunement")?.toLowerCase() === "no"
+                        ? "This item does not require attunement." : "";
+            quantity.setCustomValidity(invalid);
+            if (invalid) { quantity.reportValidity(); return; }
             const input: CharacterInventoryItemOccurrenceStateInput = {
                 quantity: parsed,
                 isCarried: carried.input.checked,

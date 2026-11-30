@@ -178,7 +178,8 @@ function render(): void {
         if (inventoryPopover) {
             const replacement = nextInventory.querySelector<HTMLElement>(
                 '[data-inventory-popover="' + CSS.escape(inventoryPopover) + '"]');
-            if (replacement && !replacement.closest("[hidden]")) replacement.showPopover();
+            if (replacement && !replacement.closest("[hidden], details[data-inventory-group]:not([open])"))
+                replacement.showPopover();
         }
     }
     if (scrollTop !== undefined) {

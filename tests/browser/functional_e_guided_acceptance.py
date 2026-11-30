@@ -599,6 +599,45 @@ def run_browser():
             assert primary("manual-item-projection-" + label) == expected_primary
         request(page, "manual-item-remove", inventory_url + "/" + item["id"], "DELETE")
         assert primary("manual-item-removed-projection") == expected_primary
+        if os.environ.get("INVENTORY_PROJECTION") == "1":
+            # This disposable direct-character fixture has no awarded inventory.
+            state = request(page, "native-inventory-baseline", char_api + "/state")
+            assert not state["inventoryItemOccurrences"], state["inventoryItemOccurrences"]
+            page.reload()
+            page.locator('[data-sheet-section-tab="inventory"]').click(timeout=45000)
+            expect(inventory.locator(".dd-inventory-overview__weight")).to_have_text("0 lb")
+            inventory.locator("[data-inventory-manage]").click()
+            candidate = inventory.locator(".dd-rule-chooser__result").filter(has_text="baseitem.longsword")
+            candidate.get_by_role("button", name="Add", exact=True).click()
+            expect(inventory.locator(".dd-inventory-overview__weight")).to_have_text("3 lb")
+            state = request(page, "native-inventory-acquired", char_api + "/state")
+            sword = next(x for x in state["inventoryItemOccurrences"] if x["ruleConceptKey"] == "baseitem.longsword")
+            inventory.locator("[data-inventory-manage]").click()
+            sword_row = inventory.locator('[data-inventory-occurrence-id="' + sword["id"] + '"]')
+            expect(sword_row).to_contain_text("Longsword")
+            expect(sword_row).to_contain_text("3 lb")
+            sword_row.locator(".dd-inventory-equip-toggle").check()
+            expect(sword_row.locator(".dd-inventory-equip-toggle")).to_be_checked()
+            expect(inventory.locator(".dd-inventory-overview__weight")).to_have_text("3 lb")
+            state = request(page, "native-inventory-equipped", char_api + "/state")
+            assert next(x for x in state["inventoryItemOccurrences"] if x["id"] == sword["id"])["isEquipped"]
+            sword_row.locator(".dd-inventory-equip-toggle").uncheck()
+            expect(sword_row.locator(".dd-inventory-equip-toggle")).not_to_be_checked()
+            sword_row.locator(".dd-inventory-row__name").click()
+            card = sword_row.locator("[data-inventory-popover]")
+            expect(card).to_be_visible()
+            card.get_by_label("Quantity", exact=True).fill("2")
+            card.get_by_role("button", name="Save item state").click()
+            expect(inventory.locator(".dd-inventory-overview__weight")).to_have_text("6 lb")
+            expect(sword_row.locator(".dd-inventory-equip-toggle")).to_be_disabled()
+            page.keyboard.press("Escape")
+            page.reload()
+            page.locator('[data-sheet-section-tab="inventory"]').click(timeout=45000)
+            expect(inventory.locator(".dd-inventory-overview__weight")).to_have_text("6 lb")
+            snapshot("functional-e-native-inventory")
+            request(page, "native-inventory-remove", inventory_url + "/" + sword["id"], "DELETE")
+            assert primary("native-inventory-removed") == expected_primary
+            event("native-inventory-acquisition-equip-quantity-reload", True)
         state = request(page, "manual-condition-add", conditions_url, "POST",
                         {"customName": "QA table reminder"}, 200)
         condition = next(x for x in state["conditions"] if x.get("customName") == "QA table reminder")
