@@ -141,15 +141,9 @@ export function renderContextualCheck(
     addMode("Normal", "normal");
     addMode("Advantage", "advantage");
     addMode("Disadvantage", "disadvantage");
-    if ((ordinary?.appliesTo ?? "ability-check") === "ability-check" && ordinary?.key !== "initiative") {
-        addMode("Take 10", "take-10");
-        addMode("Take 20", "take-20");
-        panel.append(createElement("p", "dd-contextual-check__hint",
-            "Roll uses native conditions. Other modes are declared; Take 10/20 require table approval."));
-    } else {
-        panel.append(createElement("p", "dd-contextual-check__hint",
-            "Roll uses native conditions. Other modes are player-declared."));
-    }
+    addMode("Emphasis", "emphasis");
+    panel.append(createElement("p", "dd-contextual-check__hint",
+        "Roll uses native conditions. Other modes are player-declared."));
     panel.append(actions, status);
 
     async function execute(requestedMode: string): Promise<void> {
@@ -169,15 +163,12 @@ export function renderContextualCheck(
             const entry = task && taskAbility && resolveTaskCheck
                 ? await resolveTaskCheck(task.key, taskAbility) : ordinary!;
             const selected = requestedMode === "automatic" ? await resolveMode(entry, visible) : requestedMode;
-            const fixed = selected === "take-10" ? 10 : selected === "take-20" ? 20 : null;
-            if (fixed !== null && (entry.appliesTo !== "ability-check" || entry.key === "initiative"))
-                throw new Error("Take 10 and Take 20 are declared task checks, not saves or initiative.");
-            if (fixed === null && selected !== "normal" && selected !== "advantage" && selected !== "disadvantage")
+            if (selected !== "normal" && selected !== "advantage" && selected !== "disadvantage" && selected !== "emphasis")
                 throw new Error("This roll mode is not supported for ordinary checks.");
-            const selection = fixed === null ? rollD20(selected as D20RollMode) : null;
-            const total = (fixed ?? selection!.selected) + entry.modifier;
+            const selection = rollD20(selected as D20RollMode);
+            const total = selection.selected + entry.modifier;
             if (!Number.isSafeInteger(total)) throw new Error("Check total is outside the supported range.");
-            status.textContent = entry.label + ": " + (selection ? formatD20Selection(selection) : "Take " + fixed)
+            status.textContent = entry.label + ": " + formatD20Selection(selection)
                 + " " + (entry.modifier >= 0 ? "+ " : "− ") + Math.abs(entry.modifier)
                 + " = " + total + (requestedMode === "automatic" ? "" : " (player-declared roll mode)");
         } catch (error) {

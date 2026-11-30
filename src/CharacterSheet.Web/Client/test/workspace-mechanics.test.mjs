@@ -2287,6 +2287,8 @@ test("ordinary roll uses native condition selection and does not invent missing 
         async (entry, visible) => { calls.push([entry.key, visible]); return "disadvantage"; });
     assert.equal(byTag(panel, "select").length, 0);
     assert.equal(byAttribute(panel, "data-check-roll-mode", "take-10").length, 0);
+    assert.equal(byAttribute(panel, "data-check-roll-mode", "take-20").length, 0);
+    assert.equal(byAttribute(panel, "data-check-roll-mode", "emphasis").length, 1);
     const roll = byAttribute(panel, "data-check-roll-mode", "automatic")[0];
     roll.dispatchEvent({ type: "click" });
     await new Promise(resolve => setImmediate(resolve));

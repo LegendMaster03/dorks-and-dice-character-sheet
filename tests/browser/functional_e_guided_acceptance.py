@@ -378,11 +378,13 @@ def run_browser():
         event("ordinary-check-native-condition-mode", True)
         snapshot("functional-e-condition-check")
 
-        # Declared task checks remain usable independently of condition mode.
-        for mode, label in (("take-10", "Take 10"), ("take-20", "Take 20")):
-            roll_mode(mode)
-            expect(result).to_contain_text(label + " + 0 = " + label.split()[1])
-        event("declared-take-checks", True)
+        # Declared Emphasis is available independently of condition mode.
+        expect(panel.locator('[data-check-roll-mode="take-10"]')).to_have_count(0)
+        expect(panel.locator('[data-check-roll-mode="take-20"]')).to_have_count(0)
+        roll_mode("emphasis")
+        expect(result).to_contain_text("Emphasis [")
+        expect(result).to_contain_text("player-declared roll mode")
+        event("declared-emphasis-check", True)
 
         # Verify native defense contribution and resource persistence through
         # the actual authenticated character service, not mocked projections.

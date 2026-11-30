@@ -522,25 +522,14 @@ export function createHarvestingCraftingWorkflow(
         if (state.craftingResolution === null) return;
 
         const selection = rollD20(normalizeD20RollMode(state.craftingResolution.rollMode));
-        // Preserve all dice in a tie and request an explicit player choice;
-        // a numeric tie is not resolved by arbitrary die order.
-        if (selection.tied) {
-            update(current => ({
-                ...current,
-                craftingRolls: [...selection.rolls],
-                craftingSelectedRoll: null,
-                craftingRollTie: true,
-                message: "The roll selection is tied. Choose which die result to use."
-            }));
-            return;
-        }
-
         update(current => ({
             ...current,
             craftingRolls: [...selection.rolls],
             craftingSelectedRoll: selection.selected,
             craftingRollTie: false,
-            message: undefined
+            message: selection.cancelledPairs?.length
+                ? "Emphasis cancelled and rerolled: " + selection.cancelledPairs.map(pair => pair.join(" + ")).join("; ")
+                : undefined
         }));
         await resolveCrafting(characterId, selection.selected);
     }
