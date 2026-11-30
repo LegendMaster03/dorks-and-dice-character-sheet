@@ -183,6 +183,11 @@ def run_browser():
             page.locator('[data-character-sheet-state="rich-character"]').wait_for()
             if level in (4, 5):
                 asi = page.locator('[data-rule-choice-key="' + asi_key + '"]')
+                shortcut = page.locator('[data-sheet-mode-control="outstanding-selections"]')
+                expect(shortcut).to_be_visible(timeout=45000)
+                expect(asi).to_have_count(0)
+                shortcut.click()
+                expect(page.locator('[data-guided-builder-active-section="review"]')).to_be_visible()
                 expect(asi).to_be_visible(timeout=45000)
                 expect(asi).to_have_attribute("data-rule-choice-state", "incomplete")
                 provisional = request(page, f"pending-asi-level-{level}", char_api + "/presentation")["mechanics"]
@@ -192,7 +197,9 @@ def run_browser():
                     snapshot("functional-a-level-five-pending-ability-improvement")
                     asi.locator("select").select_option("constitution,constitution")
                     asi.get_by_role("button", name="Choose", exact=True).click()
-                    expect(asi).not_to_be_visible(timeout=45000)
+                    expect(asi).to_have_attribute("data-rule-choice-state", "resolved", timeout=45000)
+                    page.locator('[data-sheet-mode-control="guided-close"]').click()
+                    expect(asi).to_have_count(0)
                     page.reload()
                     page.locator('[data-character-sheet-state="rich-character"]').wait_for()
                     snapshot("functional-a-level-five-recovered-ability-improvement")

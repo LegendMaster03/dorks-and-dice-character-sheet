@@ -307,30 +307,6 @@ export function renderCharacterWorkspace(
 
     const body = createElement("div", "dd-sheet__body");
     body.append(topRow);
-    // A pending earned improvement can be corrected directly on the normal
-    // sheet using the same persisted native choice operation as Guided Setup.
-    const pendingImprovements = (mechanics?.ruleChoices ?? []).filter(choice =>
-        choice.kind === "ability-score" && choice.choiceKey.startsWith("native-asi.") &&
-        choice.state !== "resolved");
-    if (pendingImprovements.length > 0) {
-        body.append(createInlineState(
-            "Outstanding ability improvement: displayed ability-dependent numbers are provisional until this choice is completed.",
-            "warning"));
-        if (!readOnly && !structuralEditing && routine.status === "ready" && routine.state !== null) {
-            const pendingChoices = renderRulesChoices(
-                { ...mechanics, ruleChoices: pendingImprovements }, routine, handlers,
-                { includeConflicts: false, heading: "Outstanding Ability Improvements" });
-            if (pendingChoices) body.append(pendingChoices);
-        }
-    }
-    const classSkillChoices = (mechanics?.ruleChoices ?? []).filter(choice =>
-        choice.kind === "class-skill-proficiency" || choice.kind === "skill-duplicate-replacement");
-    if (classSkillChoices.length > 0 && !readOnly && !structuralEditing &&
-        routine.status === "ready" && routine.state !== null) {
-        const trainingChoices = renderRulesChoices({ ...mechanics, ruleChoices: classSkillChoices },
-            routine, handlers, { includeConflicts: false, heading: "Skill Proficiencies and Replacements" });
-        if (trainingChoices) body.append(trainingChoices);
-    }
     if (mechanics?.competencies?.entries.some(entry => entry.formattedValue?.endsWith(" (baseline)"))) {
         body.append(createInlineState(
             "Values marked baseline exclude a specific unresolved contribution. Inspect the affected value for its dependency.",
@@ -429,11 +405,36 @@ function renderModeControls(
     const guided = createButton(
         "Guided Setup",
         "dd-button dd-button--ghost",
-        handlers.openGuidedBuilder);
+        () => handlers.openGuidedBuilder());
     guided.setAttribute("data-sheet-mode-control", "guided");
     configuration.append(editToggle, guided);
+    // Configuration belongs in Guided Setup, not between the core stats and
+    // the gameplay dashboard. Only outstanding current choices get a shortcut.
+    const outstanding = outstandingCharacterSelections(mechanics);
+    if (outstanding.length > 0 && routine.status === "ready" && routine.state !== null) {
+        const label = outstanding.length === 1
+            ? "1 outstanding selection"
+            : `${outstanding.length} outstanding selections`;
+        const review = createButton(label, "dd-button dd-button--ghost",
+            () => handlers.openGuidedBuilder("review"));
+        review.setAttribute("data-sheet-mode-control", "outstanding-selections");
+        review.setAttribute("aria-label", `Review ${label} in Guided Setup`);
+        review.setAttribute("title", outstanding.some(choice =>
+            choice.kind === "ability-score")
+            ? "Review outstanding choices; affected ability-dependent values may be provisional."
+            : "Review outstanding character choices in Guided Setup.");
+        configuration.append(review);
+    }
     controls.append(configuration);
     return controls;
+}
+
+function outstandingCharacterSelections(mechanics: CharacterMechanicsView | null) {
+    return (mechanics?.ruleChoices ?? []).filter(choice =>
+        choice.state !== "resolved" &&
+        (choice.kind === "class-skill-proficiency" ||
+            choice.kind === "skill-duplicate-replacement" ||
+            (choice.kind === "ability-score" && choice.choiceKey.startsWith("native-asi."))));
 }
 
 function renderCharacterEditorOverlay(
@@ -746,11 +747,24 @@ function renderGuidedBuilder(
             }
             review.append(list, renderEstablishmentReview(handlers.establishmentReview ?? { kind: "idle" },
                 handlers.refreshEstablishmentReview));
+            // Put outstanding configuration first in the review workflow.
+            // Keep resolved selections editable below without duplicating cards.
+            const outstanding = outstandingCharacterSelections(mechanics);
+            const outstandingKeys = new Set(outstanding.map(choice => choice.choiceKey));
+            if (outstanding.length > 0 && mechanics !== null) {
+                const pending = renderRulesChoices(mechanics, routine, handlers, {
+                    choiceKeys: [...outstandingKeys],
+                    includeConflicts: false,
+                    heading: "Outstanding Character Selections"
+                });
+                if (pending !== null) review.append(pending);
+            }
             const rulesChoices = renderRulesChoices(
                 mechanics,
                 routine,
                 handlers,
                 {
+                    excludedChoiceKeys: [...outstandingKeys],
                     excludedChoiceKinds: ["starting-class", "subclass", "starting-equipment"]
                 });
             if (rulesChoices !== null) review.append(rulesChoices);
@@ -891,6 +905,8 @@ function renderManualDefenseContributions(routine: CharacterRoutineUiState,
 }
 
 interface RulesChoiceRenderOptions {
+    choiceKeys?: readonly string[];
+    excludedChoiceKeys?: readonly string[];
     choiceKinds?: readonly string[];
     excludedChoiceKinds?: readonly string[];
     sourceConceptKeys?: readonly string[];
@@ -917,6 +933,8 @@ function renderRulesChoices(
         ? null
         : new Set(options.excludedSourceConceptKeys);
     const choices = allChoices
+        .filter(choice => options.choiceKeys === undefined || options.choiceKeys.includes(choice.choiceKey))
+        .filter(choice => options.excludedChoiceKeys === undefined || !options.excludedChoiceKeys.includes(choice.choiceKey))
         .filter(choice => options.choiceKinds === undefined || options.choiceKinds.includes(choice.kind))
         .filter(choice => options.excludedChoiceKinds === undefined || !options.excludedChoiceKinds.includes(choice.kind))
         .filter(choice => sourceConceptKeys === null

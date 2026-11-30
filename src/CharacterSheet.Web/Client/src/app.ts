@@ -402,12 +402,15 @@ function renderWorkspace(
             leaveEditMode: () => dispatchAndFocus(
                 { type: "sheet-edit-exited" },
                 '[data-sheet-mode-control="edit"]'),
-            openGuidedBuilder: () => {
+            openGuidedBuilder: target => {
                 dispatchAndFocus(
                     { type: "guided-builder-opened" },
                     '[data-sheet-mode-control="guided-close"]');
-                const section = readGuidedSection(character.characterId);
-                if (section) application.dispatch({ type: "guided-builder-section-selected", section });
+                const section = target ?? readGuidedSection(character.characterId);
+                if (section) {
+                    if (target) rememberGuidedSection(character.characterId, section);
+                    application.dispatch({ type: "guided-builder-section-selected", section });
+                }
                 if (application.getState().guidedBuilder.activeSection === "review")
                     void establishmentReader.load(character.characterId);
                 void presentationWorkflow.load(character.characterId);

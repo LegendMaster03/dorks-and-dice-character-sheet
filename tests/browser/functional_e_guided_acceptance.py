@@ -258,7 +258,16 @@ def run_browser():
         expect(save).to_be_enabled()
         save.click()
         dialog.get_by_role("button", name="Done", exact=True).click()
-        # Authored starting-class Skill slots are now actual native choices.
+        # Pending configuration is discoverable without interrupting the gameplay sheet.
+        page.locator('[data-sheet-mode-control="guided-close"]').click()
+        shortcut = page.locator('[data-sheet-mode-control="outstanding-selections"]')
+        expect(shortcut).to_be_visible(timeout=45000)
+        expect(shortcut).to_have_text("2 outstanding selections")
+        expect(page.locator('[data-rule-choice-key^="native-class-skill."]')).to_have_count(0)
+        shortcut.click()
+        expect(page.locator('[data-guided-builder-active-section="review"]')).to_be_visible()
+        step("class")
+        # Authored starting-class Skill slots are actual native choices.
         # Choose distinct skills that will not overlap the later Life Experiences.
         for index, value in enumerate(("skill.religion", "skill.investigation")):
             card = page.locator('[data-rule-choice-key^="native-class-skill."]').nth(index)
@@ -268,6 +277,10 @@ def run_browser():
             expect(card).to_have_attribute("data-rule-choice-state", "resolved", timeout=45000)
         expect(class_nav).to_have_attribute("data-guided-builder-status", "resolved", timeout=45000)
         snapshot("functional-e-completed-class")
+        page.locator('[data-sheet-mode-control="guided-close"]').click()
+        expect(shortcut).to_have_count(0)
+        expect(page.locator('[data-rule-choice-key^="native-class-skill."]')).to_have_count(0)
+        page.locator('[data-sheet-mode-control="guided"]').click()
         step("review")
         expect(page.locator("[data-establishment-review]")).to_have_attribute("data-establishment-review", "not-recorded")
         expect(page.get_by_text("Saved choices and independently applied Origins remain usable.", exact=False)).to_be_visible()

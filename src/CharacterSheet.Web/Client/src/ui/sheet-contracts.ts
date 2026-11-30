@@ -134,7 +134,7 @@ export interface CharacterSheetHandlers {
     selectSection(section: SheetSection): void;
     enterEditMode(): void;
     leaveEditMode(): void;
-    openGuidedBuilder(): void;
+    openGuidedBuilder(section?: GuidedBuilderSection): void;
     closeGuidedBuilder(): void;
     selectGuidedBuilderSection(section: GuidedBuilderSection): void;
 }
