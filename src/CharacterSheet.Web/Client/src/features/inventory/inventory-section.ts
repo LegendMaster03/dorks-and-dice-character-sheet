@@ -52,6 +52,7 @@ export function renderInventorySection(
     }
 
     const occurrences = routine.state.inventoryItemOccurrences;
+    content.setAttribute("data-inventory-character", routine.state.characterId);
     const overview = createElement("div", "dd-inventory-overview");
     const load = createElement("div", "dd-inventory-overview__load");
     load.append(createElement("span", "dd-inventory-caption", "Weight carried"),
@@ -60,7 +61,7 @@ export function renderInventorySection(
     const balances = routine.state.currencyBalances ?? [];
     const currency = renderCurrencyBalances(routine, editable, pending, handlers);
     const currencyButton = inventoryDisclosureButton("inventory-currency", "Currency", currency);
-    currencyButton.classList.add("dd-inventory-overview__currency");
+    currencyButton.className += " dd-inventory-overview__currency";
     currencyButton.append(createElement("span", "dd-inventory-overview__balance",
         balances.length ? balances.map(balance => `${balance.amount} ${balance.currencyKey}`).join(" · ") : "No balances"));
     overview.append(load, currencyButton, currency);
@@ -159,7 +160,7 @@ export function renderInventorySection(
             }
             const detail = createElement("section", "dd-inventory-item-card");
             const trigger = inventoryDisclosureButton("inventory-item-" + occurrence.id, label, detail);
-            trigger.classList.add("dd-inventory-row__name");
+            trigger.className += " dd-inventory-row__name";
             const category = itemFact(metadata, "equipment-category") ?? itemFact(metadata, "item-type");
             if (category) trigger.append(createElement("span", "dd-inventory-caption", category));
             row.append(trigger, createElement("span", "dd-inventory-row__number", String(occurrence.quantity ?? "—")),
@@ -243,8 +244,14 @@ function itemFact(metadata: ReturnType<typeof findItemOccurrenceMechanics>, key:
 function inventoryDisclosureButton(id: string, label: string, panel: HTMLElement): HTMLButtonElement {
     panel.setAttribute("id", id);
     panel.setAttribute("popover", "auto");
-    panel.classList.add("dd-inventory-popover");
+    panel.className += " dd-inventory-popover";
     panel.setAttribute("aria-label", label);
+    panel.setAttribute("data-inventory-popover", id);
+    const close = createElement("button", "dd-button dd-button--ghost dd-inventory-popover__close", "Close");
+    close.type = "button";
+    close.setAttribute("popovertarget", id);
+    close.setAttribute("popovertargetaction", "hide");
+    panel.append(close);
     const button = createElement("button", "dd-inventory-disclosure-button", label);
     button.type = "button";
     button.setAttribute("popovertarget", id);
@@ -267,6 +274,7 @@ function renderCustomInventoryForm(
     name.required = true;
     name.placeholder = "Item or material name";
     name.setAttribute("aria-label", "Custom item name");
+    name.addEventListener("input", () => name.setCustomValidity(""));
     nameLabel.append(name);
 
     const quantityLabel = createElement("label", "dd-sheet-screen__label", "Quantity");
@@ -277,6 +285,7 @@ function renderCustomInventoryForm(
     quantity.value = "1";
     quantity.required = true;
     quantity.setAttribute("aria-label", "Custom item quantity");
+    quantity.addEventListener("input", () => quantity.setCustomValidity(""));
     quantityLabel.append(quantity);
 
     const submit = createElement("button", "dd-button dd-button--secondary", "Add to Inventory") as HTMLButtonElement;
@@ -319,6 +328,7 @@ function renderCurrencyBalances(
         key.type = "text";
         key.maxLength = 160;
         key.placeholder = "Currency denomination";
+        key.addEventListener("input", () => key.setCustomValidity(""));
         keyLabel.append(key);
 
         const amountLabel = createElement("label", "dd-sheet-screen__label", "Amount");
@@ -331,6 +341,7 @@ function renderCurrencyBalances(
         amount.value = "0";
         key.required = true;
         amount.required = true;
+        amount.addEventListener("input", () => amount.setCustomValidity(""));
         amountLabel.append(amount);
 
         const save = createElement("button", "dd-button dd-button--secondary", "Set Currency");
@@ -381,6 +392,7 @@ function renderCurrencyBalances(
             input.value = String(balance.amount);
             input.disabled = pending;
             input.setAttribute("aria-label", `${balance.currencyKey} amount`);
+            input.addEventListener("input", () => input.setCustomValidity(""));
             const save = createButton(
                 routine.mutation?.kind === "currency-update"
                     && routine.mutation.entryId === balance.currencyKey
@@ -459,12 +471,16 @@ function renderOccurrenceStateEditor(
     quantity.max = "2147483647";
     quantity.inputMode = "numeric";
     quantity.value = String(occurrence.quantity);
+    quantity.addEventListener("input", () => quantity.setCustomValidity(""));
     quantityLabel.append(quantity);
     editor.append(quantityLabel);
 
     const carried = stateCheckbox("Carried", occurrence.isCarried);
     const equipped = stateCheckbox("Equipped", occurrence.isEquipped);
     const attuned = stateCheckbox("Attuned", occurrence.isAttuned);
+    // Pending mutation controls remain visible but cannot submit competing changes.
+    quantity.disabled = pending;
+    for (const check of [carried, equipped, attuned]) check.input.disabled = pending;
     editor.append(carried.label, equipped.label, attuned.label);
 
     const containerLabel = createElement("label", "dd-sheet-screen__label", "Container");
@@ -473,8 +489,9 @@ function renderOccurrenceStateEditor(
     none.value = "";
     none.textContent = "None";
     container.append(none);
-    for (const candidate of routine.state?.inventoryItemOccurrences ?? []) {
-        if (candidate.id === occurrence.id) continue;
+    const occurrences = routine.state?.inventoryItemOccurrences ?? [];
+    for (const candidate of occurrences) {
+        if (candidate.id === occurrence.id || isDescendant(candidate, occurrence.id, occurrences)) continue;
         const option = createElement("option");
         option.value = candidate.id;
         option.textContent = inventoryOccurrenceLabel(routine, candidate.id);
@@ -484,6 +501,7 @@ function renderOccurrenceStateEditor(
         container.append(option);
     }
     container.value = occurrence.containerOccurrenceId ?? "";
+    container.disabled = pending;
     containerLabel.append(container);
     editor.append(containerLabel);
 
@@ -514,6 +532,20 @@ function renderOccurrenceStateEditor(
     editor.append(save);
     details.append(editor);
     return details;
+}
+
+// Exclude descendants from the container picker; the domain remains the
+// authority for cycle rejection and all other persistence constraints.
+function isDescendant(candidate: CharacterInventoryItemOccurrenceResponse, ancestor: string,
+    occurrences: readonly CharacterInventoryItemOccurrenceResponse[]): boolean {
+    const seen = new Set<string>();
+    let current = candidate.containerOccurrenceId;
+    while (current != null && !seen.has(current)) {
+        if (current === ancestor) return true;
+        seen.add(current);
+        current = occurrences.find(item => item.id === current)?.containerOccurrenceId ?? null;
+    }
+    return false;
 }
 
 function stateCheckbox(

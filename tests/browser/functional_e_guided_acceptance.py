@@ -150,6 +150,7 @@ def run_browser():
             guided_close = page.locator('[data-sheet-mode-control="guided-close"]')
             if guided_close.is_visible():
                 guided_close.click()
+            page.get_by_role("button", name="Spells", exact=True).click()
             usage = page.locator('[data-innate-ledger="true"]')
             expect(usage).to_be_visible(timeout=45000)
             usage.get_by_role("button", name="Load innate usage", exact=True).click()
