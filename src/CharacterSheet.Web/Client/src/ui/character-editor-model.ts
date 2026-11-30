@@ -18,6 +18,45 @@ export interface EditorPage {
     parentId?: string;
     occurrenceId?: string;
     choiceKeys: string[];
+    classRequirements: EditorClassRequirement[];
+}
+
+export interface EditorClassRequirement {
+    key: string;
+    label: string;
+    detail?: string;
+}
+
+/** The Core invocation requirement is an unspent budget, not a slot count.
+ * Each supported configuration requirement contributes one obligation.
+ * Unknown or unavailable requirements must not masquerade as selectable options.
+ */
+export function classRequirementsForEditor(
+    mechanics: CharacterMechanicsView | null,
+    classConceptKey: string
+): EditorClassRequirement[] {
+    const configuration = mechanics?.nativeClassConfiguration;
+    if (configuration?.status !== "incomplete" || classConceptKey !== "class.warlock") return [];
+    const result = new Map<string, EditorClassRequirement>();
+    for (const requirement of configuration.requirements) {
+        if (requirement === "advancement.class.warlock.patron")
+            result.set("warlock.patron", { key: "warlock.patron", label: "Patron" });
+        else if (requirement === "advancement.class.warlock.pact")
+            result.set("warlock.pact", { key: "warlock.pact", label: "Pact" });
+        else if (/^advancement\.class\.warlock\.invocations:[1-9]\d*$/.test(requirement))
+            result.set("warlock.invocations", { key: "warlock.invocations", label: "Invocations",
+                detail: requirement.split(":")[1] + " unspent invocation points" });
+    }
+    return [...result.values()];
+}
+
+export function editorPagePendingCount(page: EditorPage, pendingKeys: ReadonlySet<string>): number {
+    return page.choiceKeys.filter(key => pendingKeys.has(key)).length + page.classRequirements.length;
+}
+
+export function editorPendingCount(pages: readonly EditorPage[], mechanics: CharacterMechanicsView | null): number {
+    const keys = new Set(pendingEditorChoices(mechanics).map(choice => choice.choiceKey));
+    return pages.reduce((sum, page) => sum + editorPagePendingCount(page, keys), 0);
 }
 
 export function editorChoices(mechanics: CharacterMechanicsView | null): readonly CharacterRuleChoiceView[] {
@@ -54,7 +93,7 @@ export function buildEditorNavigation(
 ): EditorPage[] {
     const pages: EditorPage[] = [];
     const add = (id: string, label: string, group: string, kind: EditorPageKind, extra: Partial<EditorPage> = {}) =>
-        pages.push({ id, label, group, kind, choiceKeys: [], ...extra });
+        pages.push({ id, label, group, kind, choiceKeys: [], classRequirements: [], ...extra });
     add("origin", "Origin", "Character Foundation", "origin");
     add("life-experiences", "Life Experiences", "Character Foundation", "life-experiences");
     add("abilities", "Ability Scores", "Character Foundation", "abilities");
@@ -64,7 +103,9 @@ export function buildEditorNavigation(
     const classes = occurrences.filter(value => value.kind === "class" || value.kind === "prestigeClass");
     for (const occurrence of classes)
         add("class:" + occurrence.occurrenceId, occurrence.displayName, "Advancement", "class-instance",
-            { parentId: "class", occurrenceId: occurrence.occurrenceId });
+            { parentId: "class", occurrenceId: occurrence.occurrenceId,
+                classRequirements: classes.filter(value => value.conceptKey === occurrence.conceptKey).length === 1
+                    ? classRequirementsForEditor(mechanics, occurrence.conceptKey) : [] });
 
     const choices = editorChoices(mechanics);
     const ownership = new Map<string, string>();

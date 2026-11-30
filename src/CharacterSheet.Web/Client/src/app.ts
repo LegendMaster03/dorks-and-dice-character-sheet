@@ -22,7 +22,7 @@ import { createApplication } from "./render-lifecycle.js";
 import { parseCharacterSheetRoute } from "./routes.js";
 import { createButton, createElement, createInlineState, createStateCard } from "./ui/components.js";
 import { renderCharacterHeader, renderCharacterWorkspace } from "./ui/sheet.js";
-import { buildEditorNavigation, pendingEditorChoices } from "./ui/character-editor-model.js";
+import { buildEditorNavigation, pendingEditorChoices, editorPagePendingCount } from "./ui/character-editor-model.js";
 import { GUIDED_BUILDER_SECTIONS, type SheetSection, type GuidedBuilderSection } from "./ui/sheet-model.js";
 import { createGuidedAbilityDrafts } from "./features/abilities/ability-stats.js";
 import { createEstablishmentReviewReader } from "./features/guided/establishment-review.js";
@@ -458,7 +458,7 @@ function renderWorkspace(
                 const pages = buildEditorNavigation(current.builder, advancement, mechanics);
                 const pending = new Set((current.routine.status === "ready" && current.routine.state !== null
                     ? pendingEditorChoices(mechanics) : []).map(choice => choice.choiceKey));
-                const section = pages.find(page => page.choiceKeys.some(key => pending.has(key)))?.id ?? pages[0]?.id;
+                const section = pages.find(page => editorPagePendingCount(page, pending) > 0)?.id ?? pages[0]?.id;
                 dispatchAndFocus({ type: "sheet-edit-entered", section }, '[data-character-editor-overlay] button');
             },
             leaveEditMode: () => dispatchAndFocus(

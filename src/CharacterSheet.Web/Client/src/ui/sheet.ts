@@ -27,7 +27,7 @@ import {
 } from "./character-advancement.js";
 import { renderAdvancementDetails } from "./advancement.js";
 import { getActiveAdvancementWorkflow } from "../features/advancement/advancement-workflow.js";
-import { buildEditorNavigation, actionableEditorChoice, pendingEditorChoices, selectedElsewhereForChoice, type EditorPage } from "./character-editor-model.js";
+import { buildEditorNavigation, actionableEditorChoice, pendingEditorChoices, selectedElsewhereForChoice, editorPagePendingCount, editorPendingCount, type EditorPage } from "./character-editor-model.js";
 import {
     buildCompetencyPresentation,
     formatMechanicalValue,
@@ -129,13 +129,15 @@ export function renderCharacterWorkspace(
         portraitAsset === undefined ? null : handlers.routine.artContentUrl(portraitAsset.id),
         origin);
     shell.append(header);
-    if (advancement !== null && advancement.occurrences.length > 0 &&
+    const headerAdvancement = structuralEditing ? handlers.editorRefresh?.advancement ?? advancement : advancement;
+    let advancementOverlay: HTMLElement | null = null;
+    if (headerAdvancement !== null && headerAdvancement.occurrences.length > 0 &&
         (!guidedBuilder.open || guidedBuilder.activeSection === "class")) {
         const advancementEditing = guidedBuilder.open
             && editable
             && guidedBuilder.activeSection === "class";
-        header.append(renderAdvancementDetails(
-            advancement,
+        const advancementDetails = renderAdvancementDetails(
+            headerAdvancement,
             builder,
             advancementEditing,
             handlers.structural,
@@ -146,7 +148,14 @@ export function renderCharacterWorkspace(
                 readOnly: readOnly || routine.status !== "ready" || routine.state === null,
                 saving: routine.mutation?.kind === "progression-update",
                 onSet: handlers.routine.setAdvancementProgress
-            }, { compact: true, readOnly }));
+            }, { compact: true, readOnly });
+        // The advancement dialog must not inherit the inert gameplay
+        // header when launched by a class page in Edit Character.
+        if (structuralEditing && getActiveAdvancementWorkflow()?.current().open) {
+            advancementOverlay = advancementDetails.querySelector<HTMLElement>("[data-player-advancement]");
+            advancementOverlay?.remove();
+        }
+        header.append(advancementDetails);
     }
     if (editable) {
         shell.append(renderModeControls(
@@ -154,7 +163,9 @@ export function renderCharacterWorkspace(
             guidedBuilder,
             mechanics,
             routine,
-            handlers));
+            handlers,
+            builder,
+            advancement));
     }
     if (readOnly) {
         shell.append(renderReadOnlyBanner(character.lifecycle === "Archived"));
@@ -345,7 +356,7 @@ export function renderCharacterWorkspace(
         // The visible gameplay sheet is a modal backdrop, not another set
         // of operable controls or a second keyboard navigation scope.
         for (const child of Array.from(shell.children)) child.setAttribute("inert", "");
-        shell.append(renderCharacterEditorOverlay(
+        const editorOverlay = renderCharacterEditorOverlay(
             character.characterId,
             builder,
             routine,
@@ -355,7 +366,12 @@ export function renderCharacterWorkspace(
             originHandlers,
             competencyRankControls,
             handlers.editorRefresh?.advancement ?? advancement,
-            mechanicsAvailability?.status));
+            mechanicsAvailability?.status);
+        shell.append(editorOverlay);
+        if (advancementOverlay) {
+            editorOverlay.setAttribute("inert", "");
+            shell.append(advancementOverlay);
+        }
     }
     if (harvestingCrafting.open && handlers.harvestingCrafting !== undefined) {
         shell.append(renderHarvestingCraftingOverlay(
@@ -374,7 +390,9 @@ function renderModeControls(
     guidedBuilder: GuidedBuilderUiState,
     mechanics: CharacterMechanicsView | null,
     routine: CharacterRoutineUiState,
-    handlers: CharacterSheetHandlers
+    handlers: CharacterSheetHandlers,
+    builder: CharacterBuilderUiState,
+    advancement: CharacterAdvancementView | null
 ): HTMLElement {
     const controls = createElement("div", "dd-sheet-mode-bar");
     controls.setAttribute("role", "group");
@@ -421,10 +439,10 @@ function renderModeControls(
     guided.setAttribute("data-sheet-mode-control", "guided");
     configuration.append(editToggle, guided);
     const outstanding = routine.status === "ready" && routine.state !== null
-        ? pendingEditorChoices(mechanics) : [];
-    if (outstanding.length > 0) {
-        editToggle.append(renderEditorNotification(outstanding.length));
-        editToggle.setAttribute("aria-label", `${editing ? "Done Editing" : "Edit Character"} · ${outstanding.length} outstanding selections`);
+        ? editorPendingCount(buildEditorNavigation(builder, advancement, mechanics), mechanics) : 0;
+    if (outstanding > 0) {
+        editToggle.append(renderEditorNotification(outstanding));
+        editToggle.setAttribute("aria-label", `${editing ? "Done Editing" : "Edit Character"} · ${outstanding} outstanding selections`);
     }
     controls.append(configuration);
     return controls;
@@ -499,20 +517,20 @@ function renderCharacterEditorOverlay(
         routine.mutationErrorKind === "rules-input-delete"))
         body.append(createInlineState(routine.mutationError, "error"));
     const canResolve = routine.status === "ready" && routine.state !== null;
-    const pending = canResolve ? pendingEditorChoices(mechanics) : [];
+    const pendingKeys = new Set(canResolve ? pendingEditorChoices(mechanics).map(choice => choice.choiceKey) : []);
+    const pages = buildEditorNavigation(builder, advancement, mechanics);
+    const count = (page: EditorPage) => canResolve ? editorPagePendingCount(page, pendingKeys) : 0;
+    const pendingCount = pages.reduce((sum, page) => sum + count(page), 0);
     const refreshing = availability === "loading";
-    if (refreshing || availability === "unavailable" || pending.length > 0) {
+    if (refreshing || availability === "unavailable" || pendingCount > 0) {
         const status = createElement("p", "dd-character-editor-surface__status",
             refreshing ? "Refreshing character choices…" : availability === "unavailable"
                 ? "Current rules projection is unavailable."
-                : `${pending.length} outstanding ${pending.length === 1 ? "selection" : "selections"}`);
+                : `${pendingCount} outstanding ${pendingCount === 1 ? "selection" : "selections"}`);
         status.setAttribute("role", "status");
         header.append(status);
     }
 
-    const pages = buildEditorNavigation(builder, advancement, mechanics);
-    const count = (page: EditorPage) => canResolve ? page.choiceKeys
-        .filter(key => pending.some(choice => choice.choiceKey === key)).length : 0;
     // Navigation groups carry the same choice identities as their children;
     // they never create additional pending obligations.
     const preferred = pages.find(page => count(page) > 0)?.id ?? pages[0]?.id;
@@ -562,9 +580,23 @@ function renderCharacterEditorOverlay(
                     content.push(createElement("p", "dd-character-editor-section__summary",
                         formatAdvancementOccurrence(occurrence)));
                     const workflow = getActiveAdvancementWorkflow();
-                    if (workflow && occurrence.kind === "class")
-                        content.push(createButton("Configure Class Choices", "dd-button dd-button--secondary",
-                            () => void workflow.configureCurrent(characterId, occurrence.occurrenceId)));
+                    if (workflow && occurrence.kind === "class") {
+                        const configuration = createElement("section", "dd-character-editor-class-configuration");
+                        for (const requirement of active.classRequirements) {
+                            const row = createElement("div", "dd-build-choice");
+                            row.setAttribute("data-editor-class-requirement", requirement.key);
+                            const label = createElement("h4", "dd-build-choice__label", requirement.label);
+                            if (canResolve) label.append(renderEditorNotification(1));
+                            row.append(label, createElement("p", "dd-build-choice__value",
+                                requirement.detail ?? "Selection required"));
+                            configuration.append(row);
+                        }
+                        const configure = createButton("Configure Class Choices", "dd-button dd-button--secondary",
+                            () => void workflow.configureCurrent(characterId, occurrence.occurrenceId));
+                        configure.setAttribute("data-editor-configure-class", occurrence.occurrenceId);
+                        configuration.append(configure);
+                        content.push(configuration);
+                    }
                     const hitPoints = renderHitPointGainEditors([occurrence], routine, false, handlers.rules);
                     if (hitPoints) content.push(hitPoints);
                 }

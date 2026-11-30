@@ -2356,3 +2356,27 @@ test("ordinary roll uses native condition selection and does not invent missing 
     assert.equal(calls.length, 1);
     assert.match(result.textContent, /player-declared roll mode/);
 });
+
+
+test("Warlock configuration obligations count categories, not unspent invocation points", async () => {
+    const { buildEditorNavigation, editorPendingCount, editorPagePendingCount } =
+        await import("../.test-dist/ui/character-editor-model.js");
+    const advancement = { occurrences: [{ occurrenceId: "warlock-one", conceptKey: "class.warlock",
+        kind: "class", displayName: "Warlock" }, { occurrenceId: "fighter-one", conceptKey: "class.fighter",
+        kind: "class", displayName: "Fighter" }] };
+    const mechanics = { nativeClassConfiguration: { status: "incomplete", issues: [],
+        requirements: ["advancement.class.warlock.patron", "advancement.class.warlock.pact",
+            "advancement.class.warlock.invocations:4", "advancement.class.warlock.invocations:4",
+            "advancement.class.fighter.subclass"] } };
+    const pages = buildEditorNavigation(builder, advancement, mechanics);
+    assert.equal(editorPendingCount(pages, mechanics), 3);
+    const warlock = pages.find(page => page.id === "class:warlock-one");
+    assert.equal(editorPagePendingCount(warlock, new Set()), 3);
+    assert.equal(warlock.classRequirements.find(value => value.key === "warlock.invocations").detail,
+        "4 unspent invocation points");
+    assert.equal(pages.find(page => page.id === "class:fighter-one").classRequirements.length, 0);
+    for (const status of ["resolved", "unavailable", "invalid"]) {
+        const next = { nativeClassConfiguration: { ...mechanics.nativeClassConfiguration, status } };
+        assert.equal(editorPendingCount(buildEditorNavigation(builder, advancement, next), next), 0);
+    }
+});

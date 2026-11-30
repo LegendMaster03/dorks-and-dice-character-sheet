@@ -232,8 +232,17 @@ def run_browser():
             expect(card.get_by_role("button", name="Replace", exact=True)).to_be_enabled(timeout=45000)
 
         step("class")
-        configure.click()
+        page.locator('[data-sheet-mode-control="guided-close"]').click()
+        edit_toggle = page.locator('[data-sheet-mode-control="edit"]')
+        expect(edit_toggle.locator('[data-editor-notification-count="5"]')).to_be_visible(timeout=45000)
+        edit_toggle.click()
+        class_editor = page.locator('[data-character-editor-overlay="true"]')
+        expect(class_editor.locator('[data-editor-class-requirement]')).to_have_count(3)
+        expect(class_editor.locator('[data-character-editor-navigation="class"] [data-editor-notification-count="3"]')).to_be_visible()
+        class_editor.locator('[data-editor-configure-class]').click()
         dialog = page.locator('[data-player-advancement="true"]')
+        expect(dialog).to_be_visible()
+        assert not dialog.evaluate("(element) => !!element.closest('[inert]')")
         prefix = "native-option.class.warlock."
         def choice(key):
             return dialog.locator('[data-advancement-choice="' + prefix + key + '"]')
@@ -258,8 +267,9 @@ def run_browser():
         expect(save).to_be_enabled()
         save.click()
         dialog.get_by_role("button", name="Done", exact=True).click()
+        expect(class_editor.locator('[data-editor-class-requirement]')).to_have_count(0, timeout=45000)
+        class_editor.get_by_role("button", name="Done", exact=True).click()
         # Pending configuration is discoverable without interrupting the gameplay sheet.
-        page.locator('[data-sheet-mode-control="guided-close"]').click()
         shortcut = page.locator('[data-sheet-mode-control="edit"]')
         expect(shortcut.locator('[data-editor-notification-count="2"]')).to_be_visible(timeout=45000)
         expect(page.locator('[data-rule-choice-key^="native-class-skill."]')).to_have_count(0)
