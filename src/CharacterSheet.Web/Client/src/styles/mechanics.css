@@ -725,8 +725,30 @@
 
 .dd-skill-details--compact {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--dd-sheet-space-1) var(--dd-sheet-space-2);
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1px;
+}
+
+.dd-skill-details .dd-definition-row {
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+}
+
+.dd-competency-level-adjustments {
+    display: grid;
+    gap: var(--dd-sheet-space-2);
+}
+
+.dd-competency-level-adjustment__summary {
+    cursor: pointer;
+    list-style: none;
+}
+
+.dd-competency-level-adjustment__summary::-webkit-details-marker {
+    display: none;
+}
+
+.dd-competency-level-adjustment__body {
+    padding: var(--dd-sheet-space-2);
 }
 
 .dd-source-attribution-disclosure {

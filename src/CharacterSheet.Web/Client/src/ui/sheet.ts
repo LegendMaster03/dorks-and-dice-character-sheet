@@ -50,7 +50,7 @@ import {
 } from "./components.js";
 import { renderSkillsCard } from "./skills.js";
 import { installTrainingDisclosureDismissal } from "./training-disclosures.js";
-import { renderCompetenciesCard } from "./competencies.js";
+import { renderCompetenciesCard, renderCompetencyLevelAdjustments } from "./competencies.js";
 import {
     renderSensesSummaryCard,
     renderTrainingCard
@@ -284,7 +284,7 @@ export function renderCharacterWorkspace(
     competenciesColumn.setAttribute("aria-label", "Competencies");
     competenciesColumn.append(renderCompetenciesCard(
         broaderCompetencyPresentation,
-        competencyRankControls));
+        { readOnly: true }));
 
     const stage = createElement("div", "dd-sheet__stage");
     stage.append(renderCombatSummaryBand(
@@ -345,7 +345,8 @@ export function renderCharacterWorkspace(
             mechanics,
             handlers,
             origin,
-            originHandlers));
+            originHandlers,
+            competencyRankControls));
     }
     if (harvestingCrafting.open && handlers.harvestingCrafting !== undefined) {
         shell.append(renderHarvestingCraftingOverlay(
@@ -445,9 +446,9 @@ function renderCharacterEditorOverlay(
     routine: CharacterRoutineUiState,
     mechanics: CharacterMechanicsView | null,
     handlers: CharacterSheetHandlers,
-    origin?: OriginUiState,
-    originHandlers?: OriginBuilderHandlers,
-    renderGuidedOrigins?: () => HTMLElement
+    origin: OriginUiState | undefined,
+    originHandlers: OriginBuilderHandlers | undefined,
+    competencyRankControls: import("./skills.js").CompetencyRankControlOptions
 ): HTMLElement {
     const overlay = createElement("div", "dd-character-editor-overlay");
     overlay.setAttribute("data-character-editor-overlay", "true");
@@ -487,6 +488,8 @@ function renderCharacterEditorOverlay(
             heading: "Weapon Mastery"
         });
     if (masteryChoices !== null) body.append(masteryChoices);
+    const levels = renderCompetencyLevelAdjustments(mechanics?.competencies?.entries, competencyRankControls);
+    if (levels !== null) body.append(levels);
     surface.append(header, body);
     overlay.append(surface);
     return overlay;

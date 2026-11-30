@@ -381,7 +381,8 @@ function renderCompactCompetencyMechanics(competency: CompetencyView): HTMLEleme
     item.append(heading);
 
     const facts = createElement("dl", "dd-skill-details dd-skill-details--compact");
-    appendOptionalFact(
+    const rankless = isRanklessNativeSkill(competency);
+    if (!rankless) appendOptionalFact(
         facts,
         "Ability",
         competency.governingAbility === undefined
@@ -394,10 +395,11 @@ function renderCompactCompetencyMechanics(competency: CompetencyView): HTMLEleme
             competency.ranks === undefined
                 ? competency.supportsRanks === true ? "-" : undefined
                 : String(competency.ranks));
-    appendOptionalFact(
+    if (!rankless) appendOptionalFact(
         facts,
         "Training",
         competency.training ?? (competency.supportsTrainingState === true ? "-" : undefined));
+    appendOptionalFact(facts, "Resolution", competency.trainingDependency);
     if (competency.classSkill !== undefined) {
         appendOptionalFact(facts, "Class skill", competency.classSkill ? "Yes" : "No");
     } else if (competency.supportsClassSkillState === true) {
@@ -474,10 +476,11 @@ function renderCompetencyDetailContent(competency: CompetencyView): HTMLElement 
     const rules = createElement("section", "dd-skill-detail-section");
     rules.append(createElement("h4", "dd-skill-detail-section__title", "Skill rules"));
     const facts = createElement("dl", "dd-skill-details");
-    appendOptionalFact(
+    if (!isRanklessNativeSkill(competency)) appendOptionalFact(
         facts,
         "Training",
         competency.training ?? (competency.supportsTrainingState === true ? "-" : undefined));
+    appendOptionalFact(facts, "Resolution", competency.trainingDependency);
     if (competency.classSkill !== undefined) {
         appendOptionalFact(facts, "Class skill", competency.classSkill ? "Yes" : "No");
     } else if (competency.supportsClassSkillState === true) {
@@ -607,7 +610,21 @@ function parseRank(value: string): number | null {
         : null;
 }
 
+function isRanklessNativeSkill(competency: CompetencyView): boolean {
+    return competency.key.startsWith("skill.") && competency.supportsRanks === false;
+}
+
 function hasCompetencyMechanicalDetails(competency: CompetencyView): boolean {
+    if (isRanklessNativeSkill(competency)) {
+        // Ability, proficiency and total already appear in the row. Only
+        // additional mechanics or unresolved dependencies justify a disclosure.
+        return !!competency.trainingDependency ||
+            competency.classSkill !== undefined ||
+            competency.trainedOnly !== undefined ||
+            competency.armorCheckPenalty !== undefined ||
+            (competency.breakdown?.length ?? 0) > 0 ||
+            (competency.relatedValues?.length ?? 0) > 0;
+    }
     return (competency.supportsRanks !== false && competency.ranks !== undefined)
         || competency.training !== undefined
         || competency.classSkill !== undefined
@@ -621,16 +638,7 @@ function hasCompetencyMechanicalDetails(competency: CompetencyView): boolean {
 }
 
 function hasCompetencyDetails(competency: CompetencyView): boolean {
-    return (competency.supportsRanks !== false && competency.ranks !== undefined)
-        || competency.training !== undefined
-        || competency.classSkill !== undefined
-        || competency.trainedOnly !== undefined
-        || competency.armorCheckPenalty !== undefined
-        || competency.supportsRanks === true
-        || competency.supportsClassSkillState === true
-        || competency.supportsTrainingState === true
-        || (competency.breakdown?.length ?? 0) > 0
-        || (competency.relatedValues?.length ?? 0) > 0
+    return hasCompetencyMechanicalDetails(competency)
         || (competency.sourceAttributions?.length ?? 0) > 0;
 }
 
