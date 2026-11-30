@@ -19,11 +19,12 @@ export interface CompetencyRankControlOptions {
 
 export function renderSkillsCard(
     items: readonly CompetencyPresentationItem[] | null,
-    control: CompetencyRankControlOptions = {}
+    control: CompetencyRankControlOptions = {},
+    showSearch = false
 ): HTMLElement {
     const card = createSectionCard("Skills", "dd-support-card dd-skills-card");
     card.setAttribute("data-competency-card", "skills");
-    appendCompetencyContent(card, "skills", items, control);
+    appendCompetencyContent(card, "skills", items, control, showSearch);
     return card;
 }
 
@@ -31,7 +32,8 @@ function appendCompetencyContent(
     container: HTMLElement,
     searchNoun: string,
     items: readonly CompetencyPresentationItem[] | null,
-    control: CompetencyRankControlOptions
+    control: CompetencyRankControlOptions,
+    showSearch: boolean
 ): void {
     if (items === null) {
         container.setAttribute("data-skills-state", "unavailable");
@@ -44,13 +46,6 @@ function appendCompetencyContent(
         container.append(renderUnavailableSkillValue());
         return;
     }
-
-    const controls = createElement("div", "dd-skills-controls");
-    const search = createElement("input", "dd-skills-search");
-    search.type = "search";
-    search.placeholder = `Search ${searchNoun}`;
-    search.setAttribute("aria-label", `Search ${searchNoun}`);
-    controls.append(search);
 
     const list = createElement("div", "dd-skill-list");
     const renderedItems = items.map((item, index) => {
@@ -65,6 +60,20 @@ function appendCompetencyContent(
             searchText: competencySearchText(item)
         };
     });
+
+    // Keep the optional search implementation for larger future catalogs,
+    // but do not render a control or reserve layout space by default.
+    if (!showSearch) {
+        container.append(list);
+        return;
+    }
+
+    const controls = createElement("div", "dd-skills-controls");
+    const search = createElement("input", "dd-skills-search");
+    search.type = "search";
+    search.placeholder = `Search ${searchNoun}`;
+    search.setAttribute("aria-label", `Search ${searchNoun}`);
+    controls.append(search);
 
     const noMatches = createElement(
         "p",
