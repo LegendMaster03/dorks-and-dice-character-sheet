@@ -25,7 +25,8 @@ export function renderCharacterAdvancementPanel(
     builder: CharacterBuilderUiState,
     advancement: CharacterAdvancementView,
     state: AdvancementWorkflowState,
-    handlers: PlayerAdvancementHandlers
+    handlers: PlayerAdvancementHandlers,
+    overview?: HTMLElement
 ): HTMLElement | null {
     if (!state.open
         || builder.status !== "ready"
@@ -92,6 +93,7 @@ export function renderCharacterAdvancementPanel(
         body.append(renderPlan(state.plan, state, handlers));
     } else if (state.status !== "previewing") {
         body.append(renderProgressionSelection(builder, advancement, state, handlers));
+        if (overview !== undefined) body.append(overview);
     }
 
     surface.append(header, body);

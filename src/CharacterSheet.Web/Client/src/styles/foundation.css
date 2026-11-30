@@ -116,6 +116,9 @@
 .dd-sheet-header {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--dd-sheet-space-3);
     min-height: 6.5rem;
     padding: var(--dd-sheet-space-4) var(--dd-sheet-space-5);
     color: var(--dd-sheet-header-ink);
