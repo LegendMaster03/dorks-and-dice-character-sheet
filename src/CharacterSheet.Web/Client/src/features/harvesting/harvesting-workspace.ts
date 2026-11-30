@@ -338,7 +338,7 @@ function renderCreatureSelection(
         appendFact(
             facts,
             "Harvesting skill",
-            state.table.competencyDisplayName);
+            state.table.skillDisplayName);
         if (state.table.creatureSize !== null) {
             appendFact(facts, "Size", state.table.creatureSize);
         }
@@ -406,7 +406,7 @@ function renderHarvestingInputs(
             "The same character performs both Assessment and Carving"));
     card.append(sameActor);
 
-    const competency = state.table?.competencyDisplayName ?? "the associated skill";
+    const competency = state.table?.skillDisplayName ?? "the associated skill";
     card.append(createElement(
         "p",
         "dd-harvesting-field__help",

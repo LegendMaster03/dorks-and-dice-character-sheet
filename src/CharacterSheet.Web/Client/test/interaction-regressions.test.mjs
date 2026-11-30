@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { createInitialState } from "../.test-dist/app-state.js";
 import { createApplication } from "../.test-dist/render-lifecycle.js";
 import { createHarvestingCraftingWorkflow } from "../.test-dist/features/harvesting/harvesting-workflow.js";
+import { resolveHarvestingHelperTraining } from "../.test-dist/features/harvesting/harvesting-workflow-core.js";
 import { getGuidedBuilderSectionStates } from "../.test-dist/ui/sheet-model.js";
 import { readHarvestAward } from "../.test-dist/features/harvesting/harvesting-award-receipt.js";
 
@@ -60,8 +61,8 @@ test("Harvesting draft edits do not replace the action target before Calculate H
         source: sourceAttribution,
         creatureType: "beast",
         creatureTypeDisplayName: "Beast",
-        competencyKey: "skill.survival",
-        competencyDisplayName: "Survival",
+        skillKey: "skill.survival",
+        skillDisplayName: "Survival",
         components: [{
             key: "hide",
             displayName: "Hide",
@@ -215,8 +216,8 @@ test("invalid Harvesting component drafts still surface validation immediately",
                 source: sourceAttribution,
                 creatureType: "beast",
                 creatureTypeDisplayName: "Beast",
-                competencyKey: "skill.survival",
-                competencyDisplayName: "Survival",
+                skillKey: "skill.survival",
+                skillDisplayName: "Survival",
                 components: [{
                     key: "hide",
                     displayName: "Hide",
@@ -407,4 +408,24 @@ test("advancement choices use preview-only drafts and cancel discards them", asy
         assert.equal(requests.at(-1).body.selectedOptions, undefined);
         assert.equal(build.progressionEntries[0].level, 1);
     } finally { globalThis.window = previousWindow; }
+});
+
+
+test("Harvesting helpers use exact native Skill proficiency and do not treat not proficient as proficient", () => {
+    const mechanics = training => ({
+        combatFundamentals: [{ key: "proficiency.standard", label: "Proficiency bonus", effectiveValue: 3 }],
+        competencies: { entries: [
+            { key: "skill.survival", training },
+            { key: "competency.survival", training: "proficient" },
+            { key: "skill.tracking", training: "proficient" }
+        ]}
+    });
+    assert.deepEqual(resolveHarvestingHelperTraining(mechanics("proficient"), "skill.survival"),
+        { proficiencyBonus: 3, isProficient: true });
+    assert.deepEqual(resolveHarvestingHelperTraining(mechanics("not proficient"), "skill.survival"),
+        { proficiencyBonus: 3, isProficient: false });
+    assert.equal(resolveHarvestingHelperTraining(mechanics(undefined), "skill.survival"), null);
+    assert.equal(resolveHarvestingHelperTraining(mechanics("proficient"), "competency.survival"), null);
+    assert.equal(resolveHarvestingHelperTraining(mechanics("proficient"), "skill.arcana"), null);
+    assert.equal(resolveHarvestingHelperTraining({ competencies: mechanics("proficient").competencies }, "skill.survival"), null);
 });

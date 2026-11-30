@@ -83,6 +83,7 @@ var harvestingCatalog = harvesting.GetCatalog(catalog.Fingerprint);
 Ensure(harvestingCatalog.Source.Provider == "Loot Tavern",
     "Native Loot Tavern attribution was not retained.");
 var beast = harvestingCatalog.CreatureTypes.Single(t => t.Key == "beast");
+Ensure(beast.SkillKey == "skill.survival", "Harvesting must reference the canonical native Skill.");
 Ensure(beast.DefaultComponents.Any(c => c.Key == "pelt"),
     "The real native Harvesting table is incomplete.");
 var harvestTable = harvesting.Resolve(new NativeHarvestingTableRequest(

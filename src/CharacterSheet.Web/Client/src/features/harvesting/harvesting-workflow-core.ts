@@ -28,6 +28,7 @@ import {
 import { applyInventoryTransaction } from "../../character-state-api.js";
 import { readHarvestAward, storeHarvestAward, clearCompletedHarvestAward, type HarvestAwardRecord } from "./harvesting-award-receipt.js";
 import { loadCharacterPresentation } from "../../character-presentation-api.js";
+import type { CharacterMechanicsView } from "../../ui/character-mechanics.js";
 import { loadHostedCampaignContext } from "../../campaign-context-api.js";
 import type { RoutineStateWorkflow } from "../../core/application/routine-state-workflow.js";
 import type { PresentationWorkflow } from "../../core/application/presentation-workflow.js";
@@ -35,6 +36,27 @@ import {
     normalizeD20RollMode,
     rollD20
 } from "../../dice/roll-selection.js";
+
+// Read the exact resolved native Skill identity and proficiency status. In
+// particular, "not proficient" is not a positive proficiency grant.
+export function resolveHarvestingHelperTraining(
+    mechanics: CharacterMechanicsView | null | undefined,
+    skillKey: string | undefined
+): { proficiencyBonus: number; isProficient: boolean } | null {
+    if (!skillKey?.startsWith("skill.")) return null;
+    const skill = mechanics?.competencies?.entries.find(value => value.key === skillKey);
+    const training = skill?.training?.trim().toLowerCase();
+    if (training !== "proficient" && training !== "not proficient") return null;
+    const proficiency = mechanics?.combatFundamentals?.find(value =>
+        value.key === "proficiency.standard" || value.key === "proficiency-bonus"
+        || value.label.trim().toLowerCase() === "proficiency bonus");
+    const raw = proficiency?.effectiveValue;
+    const normalized = typeof raw === "string" ? raw.trim().replace(/^\+/, "") : raw;
+    const bonus = typeof normalized === "number" ? normalized
+        : typeof normalized === "string" && /^\d+$/.test(normalized) ? Number(normalized) : NaN;
+    if (!Number.isInteger(bonus) || bonus < 0 || bonus > 1000) return null;
+    return { proficiencyBonus: bonus, isProficient: training === "proficient" };
+}
 
 export interface HarvestingCraftingWorkflow {
     open(): void;
@@ -540,8 +562,8 @@ export function createHarvestingCraftingWorkflow(
             source: catalog.source,
             creatureType: definition.key,
             creatureTypeDisplayName: definition.displayName,
-            competencyKey: definition.competencyKey,
-            competencyDisplayName: definition.competencyDisplayName,
+            skillKey: definition.skillKey,
+            skillDisplayName: definition.skillDisplayName,
             components: definition.defaultComponents.map(component => ({ ...component })),
             creatureConceptKey: null,
             creatureDisplayName: null,
@@ -643,14 +665,6 @@ export function createHarvestingCraftingWorkflow(
         }
     }
 
-    function numericMechanicalValue(value: unknown): number | null {
-        if (typeof value === "number" && Number.isFinite(value)) return value;
-        if (typeof value !== "string") return null;
-        const normalized = value.trim().replace(/^\+/, "");
-        if (!/^-?\d+$/.test(normalized)) return null;
-        return Number.parseInt(normalized, 10);
-    }
-
     // Resolve the helper's displayed training and proficiency from that
     // character's presentation rather than assuming all helpers are alike.
     async function setHelperCharacter(
@@ -698,23 +712,9 @@ export function createHarvestingCraftingWorkflow(
 
         try {
             const presentation = await loadCharacterPresentation(environment, normalized);
-            const mechanics = presentation.mechanics;
-            const proficiency = mechanics?.combatFundamentals?.find(value =>
-                value.key === "proficiency.standard"
-                || value.key === "proficiency-bonus"
-                || value.label.trim().toLowerCase() === "proficiency bonus");
-            const proficiencyBonus = numericMechanicalValue(proficiency?.effectiveValue);
-            const competencyKey = application.getState().harvestingCrafting.table?.competencyKey;
-            const competency = competencyKey === undefined
-                ? undefined
-                : mechanics?.competencies?.entries.find(value =>
-                    value.key === competencyKey
-                    || value.identityKey === competencyKey.replace(/^competency\./, ""));
-            const training = competency?.training?.trim().toLowerCase();
-            const isProficient = training !== undefined
-                && (training.includes("proficient") || training.includes("trained"));
-
-            if (proficiencyBonus === null || competency === undefined) {
+            const skillKey = application.getState().harvestingCrafting.table?.skillKey;
+            const training = resolveHarvestingHelperTraining(presentation.mechanics, skillKey);
+            if (training === null) {
                 update(current => {
                     const helpers = [...current.helpers];
                     helpers[index] = {
@@ -734,8 +734,7 @@ export function createHarvestingCraftingWorkflow(
                 const helpers = [...current.helpers];
                 helpers[index] = {
                     ...helpers[index]!,
-                    proficiencyBonus,
-                    isProficient,
+                    ...training,
                     resolutionStatus: "ready"
                 };
                 return {

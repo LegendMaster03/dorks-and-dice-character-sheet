@@ -6,7 +6,7 @@ import { buildCharacterSheetApiUrl, readApiError, type FetchLike } from "./chara
 import type { HostEnvironment } from "./host-environment.js";
 
 // The old /api/rules application interface is no longer part of Rules Core.
-// Harvesting shapes are retained for the prior guided workflow while
+// Harvesting uses canonical native Skill identities while
 // transport now uses the native authenticated mechanics contract.
 // Data-only relationship shape retained for authored selection compatibility checks.
 // It no longer represents a callable Rules Core API.
@@ -78,8 +78,8 @@ export interface HarvestingComponentResponse {
 export interface HarvestingCreatureTypeResponse {
     key: string;
     displayName: string;
-    competencyKey: string;
-    competencyDisplayName: string;
+    skillKey: string;
+    skillDisplayName: string;
     defaultComponents: HarvestingComponentResponse[];
 }
 
@@ -129,8 +129,8 @@ export interface HarvestingResolvedTableResponse {
     source: HarvestingSourceResponse;
     creatureType: string;
     creatureTypeDisplayName: string;
-    competencyKey: string;
-    competencyDisplayName: string;
+    skillKey: string;
+    skillDisplayName: string;
     components: HarvestingComponentResponse[];
     creatureConceptKey: string | null;
     creatureDisplayName: string | null;
