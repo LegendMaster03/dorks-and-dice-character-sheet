@@ -65,3 +65,85 @@
         padding-left: var(--dd-sheet-space-3);
     }
 }
+
+/* Persistent navigation alongside an independently scrolling editor body. */
+.dd-character-editor-surface {
+    height: min(92dvh, 64rem);
+    width: min(76rem, 100%);
+}
+.dd-character-editor-surface__layout {
+    display: grid;
+    grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr);
+    min-height: 0;
+    overflow: hidden;
+}
+.dd-character-editor-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    overflow: auto;
+    padding: 0.75rem;
+    border-right: 1px solid var(--dd-sheet-border);
+    background: var(--dd-sheet-surface-muted);
+}
+.dd-character-editor-nav__link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    text-align: left;
+    gap: 0.5rem;
+    border: 1px solid transparent;
+    border-radius: var(--dd-sheet-radius-sm);
+    background: transparent;
+    color: var(--dd-sheet-ink);
+    cursor: pointer;
+    padding: 0.65rem;
+    font: inherit;
+}
+.dd-character-editor-nav__link:hover, .dd-character-editor-nav__link:focus-visible {
+    border-color: var(--dd-sheet-border-strong);
+    background: var(--dd-sheet-surface);
+}
+.dd-character-editor-section {
+    display: grid;
+    gap: 0.75rem;
+    padding-bottom: 1.5rem;
+    margin-bottom: 1.5rem;
+    border-bottom: 1px solid var(--dd-sheet-border);
+    scroll-margin-top: 0.75rem;
+}
+.dd-character-editor-section__heading {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0;
+    font-size: 1.05rem;
+    color: var(--dd-sheet-ink);
+}
+.dd-character-editor-section__empty, .dd-character-editor-surface__status {
+    margin: 0;
+    color: var(--dd-sheet-muted);
+    font-size: 0.8rem;
+}
+.dd-editor-notification {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.35em;
+    height: 1.35em;
+    margin-left: 0.35em;
+    padding: 0 0.22em;
+    border-radius: 99px;
+    background: #e5b45d;
+    color: #262016;
+    font-size: 0.76em;
+    font-weight: 800;
+    line-height: 1;
+    flex-shrink: 0;
+}
+@media (max-width: 720px) {
+    .dd-character-editor-surface { height: 100dvh; }
+    .dd-character-editor-surface__layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+    .dd-character-editor-nav { flex-direction: row; border-right: 0; border-bottom: 1px solid var(--dd-sheet-border); }
+    .dd-character-editor-nav__link { flex: 0 0 auto; white-space: nowrap; }
+}
