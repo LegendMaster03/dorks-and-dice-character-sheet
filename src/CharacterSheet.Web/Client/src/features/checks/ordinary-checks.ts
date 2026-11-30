@@ -119,12 +119,20 @@ export function renderOrdinaryChecks(
         ability.append(option);
     }
     const taskContext = createElement("div", "dd-stat__detail");
-    taskContext.append(ability, createElement("p", undefined,
-        "Select the ability appropriate to the activity or approved by the table. This check does not save a character setting."));
+    const guidance = createElement("p", undefined,
+        "Select the ability appropriate to the activity or approved by the table. This check does not save a character setting.");
+    const associations = createElement("p", undefined);
+    associations.setAttribute("data-task-ability-associations", "true");
+    taskContext.append(ability, associations, guidance);
     function showTaskContext(): void {
         const entry = trainingTasks.find(value => "task:" + value.key === target.value);
         taskContext.hidden = entry === undefined;
         ability.value = entry?.governingAbility ?? "";
+        const applicable = entry?.associatedAbilities ?? [];
+        associations.hidden = applicable.length === 0;
+        associations.textContent = applicable.length === 0 ? "" :
+            "Associated abilities: " + applicable.map(name => name[0].toUpperCase() + name.slice(1)).join(", ") +
+            ". A different ability may be appropriate for the specific procedure.";
     }
     target.addEventListener("change", showTaskContext);
     showTaskContext();

@@ -753,6 +753,12 @@ public sealed class NativeCharacterPresentationBridgeTests
         var result = await NativeCharacterPresentationBridge.ProjectAsync(
             gateway, Build(entry), null, CancellationToken.None);
         var collection = result.Mechanics!.Competencies!;
+        var alchemy = Assert.Single(collection.Entries, item => item.Key == "competency.alchemy");
+        Assert.Equal(new[] { "intelligence" }, alchemy.AssociatedAbilities);
+        Assert.Equal(new[] { "Alchemist's Supplies" }, alchemy.AssociatedTools);
+        Assert.Null(alchemy.GoverningAbility);
+        Assert.Null(alchemy.ActivityCheckAbility);
+        Assert.Null(alchemy.ActivityCheckModifier);
         var family = Assert.Single(collection.Entries, item => item.Key == "skill.perform");
         Assert.True(family.IsFamily);
         Assert.Equal("skill", family.PresentationCategory);
@@ -1163,7 +1169,7 @@ public sealed class NativeCharacterPresentationBridgeTests
             if (IncludeHierarchy)
                 projection["training"] = JsonNode.Parse("""
                     [{"id":"skill.arcana","name":"Arcana","kind":"skill","governingAbility":"intelligence","supportsRanks":true},
-                     {"id":"competency.alchemy","name":"Alchemy","kind":"competency","supportsRanks":true},
+                     {"id":"competency.alchemy","name":"Alchemy","kind":"competency","supportsRanks":true,"associatedAbilities":["intelligence"],"associatedTools":["Alchemist's Supplies"]},
                      {"id":"skill.perform","name":"Perform","kind":"skill-family","isFamily":true,"supportsRanks":false},
                      {"id":"skill.perform-act","name":"Perform (Act)","kind":"skill","familyId":"skill.perform","supportsRanks":true},
                      {"id":"skill.perception","name":"Perception","kind":"skill","componentIds":["skill.listen","skill.spot"],"composition":"arithmetic-mean","supportsRanks":false},

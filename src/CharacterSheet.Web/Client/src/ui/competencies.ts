@@ -335,6 +335,10 @@ function appendCompetencyDetails(
         appendFact(stateFacts, "Resolution", competency.trainingDependency);
     }
     appendFact(stateFacts, "Ability", competency.governingAbility);
+    appendFact(stateFacts, "Associated abilities", competency.associatedAbilities?.length
+        ? competency.associatedAbilities.map(name => name[0].toUpperCase() + name.slice(1)).join(", ") : undefined);
+    appendFact(stateFacts, "Associated equipment", competency.associatedTools?.length
+        ? competency.associatedTools.join(", ") : undefined);
     appendFact(stateFacts, "Activity check ability", competency.activityCheckAbility);
     appendFact(stateFacts, "Activity check modifier", competency.activityCheckModifier === undefined
         ? undefined : String(competency.activityCheckModifier));
@@ -541,6 +545,8 @@ function parseRank(value: string, maximum: number): number | null {
 function hasCompetencyBreakout(competency: CompetencyView): boolean {
     return competency.ranks !== undefined
         || competency.governingAbility !== undefined
+        || (competency.associatedAbilities?.length ?? 0) > 0
+        || (competency.associatedTools?.length ?? 0) > 0
         || competency.classSkill !== undefined
         || competency.trainedOnly !== undefined
         || competency.armorCheckPenalty !== undefined

@@ -875,7 +875,9 @@ public static class NativeCharacterPresentationBridge
                     MaximumAllocatedRanks: isCompetency && dependency is null && !verifiedTraining
                         ? Numeric(values, item.Id + ".allocation-maximum") : null,
                     EarnedRanks: isCompetency && dependency is null && !verifiedTraining
-                        ? Numeric(values, item.Id + ".earned-ranks") : null);
+                        ? Numeric(values, item.Id + ".earned-ranks") : null,
+                    AssociatedAbilities: isCompetency ? item.AssociatedAbilities : null,
+                    AssociatedTools: isCompetency ? item.AssociatedTools : null);
             }).ToArray(),
             presentedTraining.Where(item => item.ComponentIds?.Count > 0)
                 .Select(item => new CompetencyRelationshipPresentationView(
@@ -1099,7 +1101,9 @@ public static class NativeCharacterPresentationBridge
     private sealed record NativeTrainingSummary(
         string Id, string Name, string Kind, string? GoverningAbility = null,
         string? FamilyId = null, IReadOnlyList<string>? ComponentIds = null,
-        string? Composition = null, bool IsFamily = false, bool? SupportsRanks = null);
+        string? Composition = null, bool IsFamily = false, bool? SupportsRanks = null,
+        IReadOnlyList<string>? AssociatedAbilities = null,
+        IReadOnlyList<string>? AssociatedTools = null);
 
     private static IReadOnlyList<NativeTrainingSummary> ReadTrainingPresentation(
         JsonNode projection, IReadOnlyList<NativeTrainingSummary> identities)
