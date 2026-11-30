@@ -397,7 +397,7 @@ function appendCompetencyDetails(
         appendSection(body, "Related competencies", relations);
     }
 
-    const sources = renderSourceAttributionDisclosure(competency.sourceAttributions);
+    const sources = native ? renderSourceAttributionDisclosure(competency.sourceAttributions) : null;
     if (sources !== null) body.append(sources);
     const rankEditor = renderRankEditor(competency, control);
     if (rankEditor !== null) {
@@ -561,7 +561,7 @@ function parseRank(value: string, maximum: number): number | null {
 function hasCompetencyBreakout(competency: CompetencyView): boolean {
     return competency.ranks !== undefined
         || competency.key.startsWith("competency.") && typeof competency.effectiveValue === "number"
-        || (competency.sourceAttributions?.length ?? 0) > 0
+        || competency.key.startsWith("competency.") && (competency.sourceAttributions?.length ?? 0) > 0
         || competency.governingAbility !== undefined
         || (competency.associatedAbilities?.length ?? 0) > 0
         || (competency.associatedTools?.length ?? 0) > 0
