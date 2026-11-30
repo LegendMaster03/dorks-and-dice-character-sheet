@@ -1628,6 +1628,10 @@ test("Edit Character notifications route outstanding choices to their editor sec
     assert.equal(destination, "edit");
     assert.equal(byAttribute(ordinary, "data-sheet-mode-control", "outstanding-selections").length, 0);
     const editor = draw([...choices, unavailable, equipment, exhausted, duplicate], guidedBuilder, false, "edit", "skills");
+    const editorHeader = byClass(editor, "dd-character-editor-surface__header")[0];
+    const headingGroup = byClass(editorHeader, "dd-character-editor-surface__heading")[0];
+    assert.equal(byClass(headingGroup, "dd-character-editor-surface__status").length, 1);
+    assert.equal(editorHeader.children.at(-1).getAttribute("data-character-editor-done"), "true");
     const skills = byAttribute(editor, "data-character-editor-section", "skills")[0];
     assert.equal(byAttribute(skills, "data-editor-notification-count", "2").length, 1);
     assert.equal(byAttribute(editor, "data-character-editor-section", "abilities").length, 0);
@@ -1650,6 +1654,15 @@ test("Edit Character notifications route outstanding choices to their editor sec
     assert.equal(byAttribute(byAttribute(classEditor, "data-character-editor-navigation", "class:class-b")[0],
         "data-editor-notification-count", "1").length, 1);
     assert.equal(byAttribute(classEditor, "data-character-editor-section", "class:class-a").length, 0);
+    let experienceMode;
+    const experienceEditor = renderCharacterWorkspace(character, configuredBuilder, routine([], {}, false),
+        "actions", false, "edit", guidedBuilder, null, { ruleChoices: [] },
+        { ...choiceHandlers, editorSection: "life-experiences", renderLifeExperiences(mode) {
+            experienceMode = mode;
+            return document.createElement("div");
+        } });
+    assert.equal(experienceMode, "editor");
+    assert.equal(byAttribute(experienceEditor, "data-character-editor-section", "life-experiences").length, 1);
     const refreshing = draw(choices, guidedBuilder, false, "edit", "skills", null, true);
     const retainedPage = byAttribute(refreshing, "data-character-editor-section", "skills")[0];
     assert.equal(retainedPage.getAttribute("aria-busy"), "true");

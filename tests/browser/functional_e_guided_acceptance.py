@@ -238,6 +238,26 @@ def run_browser():
         edit_toggle.click()
         class_editor = page.locator('[data-character-editor-overlay="true"]')
         expect(class_editor.locator('[data-editor-class-requirement]')).to_have_count(3)
+        header = class_editor.locator(".dd-character-editor-surface__header")
+        done = header.locator("[data-character-editor-done]")
+        expect(done).to_be_visible()
+        assert done.evaluate("""button => {
+            const b = button.getBoundingClientRect();
+            const h = button.parentElement.getBoundingClientRect();
+            return b.right > h.left + h.width * 0.75;
+        }""")
+        hp_row = class_editor.locator("[data-hit-point-gain-key]").first
+        expect(hp_row).to_be_visible()
+        assert hp_row.evaluate("(row) => getComputedStyle(row).display === 'grid'")
+        expect(class_editor.locator(".dd-hit-point-gain-group__title")).to_have_count(0)
+        class_editor.locator('[data-character-editor-navigation="life-experiences"]').click()
+        experiences = class_editor.locator("[data-experience-editor]")
+        expect(experiences).to_be_visible(timeout=45000)
+        expect(experiences.get_by_role("button", name="Continue to Equipment intentions", exact=True)).to_have_count(0)
+        snapshot("functional-e-life-experiences-editor")
+        class_editor.locator('[data-character-editor-navigation^="class:"]').first.click()
+        expect(class_editor.locator('[data-editor-class-requirement]')).to_have_count(3)
+        snapshot("functional-e-class-editor-layout")
         expect(class_editor.locator('[data-character-editor-navigation="class"] [data-editor-notification-count="3"]')).to_be_visible()
         class_editor.locator('[data-editor-configure-class]').click()
         dialog = page.locator('[data-player-advancement="true"]')
