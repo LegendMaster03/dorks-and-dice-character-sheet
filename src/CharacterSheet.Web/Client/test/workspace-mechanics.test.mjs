@@ -2197,7 +2197,7 @@ test("task checks use a transient native modifier and exclude composite parents"
             { key: "skill.stealth", label: "Stealth", effectiveValue: 4, childCompetencyKeys: ["skill.hide", "skill.move-silently"] },
             { key: "skill.hide", label: "Hide", effectiveValue: 4, governingAbility: "dexterity" },
             { key: "skill.move-silently", label: "Move Silently", effectiveValue: "—" },
-            { key: "competency.cooking", label: "Cooking", effectiveValue: 0 }
+            { key: "competency.cooking", label: "Cooking", effectiveValue: 0, associatedAbilities: ["constitution"] }
         ], relationships: [{ parentKey: "skill.stealth", componentKeys: ["skill.hide", "skill.move-silently"] }] }
     }, async () => "normal", async (key, ability) => {
         calls.push([key, ability]);
@@ -2210,6 +2210,7 @@ test("task checks use a transient native modifier and exclude composite parents"
     target.value = "task:competency.cooking";
     target.dispatchEvent({ type: "change" });
     assert.equal(ability.value, "");
+    assert.match(byAttribute(panel, "data-task-ability-associations", "true")[0].textContent, /Constitution/);
     ability.value = "wisdom";
     byTag(panel, "button").find(button => button.textContent === "Roll").dispatchEvent({ type: "click" });
     await new Promise(resolve => setImmediate(resolve));

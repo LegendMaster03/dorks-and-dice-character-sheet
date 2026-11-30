@@ -157,6 +157,30 @@ Ensure(gateway.LastSelectedOptions.SequenceEqual(knownOptions),
 var training = withOptions.Mechanics!.Competencies!;
 // Compare the consumer against the actual authoritative catalog, not a
 // fixed inventory of Skill names or a specific revision's family structure.
+var nativeCompetencies = new List<NativeRuleEntity>();
+for (var offset = 0; ; offset += 100)
+{
+    var page = catalog.Search(category: "competency", offset: offset, limit: 100);
+    nativeCompetencies.AddRange(page.Items);
+    if (offset + page.Items.Length >= page.Total) break;
+}
+var projectedCompetencies = training.Entries.Where(item => item.PresentationCategory == "competency").ToArray();
+Ensure(nativeCompetencies.Count > 0 && projectedCompetencies.Select(item => item.Key).Order()
+    .SequenceEqual(nativeCompetencies.Select(item => item.Id).Order()),
+    "The Sheet Competency inventory differs from the authoritative native catalog.");
+foreach (var source in nativeCompetencies)
+{
+    var row = projectedCompetencies.Single(item => item.Key == source.Id);
+    if (source.Definition.TryGetProperty("associatedAbilities", out var associatedAbilities))
+    {
+        Ensure((row.AssociatedAbilities ?? []).SequenceEqual(associatedAbilities.EnumerateArray().Select(item => item.GetString())) &&
+            row.GoverningAbility is null,
+            "Competency task associations were lost or converted into a fixed ability: " + source.Id);
+        if (source.Definition.TryGetProperty("associatedTools", out var tools))
+            Ensure((row.AssociatedTools ?? []).SequenceEqual(tools.EnumerateArray().Select(item => item.GetString())),
+                "Competency equipment associations were lost: " + source.Id);
+    }
+}
 var nativeSkills = new List<NativeRuleEntity>();
 foreach (var category in new[] { "skill", "skill-family" })
 {
@@ -582,6 +606,21 @@ foreach (var species in new[] { "species.halfling", "species.gnome" })
     Ensure(result.Mechanics.Defenses is null, "Small creature defense modifier was invented");
     Console.WriteLine("Ordinary static Origin projection passed: " + species);
 }
+// The active catalog determines which classes can participate in the native
+// projection. Preserve the Infernal Origin coverage when Rogue is legacy.
+var nativeRogueAvailable = catalog.TryGetById("class.rogue", out var rogueDefinition) &&
+    rogueDefinition?.Category == "class";
+if (!nativeRogueAvailable)
+{
+    var legacyRogue = build with
+    {
+        ProgressionEntries = [entry with { RuleConceptKey = "class.rogue", Level = 1 }]
+    };
+    var unsupportedRogue = await NativeCharacterPresentationBridge.ProjectAsync(
+        gateway, legacyRogue, null, CancellationToken.None);
+    Ensure(unsupportedRogue.Status == "unavailable" && unsupportedRogue.Mechanics is null,
+        "A non-native Rogue must not receive a fabricated native projection.");
+}
 foreach (var (origin, classId, level, expectedHp, expectedProf) in new[]
 {
     (orc, "class.warlock", 1, 10, (int?)2),
@@ -591,7 +630,8 @@ foreach (var (origin, classId, level, expectedHp, expectedProf) in new[]
     (abyssal, "class.warlock", 1, 11, (int?)2),
     (abyssal, "class.warlock", 5, 36, (int?)3),
     (chthonic, "class.warlock", 1, 10, (int?)2),
-    (infernal, "class.rogue", 1, 10, (int?)null)
+    (infernal, nativeRogueAvailable ? "class.rogue" : "class.warlock", 1, 10,
+        nativeRogueAvailable ? (int?)null : 2)
 })
 {
     Ensure(origin.Status == NativeOriginConstructionStatus.Authorized, "Origin fixture not authorized");

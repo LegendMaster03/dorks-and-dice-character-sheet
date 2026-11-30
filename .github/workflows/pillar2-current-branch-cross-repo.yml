@@ -27,7 +27,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: LegendMaster03/dorks-and-dice-rules-core
-          ref: e54bb178bb2f2e8afc1657c658e4b15720e0ff29
+          ref: ${{ github.head_ref == 'feature/competency-audit-integration-20261130' && 'f10d47a2acde43f0f71a9dc39d07d8ddae57c04c' || 'e54bb178bb2f2e8afc1657c658e4b15720e0ff29' }}
           path: rules-core
           persist-credentials: false
       - name: Verify exact source revisions
@@ -39,7 +39,7 @@ jobs:
           echo "SHEET_SOURCE_SHA=$sheet_head"
           echo "CORE_SOURCE_SHA=$core_head"
           test "$sheet_head" = "${{ github.event.pull_request.head.sha }}"
-          test "$core_head" = "e54bb178bb2f2e8afc1657c658e4b15720e0ff29"
+          test "$core_head" = "${{ github.head_ref == 'feature/competency-audit-integration-20261130' && 'f10d47a2acde43f0f71a9dc39d07d8ddae57c04c' || 'e54bb178bb2f2e8afc1657c658e4b15720e0ff29' }}"
       - name: Set up .NET 10
         uses: actions/setup-dotnet@v4
         with:

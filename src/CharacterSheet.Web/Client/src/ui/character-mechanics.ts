@@ -136,6 +136,8 @@ export interface CompetencyView extends CalculatedMechanicalValueView {
     activityCheckModifier?: number;
     trainingDependency?: string;
     activityCheckAbility?: string;
+    associatedAbilities?: readonly string[];
+    associatedTools?: readonly string[];
 }
 
 export interface CompetencyRelationshipView {
