@@ -199,6 +199,28 @@ var plateFacts = expandedProjection.Mechanics?.Inventory?.ItemOccurrences
 Ensure(plateFacts?.Any(fact => fact.Key == "item-type" && fact.Value == "armor") == true &&
     plateFacts?.Any(fact => fact.Key == "equipment-type") == false,
     "Physical armor classification must not assert an unreviewed qualification link.");
+var rawComponentId = Guid.NewGuid();
+var essenceId = Guid.NewGuid();
+var ingredientId = Guid.NewGuid();
+var craftingInventory = itemState with { InventoryItemOccurrences = [
+    new(rawComponentId, "item.harvest-component.breath-sac", now),
+    new(essenceId, "item.crafting-essence.potent", now),
+    new(ingredientId, "crafting-material.alchemical-reagent", now)
+] };
+var craftingProjection = await NativeCharacterPresentationBridge.ProjectAsync(
+    gateway, build, craftingInventory, CancellationToken.None);
+var craftingFacts = craftingProjection.Mechanics?.Inventory?.ItemOccurrences;
+Ensure(craftingFacts?.Single(item => item.OccurrenceId == rawComponentId).Facts
+    ?.Any(fact => fact.Key == "item-type" && fact.Value == "harvest-component") == true,
+    "Existing harvest component identity did not reach Sheet.");
+Ensure(craftingFacts?.Single(item => item.OccurrenceId == essenceId).Facts
+    ?.Any(fact => fact.Key == "item-type" && fact.Value == "essence") == true,
+    "Essence identity did not reach Sheet.");
+Ensure(craftingFacts?.Single(item => item.OccurrenceId == ingredientId).Facts
+    ?.Any(fact => fact.Key == "item-type" && fact.Value == "material") == true,
+    "Existing crafting ingredient identity did not reach Sheet.");
+Ensure(craftingProjection.Mechanics?.Inventory?.Carrying?.Carried?.Value == "Unavailable",
+    "Crafting occurrence mass was invented.");
 Console.WriteLine("Exact native inventory occurrence and carrying contract passed.");
 #endif
 

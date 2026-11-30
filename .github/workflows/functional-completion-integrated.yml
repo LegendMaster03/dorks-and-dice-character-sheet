@@ -23,14 +23,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: LegendMaster03/dorks-and-dice-rules-core
-          ref: a161706c58986d22a286951043fb8b4e94a6512c
+          ref: c88d0a04b00c5f529cb98ccf95228c5e82499e29
           path: rules-core
           persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
       - name: Verify exact inventory candidate
-        run: test "$(git -C rules-core rev-parse HEAD)" = "a161706c58986d22a286951043fb8b4e94a6512c"
+        run: test "$(git -C rules-core rev-parse HEAD)" = "c88d0a04b00c5f529cb98ccf95228c5e82499e29"
       - name: Native item projection through the real Sheet bridge
         run: >-
           dotnet run
@@ -149,7 +149,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: LegendMaster03/dorks-and-dice-rules-core
-          ref: ${{ github.head_ref == 'feature/inventory-workspace-20261130' && 'a161706c58986d22a286951043fb8b4e94a6512c' || 'c6d02533311c09d1e3504a520db3ec817b77d846' }}
+          ref: ${{ github.head_ref == 'feature/inventory-workspace-20261130' && 'c88d0a04b00c5f529cb98ccf95228c5e82499e29' || 'c6d02533311c09d1e3504a520db3ec817b77d846' }}
           path: rules-core
           persist-credentials: false
       - name: Check out compatible Site main for Tool Host authentication
@@ -166,7 +166,7 @@ jobs:
           echo "SHEET_SOURCE_SHA=$(git rev-parse HEAD)"
           echo "CORE_SOURCE_SHA=$(git -C rules-core rev-parse HEAD)"
           echo "SITE_SOURCE_SHA=$(git -C site rev-parse HEAD)"
-          test "$(git -C rules-core rev-parse HEAD)" = "${{ github.head_ref == 'feature/inventory-workspace-20261130' && 'a161706c58986d22a286951043fb8b4e94a6512c' || 'c6d02533311c09d1e3504a520db3ec817b77d846' }}"
+          test "$(git -C rules-core rev-parse HEAD)" = "${{ github.head_ref == 'feature/inventory-workspace-20261130' && 'c88d0a04b00c5f529cb98ccf95228c5e82499e29' || 'c6d02533311c09d1e3504a520db3ec817b77d846' }}"
           test "$(git -C site rev-parse HEAD)" = "aa15e85c5edf032275320b20442fe6c09501be5f"
       - uses: actions/setup-dotnet@v4
         with:

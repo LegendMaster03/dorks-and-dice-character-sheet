@@ -51,6 +51,26 @@ public sealed class NativeInventoryPresentationTests
         Assert.DoesNotContain(facts, fact => fact.Key is "equipment-type" or "equipment-category");
     }
 
+    [Theory]
+    [InlineData("harvest-component")]
+    [InlineData("essence")]
+    [InlineData("material")]
+    public void CraftingInventoryCategoryDoesNotImplyEquipmentQualification(string category)
+    {
+        var node = Result();
+        var projected = node["items"]![0]!.AsObject();
+        projected.Remove("equipmentTypeId");
+        projected.Remove("equipmentCategory");
+        projected.Remove("unitWeightPounds");
+        projected["inventoryCategory"] = category;
+        node["carriedWeightPounds"] = null;
+        var result = NativeInventoryPresentation.Read(node, [Item])!;
+        var facts = Assert.Single(result.ItemOccurrences!).Facts!;
+        Assert.Contains(facts, fact => fact.Key == "item-type" && fact.Value == category);
+        Assert.DoesNotContain(facts, fact => fact.Key is "equipment-type" or "equipment-category" or "weight");
+        Assert.Equal("Unavailable", result.Carrying!.Carried!.Value);
+    }
+
     private static JsonObject Result() => JsonNode.Parse("""
         {"status":"resolved","carriedWeightPounds":6,"items":[
           {"occurrenceId":"00000000-0000-0000-0000-000000000001",

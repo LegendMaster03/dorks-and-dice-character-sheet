@@ -46,7 +46,8 @@ public static class NativeInventoryPresentation
             // equipment type link above represents the qualification taxonomy.
             if (!facts.Any(fact => fact.Key == "equipment-category") &&
                 Text(item, "inventoryCategory") is "weapon" or "armor" or "shield" or "tool" or
-                    "ammunition" or "focus" or "gear" or "trade-good" or "food" or "tack")
+                    "ammunition" or "focus" or "gear" or "trade-good" or "food" or "tack" or
+                    "harvest-component" or "essence" or "material")
                 facts.Add(new("item-type", "Item category", Text(item, "inventoryCategory")!));
             if (item["requiresAttunement"] is JsonValue attunement && attunement.TryGetValue<bool>(out var required))
                 facts.Add(new("requires-attunement", "Requires attunement", required ? "Yes" : "No"));
