@@ -83,12 +83,15 @@ export function renderActionsPresentation(
 
     const nativeByKey = new Map(options.projection?.actions?.map(value => [value.actionKey, value]));
     const resources = new Map(options.projection?.resources?.map(value => [value.resourceKey, value]));
+    const mechanics = new Map(options.projection?.mechanics?.map(value => [value.mechanicKey, value]));
     const entries: Entry[] = actions.map(action => {
         const native = nativeByKey.get(action.key);
         const type = action.actionType?.trim().toLowerCase().replace(/[_ ]+/g, "-") ?? "";
+        const mechanic = native?.attackMechanicKey ? mechanics.get(native.attackMechanicKey) : undefined;
         return {
             action, native, type,
-            attack: type === "attack" || !!native?.attackMechanicKey || native?.attackResolution != null,
+            attack: type === "attack" || native?.attackResolution != null ||
+                mechanic?.kind === "attack-bonus" || mechanic?.kind === "spell-attack",
             limited: !!native?.resourceKey,
             resource: native?.resourceKey ? resources.get(native.resourceKey) : undefined
         };

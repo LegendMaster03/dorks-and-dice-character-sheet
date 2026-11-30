@@ -543,10 +543,16 @@ test("action filters follow native metadata and preserve unknown activation cate
             attackOrCheck: mechanical("attack.sword", "Attack", "+8"), damage: "1d8", damageType: "slashing" },
         { key: "ward", name: "Ward", actionType: "reaction" },
         { key: "heal", name: "Heal", actionType: "special-action" },
-        { key: "unknown", name: "Unknown" }
+        { key: "unknown", name: "Unknown" },
+        { key: "save", name: "Save-based spell", actionType: "action",
+            attackOrCheck: mechanical("spell.dc", "Save DC", "15") }
     ], { projection: { actions: [
         { actionKey: "sword", attackMechanicKey: "attack.sword" },
-        { actionKey: "ward", resourceKey: "resource.ward", resourceCost: 1, state: "resolved" }
+        { actionKey: "ward", resourceKey: "resource.ward", resourceCost: 1, state: "resolved" },
+        { actionKey: "save", attackMechanicKey: "spell.dc" }
+    ], mechanics: [
+        { mechanicKey: "attack.sword", displayName: "Attack", kind: "attack-bonus" },
+        { mechanicKey: "spell.dc", displayName: "Save DC", kind: "spell-save-dc" }
     ], resources: [{ resourceKey: "resource.ward", displayName: "Ward Uses", state: "resolved", currentValue: 0, maximumValue: 2 }] } });
     const row = key => byAttribute(rendered, "data-action-row-key", key)[0];
     const click = key => byAttribute(rendered, "data-action-filter", key)[0].dispatchEvent({ type: "click" });
@@ -556,6 +562,7 @@ test("action filters follow native metadata and preserve unknown activation cate
     click("attack");
     assert.equal(row("sword").hidden, false);
     assert.equal(row("ward").hidden, true);
+    assert.equal(row("save").hidden, true);
     click("limited-use");
     assert.equal(row("sword").hidden, true);
     assert.equal(row("ward").hidden, false);
@@ -563,7 +570,7 @@ test("action filters follow native metadata and preserve unknown activation cate
     assert.equal(row("heal").hidden, false);
     assert.equal(row("unknown").hidden, true);
     click("all");
-    assert.ok(["sword", "ward", "heal", "unknown"].every(key => row(key).hidden === false));
+    assert.ok(["sword", "ward", "heal", "unknown", "save"].every(key => row(key).hidden === false));
 });
 
 test("limited-use actions delegate explicit resource expenditure to the existing handler", () => {

@@ -219,7 +219,7 @@
 .dd-action-row__name { width: 26%; font-weight: 600; }
 .dd-action-row__hit { font-weight: 750; white-space: nowrap; }
 .dd-action-row__hit .dd-action-detail { white-space: normal; }
-.dd-action-roll-trigger {
+.dd-action-row__hit .dd-action-roll-trigger {
     border: 1px solid var(--dd-sheet-border-strong);
     border-radius: var(--dd-sheet-radius-sm);
     min-width: 2rem;
