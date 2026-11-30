@@ -54,6 +54,9 @@ function appendCompetencyContent(
             : item.kind === "family"
                 ? renderCompetencyFamily(item, control)
                 : renderCompositeCompetency(item, index, control);
+        if (element.tagName === "DETAILS") {
+            element.setAttribute("name", "dd-training-detail");
+        }
         list.append(element);
         return {
             element,

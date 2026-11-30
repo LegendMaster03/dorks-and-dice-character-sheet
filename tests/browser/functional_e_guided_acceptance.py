@@ -305,6 +305,36 @@ def run_browser():
         # The absence of a whole-character receipt must not prevent a
         # resolved ordinary check. Exercise the actual sheet controls.
         page.locator('[data-sheet-mode-control="guided-close"]').click()
+        advance = page.locator('.dd-sheet-header [data-advancement-entry-point="header"]')
+        expect(advance).to_be_visible(timeout=45000)
+        expect(page.locator('.dd-advancement-shell__actions')).to_have_count(0)
+        expect(page.locator('.dd-advancement-overview')).to_have_count(0)
+        advance.click()
+        workspace = page.locator('[data-player-advancement="true"]')
+        expect(workspace.locator('.dd-advancement-overview')).to_be_visible()
+        workspace.get_by_role("button", name="Close", exact=True).click()
+        expect(workspace).to_have_count(0)
+        # Top-level training details form one group across both lanes.
+        skill = page.locator('.dd-sheet__skills details[name="dd-training-detail"]').first
+        competency = page.locator('.dd-sheet__competencies details[name="dd-training-detail"]').first
+        skill.locator("summary").first.click()
+        expect(skill).to_have_attribute("open", "")
+        competency.locator("summary").first.focus()
+        page.keyboard.press("Enter")
+        expect(competency).to_have_attribute("open", "")
+        expect(skill).not_to_have_attribute("open", "")
+        assert competency.locator(".dd-competency-disclosure__body").evaluate(
+            """el => { const r = el.getBoundingClientRect();
+                const x = r.left + Math.min(8, r.width / 2);
+                const y = r.top + Math.min(8, r.height / 2);
+                return el.contains(document.elementFromPoint(x, y)); }""")
+        page.keyboard.press("Escape")
+        expect(competency).not_to_have_attribute("open", "")
+        skill.locator("summary").first.click()
+        expect(skill).to_have_attribute("open", "")
+        page.locator('.dd-sheet-header__name').click()
+        expect(skill).not_to_have_attribute("open", "")
+        event("compact-advancement-and-exclusive-training-disclosures", True)
         panel = page.locator('[data-ordinary-checks="true"]')
         expect(panel).to_be_visible(timeout=45000)
         # A loading panel is visible before the actual native check targets.
@@ -437,7 +467,7 @@ def run_browser():
                 disclosure.locator("summary").first.click()
             level_fact = disclosure.locator(".dd-competency-fact").filter(
                 has=page.get_by_text("Level", exact=True))
-            expect(level_fact.locator("dd")).to_have_text("6")
+            expect(level_fact.locator("dd")).to_have_text("6 / 6")
             expect(disclosure.locator('input[type="number"]')).to_have_attribute("max", "6")
             snapshot("functional-e-competency-level-and-cap")
             request(page, "competency-clear-allocation", ranks_url + "/competencyRank?" +

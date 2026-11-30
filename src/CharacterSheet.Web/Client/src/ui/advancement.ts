@@ -28,10 +28,12 @@ export function renderAdvancementDetails(
     builder?: CharacterBuilderUiState,
     _editing = false,
     _handlers?: StructuralCharacterHandlers,
-    progress?: AdvancementProgressControl
+    progress?: AdvancementProgressControl,
+    options: { compact?: boolean; readOnly?: boolean } = {}
 ): HTMLElement {
     const wrapper = createElement("section", "dd-advancement-shell");
     wrapper.setAttribute("data-advancement-state", advancement === null ? "unavailable" : "resolved");
+    if (options.compact) wrapper.className += " dd-advancement-shell--compact";
 
     const playerWorkflow = getActiveAdvancementWorkflow();
     const characterId = builder?.build?.characterId;
@@ -39,9 +41,15 @@ export function renderAdvancementDetails(
         && builder?.status === "ready"
         && builder.build !== null
         && !builder.build.readOnly
+        && options.readOnly !== true
         && playerWorkflow !== null
         && characterId !== undefined;
-    if (canAdvance) {
+    if (canAdvance && options.compact) {
+        const button = createButton("Advance Character", "dd-button dd-button--primary",
+            () => playerWorkflow.openAdvancement());
+        button.setAttribute("data-advancement-entry-point", "header");
+        wrapper.append(button);
+    } else if (canAdvance) {
         const actionBar = createElement("div", "dd-advancement-shell__actions");
         const text = createElement("div", "dd-advancement-shell__action-copy");
         text.append(
@@ -121,7 +129,9 @@ export function renderAdvancementDetails(
     }
 
     details.append(body);
-    wrapper.append(details);
+    // The editable ordinary sheet exposes one advancement entry point.
+    // Details and saved progress belong inside that workspace.
+    if (!options.compact || !canAdvance) wrapper.append(details);
 
     if (canAdvance) {
         const overlay = renderCharacterAdvancementPanel(
@@ -145,7 +155,7 @@ export function renderAdvancementDetails(
                 resolveChoice: (choiceKey, value) =>
                     void playerWorkflow.resolveChoice(characterId, choiceKey, value),
                 apply: () => void playerWorkflow.apply(characterId)
-            });
+            }, options.compact ? details : undefined);
         if (overlay !== null) wrapper.append(overlay);
     }
 
@@ -220,7 +230,7 @@ function renderAdvancementProgress(
     section.append(createElement(
         "p",
         "dd-routine-meta",
-        "Character-owned advancement progress. Rules Core has not supplied a ruleset-specific progression label for this Character."));
+        "Optional character progress. No ruleset-specific progression label is available."));
     return section;
 }
 

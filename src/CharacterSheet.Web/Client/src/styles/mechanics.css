@@ -485,6 +485,14 @@
         position: relative;
     }
 
+    /* Raise the entire active lane above neighboring grid-item stacking
+       contexts, not just its absolutely positioned disclosure. */
+    .dd-sheet__competencies:has(details[name="dd-training-detail"][open]),
+    .dd-sheet__skills:has(details[name="dd-training-detail"][open]) {
+        position: relative;
+        z-index: 50;
+    }
+
     .dd-competency-list-item > .dd-competency-disclosure[open] {
         z-index: 40;
     }
@@ -540,6 +548,12 @@
     background: var(--dd-sheet-surface-muted);
 }
 
+.dd-competency-fact {
+    grid-template-columns: minmax(7rem, 0.8fr) minmax(0, 1.2fr);
+    align-items: baseline;
+    column-gap: 0.5rem;
+}
+
 .dd-competency-fact__term,
 .dd-competency-fact__value {
     min-width: 0;
@@ -573,6 +587,11 @@
 .dd-competency-rank-editor > .dd-sheet-screen__input {
     width: 100%;
     min-width: 0;
+}
+
+.dd-competency-rank-limit {
+    color: var(--dd-sheet-muted);
+    font-size: 0.72rem;
 }
 
 .dd-competency-rank-editor__actions {

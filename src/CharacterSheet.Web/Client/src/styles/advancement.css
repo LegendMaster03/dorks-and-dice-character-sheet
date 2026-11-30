@@ -3,6 +3,17 @@
     position: relative;
 }
 
+.dd-advancement-shell--compact {
+    flex: 0 1 auto;
+    margin-inline-start: auto;
+    min-width: 0;
+}
+
+.dd-advancement-shell--compact > .dd-advancement-overview,
+.dd-character-advancement-surface__body > .dd-advancement-overview {
+    margin: 0;
+}
+
 .dd-advancement-shell__actions {
     display: flex;
     gap: var(--dd-sheet-space-4);

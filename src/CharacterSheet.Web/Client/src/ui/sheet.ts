@@ -49,6 +49,7 @@ import {
     createSectionCard
 } from "./components.js";
 import { renderSkillsCard } from "./skills.js";
+import { installTrainingDisclosureDismissal } from "./training-disclosures.js";
 import { renderCompetenciesCard } from "./competencies.js";
 import {
     renderSensesSummaryCard,
@@ -99,6 +100,7 @@ export function renderCharacterWorkspace(
     originHandlers?: OriginBuilderHandlers,
     renderGuidedOrigins?: () => HTMLElement
 ): HTMLElement {
+    installTrainingDisclosureDismissal(document);
     const shell = createElement("article", "dd-sheet");
     shell.setAttribute("data-character-sheet-shell", "true");
     // Treat every read-only source as authoritative before enabling any editor.
@@ -115,19 +117,20 @@ export function renderCharacterWorkspace(
     const portraitAsset = routine.status === "ready"
         ? (routine.state?.artAssets ?? []).find(asset => asset.isPortrait)
         : undefined;
-    shell.append(renderCharacterHeader(
+    const header = renderCharacterHeader(
         character,
         builder,
         forceReadOnly,
         advancement,
         portraitAsset === undefined ? null : handlers.routine.artContentUrl(portraitAsset.id),
-        origin));
+        origin);
+    shell.append(header);
     if (advancement !== null && advancement.occurrences.length > 0 &&
         (!guidedBuilder.open || guidedBuilder.activeSection === "class")) {
         const advancementEditing = guidedBuilder.open
             && editable
             && guidedBuilder.activeSection === "class";
-        shell.append(renderAdvancementDetails(
+        header.append(renderAdvancementDetails(
             advancement,
             builder,
             advancementEditing,
@@ -139,7 +142,7 @@ export function renderCharacterWorkspace(
                 readOnly: readOnly || routine.status !== "ready" || routine.state === null,
                 saving: routine.mutation?.kind === "progression-update",
                 onSet: handlers.routine.setAdvancementProgress
-            }));
+            }, { compact: true, readOnly }));
     }
     if (editable) {
         shell.append(renderModeControls(
