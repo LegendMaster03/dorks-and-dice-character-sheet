@@ -26,8 +26,25 @@ export function editorChoices(mechanics: CharacterMechanicsView | null): readonl
         .map(choice => [choice.choiceKey, choice])).values()];
 }
 
-export function actionableEditorChoice(choice: CharacterRuleChoiceView): boolean {
-    return choice.state !== "resolved" && choice.state !== "source-unavailable" && choice.options.length > 0;
+export function selectedElsewhereForChoice(
+    choice: CharacterRuleChoiceView, choices: readonly CharacterRuleChoiceView[]
+): Set<string> {
+    return new Set(choices.filter(other => other.choiceKey !== choice.choiceKey &&
+        other.groupKey === choice.groupKey && other.selectedValue !== undefined)
+        .map(other => other.selectedValue!.trim().toLowerCase()));
+}
+
+export function actionableEditorChoice(
+    choice: CharacterRuleChoiceView, choices: readonly CharacterRuleChoiceView[]
+): boolean {
+    if (choice.state === "resolved" || choice.state === "source-unavailable") return false;
+    const used = selectedElsewhereForChoice(choice, choices);
+    return choice.options.some(option => option.value.trim() !== "" &&
+        !used.has(option.value.trim().toLowerCase()));
+}
+
+export function pendingEditorChoices(mechanics: CharacterMechanicsView | null): CharacterRuleChoiceView[] {
+    return editorChoices(mechanics).filter(choice => actionableEditorChoice(choice, mechanics?.ruleChoices ?? []));
 }
 
 export function buildEditorNavigation(

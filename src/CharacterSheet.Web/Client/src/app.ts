@@ -22,7 +22,7 @@ import { createApplication } from "./render-lifecycle.js";
 import { parseCharacterSheetRoute } from "./routes.js";
 import { createButton, createElement, createInlineState, createStateCard } from "./ui/components.js";
 import { renderCharacterHeader, renderCharacterWorkspace } from "./ui/sheet.js";
-import { buildEditorNavigation, editorChoices, actionableEditorChoice } from "./ui/character-editor-model.js";
+import { buildEditorNavigation, pendingEditorChoices } from "./ui/character-editor-model.js";
 import { GUIDED_BUILDER_SECTIONS, type SheetSection, type GuidedBuilderSection } from "./ui/sheet-model.js";
 import { createGuidedAbilityDrafts } from "./features/abilities/ability-stats.js";
 import { createEstablishmentReviewReader } from "./features/guided/establishment-review.js";
@@ -116,7 +116,38 @@ function render(): void {
     }
 
     content.setAttribute("data-character-sheet-state", state.screen.kind);
+    // A successful mutation replaces the workspace DOM. Preserve the active
+    // editor's scroll and open level disclosures, but never carry them to
+    // another page or another character.
+    const previousEditor = appRoot.querySelector<HTMLElement>("[data-character-editor-overlay]");
+    const nextEditor = content.querySelector<HTMLElement>("[data-character-editor-overlay]");
+    const previousPage = previousEditor?.querySelector<HTMLElement>("[data-character-editor-section]");
+    const nextPage = nextEditor?.querySelector<HTMLElement>("[data-character-editor-section]");
+    const samePage = previousPage && nextPage &&
+        previousPage.dataset.characterEditorSection === nextPage.dataset.characterEditorSection;
+    const previousBody = previousEditor?.querySelector<HTMLElement>(".dd-character-editor-surface__body");
+    const scrollTop = samePage ? previousBody?.scrollTop : undefined;
+    if (samePage) {
+        for (const details of Array.from(previousPage.querySelectorAll<HTMLDetailsElement>(
+            "details[data-competency-level-adjustment][open]"))) {
+            const key = details.dataset.competencyLevelAdjustment;
+            if (key) {
+                const replacement = nextPage.querySelector<HTMLDetailsElement>(
+                    '[data-competency-level-adjustment="' + CSS.escape(key) + '"]');
+                if (replacement) replacement.open = true;
+            }
+        }
+    }
+    const focused = document.activeElement;
+    const navKey = focused instanceof HTMLElement && previousEditor?.contains(focused)
+        ? focused.dataset.characterEditorNavigation : undefined;
     appRoot.replaceChildren(content);
+    if (scrollTop !== undefined) {
+        const body = nextEditor?.querySelector<HTMLElement>(".dd-character-editor-surface__body");
+        if (body) body.scrollTop = scrollTop;
+    }
+    if (navKey && nextEditor) nextEditor.querySelector<HTMLElement>(
+        '[data-character-editor-navigation="' + CSS.escape(navKey) + '"]')?.focus({ preventScroll: true });
 }
 
 function renderNewCharacter(message?: string, recoveryCharacterId?: string): HTMLElement {
@@ -398,13 +429,16 @@ function renderWorkspace(
                 { type: "sheet-section-selected", section },
                 `[data-sheet-section-tab="${section}"]`),
             editorSection: state.editorSection,
-            selectEditorSection: section => application.dispatch({ type: "character-editor-section-selected", section }),
+            selectEditorSection: section => dispatchAndFocus(
+                { type: "character-editor-section-selected", section },
+                '[data-character-editor-navigation="' + CSS.escape(section) + '"]'),
             enterEditMode: () => {
                 const current = application.getState();
                 const mechanics = current.presentation.status === "ready" ? current.presentation.mechanics : null;
                 const advancement = current.presentation.status === "ready" ? current.presentation.advancement : null;
                 const pages = buildEditorNavigation(current.builder, advancement, mechanics);
-                const pending = new Set(editorChoices(mechanics).filter(actionableEditorChoice).map(choice => choice.choiceKey));
+                const pending = new Set((current.routine.status === "ready" && current.routine.state !== null
+                    ? pendingEditorChoices(mechanics) : []).map(choice => choice.choiceKey));
                 const section = pages.find(page => page.choiceKeys.some(key => pending.has(key)))?.id ?? pages[0]?.id;
                 dispatchAndFocus({ type: "sheet-edit-entered", section }, '[data-character-editor-overlay] button');
             },

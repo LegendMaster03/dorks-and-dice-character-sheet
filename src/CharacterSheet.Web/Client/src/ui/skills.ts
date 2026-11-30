@@ -149,6 +149,7 @@ function renderCompetencyFamily(
     summary.append(category);
 
     const body = createElement("div", "dd-skill-disclosure__body dd-skill-family-details");
+    appendTrainingDescription(body, item.parent);
     const members = createElement("div", "dd-skill-family-members");
     if (item.members.length === 0) {
         members.append(createElement(

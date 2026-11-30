@@ -134,15 +134,18 @@
     margin-left: 0.35em;
     padding: 0 0.22em;
     border-radius: 99px;
-    background: #e5b45d;
-    color: #262016;
+    background: var(--dd-sheet-warning-surface);
+    color: var(--dd-sheet-warning);
+    border: 1px solid var(--dd-sheet-warning-border);
     font-size: 0.76em;
     font-weight: 800;
     line-height: 1;
     flex-shrink: 0;
 }
 @media (max-width: 720px) {
-    .dd-character-editor-surface { height: 100dvh; }
+    .dd-character-editor-surface { height: 100dvh; width: 100%; }
+    .dd-character-editor-surface__header { flex-wrap: wrap; }
+    .dd-character-editor-surface__status { flex-basis: 100%; }
     .dd-character-editor-surface__layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
     .dd-character-editor-nav { flex-direction: row; border-right: 0; border-bottom: 1px solid var(--dd-sheet-border); }
     .dd-character-editor-nav__link { flex: 0 0 auto; white-space: nowrap; }

@@ -27,7 +27,7 @@ import {
 } from "./character-advancement.js";
 import { renderAdvancementDetails } from "./advancement.js";
 import { getActiveAdvancementWorkflow } from "../features/advancement/advancement-workflow.js";
-import { buildEditorNavigation, editorChoices, actionableEditorChoice, type EditorPage } from "./character-editor-model.js";
+import { buildEditorNavigation, actionableEditorChoice, pendingEditorChoices, selectedElsewhereForChoice, type EditorPage } from "./character-editor-model.js";
 import {
     buildCompetencyPresentation,
     formatMechanicalValue,
@@ -342,6 +342,9 @@ export function renderCharacterWorkspace(
             routine.state.conditions.some(condition => condition.ruleConceptKey === "condition.frightened"));
     }
     if (structuralEditing) {
+        // The visible gameplay sheet is a modal backdrop, not another set
+        // of operable controls or a second keyboard navigation scope.
+        for (const child of Array.from(shell.children)) child.setAttribute("inert", "");
         shell.append(renderCharacterEditorOverlay(
             character.characterId,
             builder,
@@ -417,7 +420,7 @@ function renderModeControls(
     guided.setAttribute("data-sheet-mode-control", "guided");
     configuration.append(editToggle, guided);
     const outstanding = routine.status === "ready" && routine.state !== null
-        ? editorChoices(mechanics).filter(actionableEditorChoice) : [];
+        ? pendingEditorChoices(mechanics) : [];
     if (outstanding.length > 0) {
         editToggle.append(renderEditorNotification(outstanding.length));
         editToggle.setAttribute("aria-label", `${editing ? "Done Editing" : "Edit Character"} · ${outstanding.length} outstanding selections`);
@@ -459,6 +462,25 @@ function renderCharacterEditorOverlay(
     surface.setAttribute("role", "dialog");
     surface.setAttribute("aria-modal", "true");
     surface.setAttribute("aria-labelledby", "dd-character-editor-title");
+    surface.addEventListener("keydown", event => {
+        if (event.defaultPrevented) return;
+        if (event.key === "Escape") {
+            event.preventDefault();
+            handlers.leaveEditMode();
+        } else if (event.key === "Tab") {
+            const focusable = Array.from(surface.querySelectorAll<HTMLElement>(
+                'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, a[href], [tabindex="0"]'))
+                .filter(element => element.getClientRects().length > 0 && !element.closest("[inert]"));
+            const first = focusable[0], last = focusable[focusable.length - 1];
+            if (event.shiftKey && document.activeElement === first && last) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && document.activeElement === last && first) {
+                event.preventDefault();
+                first.focus();
+            }
+        }
+    });
 
     const header = createElement("div", "dd-character-editor-surface__header");
     const title = createElement("h2", "dd-character-editor-surface__title", "Edit Character");
@@ -471,9 +493,11 @@ function renderCharacterEditorOverlay(
     const nav = createElement("nav", "dd-character-editor-nav");
     nav.setAttribute("aria-label", "Character editor sections");
     const body = createElement("div", "dd-character-editor-surface__body");
-    const choices = editorChoices(mechanics);
+    if (routine.mutationError && (routine.mutationErrorKind === "rules-input-update" ||
+        routine.mutationErrorKind === "rules-input-delete"))
+        body.append(createInlineState(routine.mutationError, "error"));
     const canResolve = routine.status === "ready" && routine.state !== null;
-    const pending = canResolve ? choices.filter(actionableEditorChoice) : [];
+    const pending = canResolve ? pendingEditorChoices(mechanics) : [];
     if (pending.length > 0) {
         const status = createElement("p", "dd-character-editor-surface__status",
             `${pending.length} outstanding ${pending.length === 1 ? "selection" : "selections"}`);
@@ -1017,7 +1041,8 @@ function renderRulesChoices(
         return null;
     }
 
-    const allChoices = mechanics.ruleChoices ?? [];
+    const allChoices = [...new Map((mechanics.ruleChoices ?? [])
+        .map(choice => [choice.choiceKey, choice])).values()];
     const sourceConceptKeys = options.sourceConceptKeys === undefined
         ? null
         : new Set(options.sourceConceptKeys);
@@ -1055,7 +1080,7 @@ function renderRulesChoices(
         card.setAttribute("data-rule-choice-key", choice.choiceKey);
         card.setAttribute("data-rule-choice-state", choice.state);
         const choiceHeading = createElement("h4", "dd-build-choice__label", choice.displayName);
-        if (options.editorNotifications && actionableEditorChoice(choice)) {
+        if (options.editorNotifications && actionableEditorChoice(choice, allChoices)) {
             const marker = createElement("span", "dd-editor-notification dd-editor-notification--marker", "!");
             marker.setAttribute("aria-label", "Outstanding selection");
             marker.setAttribute("data-editor-choice-notification", choice.choiceKey);
@@ -1073,13 +1098,9 @@ function renderRulesChoices(
             "dd-build-choice__value",
             selectedLabel));
 
-        const selectedElsewhere = new Set(
-            allChoices
-                .filter(other =>
-                    other.choiceKey !== choice.choiceKey
-                    && other.groupKey === choice.groupKey
-                    && other.selectedValue !== undefined)
-                .map(other => other.selectedValue!.trim().toLowerCase()));
+        const selectedElsewhere = selectedElsewhereForChoice(choice, allChoices);
+        const availableOptions = choice.options.filter(option => option.value.trim() !== "" &&
+            !selectedElsewhere.has(option.value.trim().toLowerCase()));
         const duplicateSelection = choice.selectedValue !== undefined
             && selectedElsewhere.has(choice.selectedValue.trim().toLowerCase());
         const sourceUnavailable = choice.state === "source-unavailable";
@@ -1108,10 +1129,7 @@ function renderRulesChoices(
             placeholder.textContent = "Choose…";
             select.append(placeholder);
 
-            for (const option of choice.options) {
-                if (selectedElsewhere.has(option.value.trim().toLowerCase())) {
-                    continue;
-                }
+            for (const option of availableOptions) {
                 const element = createElement("option");
                 element.value = option.value;
                 element.textContent = option.displayName;
@@ -1132,7 +1150,9 @@ function renderRulesChoices(
                             handlers.rules.setChoice(choice.choiceKey, select.value);
                         }
                     },
-                    pending));
+                    pending || availableOptions.length === 0));
+            if (availableOptions.length === 0)
+                card.append(createInlineState("No unused options are currently available.", "warning"));
             if (choice.selectedValue !== undefined) {
                 controls.append(createButton(
                     "Clear",

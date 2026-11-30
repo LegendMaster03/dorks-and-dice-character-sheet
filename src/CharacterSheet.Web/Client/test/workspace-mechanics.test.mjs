@@ -1597,7 +1597,7 @@ test("Edit Character notifications route outstanding choices to their editor sec
         ...choice, groupKey: choice.choiceKey, displayName: choice.choiceKey,
         options: [{ value: "option-a", displayName: "Option A" }]
     }));
-    const completed = { ...pending[0], choiceKey: "native-class-skill.class-a:2",
+    const completed = { ...pending[0], choiceKey: "native-class-skill.class-a:2", groupKey: "completed",
         state: "resolved", selectedValue: "option-a" };
     let destination;
     let saved;
@@ -1614,7 +1614,9 @@ test("Edit Character notifications route outstanding choices to their editor sec
     const unavailable = { ...pending[0], choiceKey: "unavailable", state: "source-unavailable" };
     const equipment = { ...pending[0], choiceKey: "equipment", kind: "starting-equipment" };
     const choices = [...pending, completed];
-    const ordinary = draw([...choices, unavailable, equipment]);
+    const exhausted = { ...pending[0], choiceKey: "exhausted", groupKey: completed.groupKey };
+    const duplicate = { ...pending[0] };
+    const ordinary = draw([...choices, unavailable, equipment, exhausted, duplicate]);
     for (const choice of choices)
         assert.equal(byAttribute(ordinary, "data-rule-choice-key", choice.choiceKey).length, 0);
     const edit = byAttribute(ordinary, "data-sheet-mode-control", "edit")[0];
@@ -1622,7 +1624,7 @@ test("Edit Character notifications route outstanding choices to their editor sec
     edit.dispatchEvent({ type: "click" });
     assert.equal(destination, "edit");
     assert.equal(byAttribute(ordinary, "data-sheet-mode-control", "outstanding-selections").length, 0);
-    const editor = draw([...choices, unavailable, equipment], guidedBuilder, false, "edit", "skills");
+    const editor = draw([...choices, unavailable, equipment, exhausted, duplicate], guidedBuilder, false, "edit", "skills");
     const skills = byAttribute(editor, "data-character-editor-section", "skills")[0];
     assert.equal(byAttribute(skills, "data-editor-notification-count", "2").length, 1);
     assert.equal(byAttribute(editor, "data-character-editor-section", "abilities").length, 0);
@@ -1647,6 +1649,9 @@ test("Edit Character notifications route outstanding choices to their editor sec
     assert.equal(byAttribute(classEditor, "data-character-editor-section", "class:class-a").length, 0);
     assert.equal(byAttribute(editor, "data-editor-choice-notification", completed.choiceKey).length, 0);
     assert.equal(byAttribute(editor, "data-editor-choice-notification", unavailable.choiceKey).length, 0);
+    assert.equal(byAttribute(editor, "data-editor-choice-notification", exhausted.choiceKey).length, 0);
+    assert.equal(byAttribute(editor, "data-rule-choice-key", pending[0].choiceKey).length, 1);
+    assert.match(visibleText(byAttribute(editor, "data-rule-choice-key", exhausted.choiceKey)[0]), /No unused options/);
     assert.equal(byAttribute(editor, "data-rule-choice-key", equipment.choiceKey).length, 0);
     const editorReplacement = byAttribute(skills, "data-rule-choice-key", pending[1].choiceKey)[0];
     byTag(editorReplacement, "select")[0].value = "option-a";
