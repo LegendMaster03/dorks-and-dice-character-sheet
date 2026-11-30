@@ -532,7 +532,7 @@ test("persistent Competency levels are not ordinary check modifiers", () => {
             activityCheckModifier: 5, activityCheckAbility: "intelligence" }
     ] } });
     assert.deepEqual(targets.map(target => [target.key, target.modifier]), [
-        ["training:skill.arcana", 3], ["training:competency.smithing", 5]
+        ["training:skill.arcana", 3]
     ]);
-    assert.equal(targets[1].ability, "intelligence");
+    assert.ok(!targets.some(target => target.key.startsWith("training:competency.")));
 });
