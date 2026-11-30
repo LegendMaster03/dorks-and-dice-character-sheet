@@ -2218,7 +2218,7 @@ test("Manufacturing text, time and entered roll survive input-only edits", async
         button.textContent === "Use Entered Roll").disabled, false);
 });
 
-test("ordinary checks only use resolved numeric modifiers and skip family containers", () => {
+test("ordinary checks only use resolved numeric modifiers and exclude Competencies and families", () => {
     const targets = ordinaryCheckTargets({
         abilityValues: [
             { key: "strength", label: "Strength", effectiveValue: 18,
@@ -2230,7 +2230,9 @@ test("ordinary checks only use resolved numeric modifiers and skip family contai
         competencies: { entries: [
             { key: "skill.athletics", label: "Athletics", effectiveValue: 5 },
             { key: "skill.craft", label: "Craft", effectiveValue: 5, isFamily: true },
-            { key: "skill.stealth", label: "Stealth", effectiveValue: "—" }
+            { key: "skill.stealth", label: "Stealth", effectiveValue: "—" },
+            { key: "competency.cooking", label: "Cooking", effectiveValue: 3,
+                levelName: "Expert", activityCheckModifier: 5, activityCheckAbility: "wisdom" }
         ] }
     });
     assert.deepEqual(targets.map(x => [x.key, x.modifier]), [
@@ -2243,7 +2245,7 @@ test("ordinary checks only use resolved numeric modifiers and skip family contai
     })[0].modifier, 0);
 });
 
-test("contextual task checks use a transient native modifier and exclude composite parents", async () => {
+test("contextual Skill task checks use a transient native modifier and exclude Competencies and composite parents", async () => {
     const calls = [];
     const mechanics = {
         competencies: { entries: [
@@ -2254,14 +2256,13 @@ test("contextual task checks use a transient native modifier and exclude composi
         ], relationships: [{ parentKey: "skill.stealth", componentKeys: ["skill.hide", "skill.move-silently"] }] }
     };
     const entries = taskCheckEntries(mechanics);
-    assert.deepEqual(entries.map(entry => entry.key), ["skill.hide", "skill.move-silently", "competency.cooking"]);
-    const panel = renderContextualCheck(undefined, entries[2], async () => "normal", async (key, ability) => {
+    assert.deepEqual(entries.map(entry => entry.key), ["skill.hide", "skill.move-silently"]);
+    const panel = renderContextualCheck(undefined, entries[1], async () => "normal", async (key, ability) => {
         calls.push([key, ability]);
-        return { key: "training:" + key, label: "Cooking activity check", modifier: 3, appliesTo: "ability-check", ability };
+        return { key: "training:" + key, label: "Move Silently", modifier: 3, appliesTo: "ability-check", ability };
     });
     const ability = byAttribute(panel, "aria-label", "Task ability")[0];
     assert.equal(ability.value, "");
-    assert.match(visibleText(panel), /Associated abilities: Constitution/);
     assert.equal(byTag(panel, "select").length, 1);
     const roll = byAttribute(panel, "data-check-roll-mode", "automatic")[0];
     roll.dispatchEvent({ type: "click" });
@@ -2269,8 +2270,8 @@ test("contextual task checks use a transient native modifier and exclude composi
     ability.value = "wisdom";
     roll.dispatchEvent({ type: "click" });
     await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(calls, [["competency.cooking", "wisdom"]]);
-    assert.match(byAttribute(panel, "data-ordinary-check-result", "true")[0].textContent, /Cooking activity check:.*\+ 3 =/);
+    assert.deepEqual(calls, [["skill.move-silently", "wisdom"]]);
+    assert.match(byAttribute(panel, "data-ordinary-check-result", "true")[0].textContent, /Move Silently:.*\+ 3 =/);
     const skill = renderContextualCheck(ordinaryCheckTargets(mechanics).find(x => x.key === "training:skill.hide"),
         entries[0], async () => "normal", async () => { throw new Error("default should use projected modifier"); });
     byAttribute(skill, "data-check-roll-mode", "automatic")[0].dispatchEvent({ type: "click" });

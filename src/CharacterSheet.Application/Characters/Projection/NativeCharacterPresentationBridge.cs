@@ -418,23 +418,23 @@ public static class NativeCharacterPresentationBridge
             if (competencyIds.Contains(taskTrainingKey)) declaredCompetencyAbilities[taskTrainingKey] = taskAbility;
         }
         var skills = skillIds.ToDictionary(id => id,
-            id => (object)new VerifiedPrimaryTrainingInput(storedRanks.GetValueOrDefault(id),
+            id => (object)new VerifiedPrimaryTrainingInput(0,
                 trained.Contains(id), Ability: declaredSkillAbilities.GetValueOrDefault(id)),
             StringComparer.Ordinal);
         var competencies = competencyIds.ToDictionary(id => id,
             id => (object)new VerifiedPrimaryTrainingInput(storedRanks.GetValueOrDefault(id),
-                trained.Contains(id), Ability: declaredCompetencyAbilities.GetValueOrDefault(id)),
+                false, Ability: declaredCompetencyAbilities.GetValueOrDefault(id)),
             StringComparer.Ordinal);
         // Replace (never add to) raw ranks and training with the verified final inputs.
         if (verifiedTraining)
         {
             skills = skillIds.ToDictionary(id => id, id => {
-                var native = verified!.Skills!.GetValueOrDefault(id) ?? new(0, false);
+                var native = (verified!.Skills!.GetValueOrDefault(id) ?? new(0, false)) with { Ranks = 0 };
                 return (object)(declaredSkillAbilities.TryGetValue(id, out var taskAbility)
                     ? native with { Ability = taskAbility } : native);
             }, StringComparer.Ordinal);
             competencies = competencyIds.ToDictionary(id => id, id => {
-                var native = verified!.Competencies!.GetValueOrDefault(id) ?? new(0, false);
+                var native = (verified!.Competencies!.GetValueOrDefault(id) ?? new(0, false)) with { Proficient = false };
                 return (object)(declaredCompetencyAbilities.TryGetValue(id, out var taskAbility)
                     ? native with { Ability = taskAbility } : native);
             }, StringComparer.Ordinal);
@@ -580,9 +580,6 @@ public static class NativeCharacterPresentationBridge
         var suppressedSkillProficiencies = (state?.RulesInputs ?? [])
             .Where(input => input.Kind == CharacterRulesInputKinds.Training && input.BooleanValue == false &&
                 skillIds.Contains(input.Key)).Select(input => input.Key).ToArray();
-        var suppressedCompetencyProficiencies = (state?.RulesInputs ?? [])
-            .Where(input => input.Kind == CharacterRulesInputKinds.Training && input.BooleanValue == false &&
-                competencyIds.Contains(input.Key)).Select(input => input.Key).ToArray();
         var request = JsonSerializer.SerializeToElement(new
         {
             rulesetId,
@@ -612,7 +609,6 @@ public static class NativeCharacterPresentationBridge
             earnedSkillModifiers,
             skillDuplicateSelections,
             earnedCompetencyTraining,
-            suppressedCompetencyProficiencies,
             defenseContributions,
             // Supplied only after server-owned Origin and current Rules Core
             // verification; this is not an untrusted Species-ID shortcut.
@@ -793,7 +789,6 @@ public static class NativeCharacterPresentationBridge
                 var activityTotal = trainingUnresolved
                     ? null : Numeric(values, item.Id + ".total", provisionalAbilityValues);
                 var level = isCompetency ? Numeric(values, item.Id + ".level") : null;
-                var nativeProficiency = isCompetency ? Numeric(values, item.Id + ".proficient") : null;
                 var total = item.IsFamily ? null : isCompetency ? level : activityTotal;
                 var dependency = TrainingDependency(item);
                 if (dependency is null && item.ComponentIds is { Count: > 0 })
@@ -811,21 +806,17 @@ public static class NativeCharacterPresentationBridge
                             $"{total.Value:+0;-0;0} (baseline)") :
                         isCompetency ? total.Value.ToString() : $"{total.Value:+0;-0;0}",
                     Kind: item.Kind,
-                    // Native Competencies have one effective level, not a
-                    // second total rank statistic. The generic Ranks field
-                    // remains for Skill rank inputs only.
-                    Ranks: item.IsFamily || isCompetency || item.SupportsRanks == false ? null :
-                        item.SupportsRanks == true || storedRanks.ContainsKey(item.Id)
-                            ? (object)storedRanks.GetValueOrDefault(item.Id) : null,
+                    // Native Skills have no rank track. Competencies have a
+                    // single effective level rather than a duplicate rank total.
+                    Ranks: null,
                     // Composite totals derive from child results; an old task declaration
                     // for the parent must not masquerade as its governing ability.
                     GoverningAbility: isCompetency ? null : item.ComponentIds?.Count > 0 ? item.GoverningAbility :
                         declaredSkillAbilities.GetValueOrDefault(item.Id) ??
                         (verifiedTraining ? verified!.Skills!.GetValueOrDefault(item.Id)?.Ability : null) ??
                         item.GoverningAbility,
-                    Training: item.IsFamily ? null : isCompetency
-                        ? nativeProficiency == 1 ? "proficient" : nativeProficiency == 0 ? "not proficient" : null
-                        : Numeric(values, item.Id + ".proficient") is int skillProficiency
+                    Training: item.IsFamily || isCompetency ? null :
+                        Numeric(values, item.Id + ".proficient") is int skillProficiency
                             ? skillProficiency == 1 ? "proficient" : "not proficient"
                             : trained.Contains(item.Id) ? "proficient" : dependency is null && total is not null ? "not proficient" : null,
                     SourceAttributions: sourceGrants.Where(grant => ReadText(grant, "targetId") == item.Id &&
@@ -833,9 +824,11 @@ public static class NativeCharacterPresentationBridge
                         .Select(grant => new SourceAttributionPresentationView(
                             ReadText(grant, "occurrenceId") + ":" + ReadText(grant, "grantPath"),
                             ReadText(grant, "sourceId") ?? "Life Experiences",
-                            Detail: "Native source benefit; proficiency: " +
-                                (grant["proficient"]?.GetValue<bool>() == true ? "yes" : "no") +
-                                "; granted ranks: " + (ReadInt(grant, "ranks") ?? 0),
+                            Detail: isCompetency
+                                ? "Native source benefit; granted levels: " + (ReadInt(grant, "ranks") ?? 0) +
+                                    (grant["proficient"]?.GetValue<bool>() == true
+                                        ? "; retired proficiency benefit requires review" : "")
+                                : "Native source Skill proficiency",
                             PresentationRequired: true))
                         .Concat(originSkillGrants.Where(grant => !composeSourceSkills && grant.SkillId == item.Id)
                             .Select(grant => new SourceAttributionPresentationView(
@@ -860,16 +853,16 @@ public static class NativeCharacterPresentationBridge
                                 Detail: "Native Class Skill proficiency",
                                 PresentationRequired: true))).ToArray(),
                     Family: item.IsFamily ? item.Id : item.FamilyId,
-                    SupportsRanks: item.SupportsRanks,
+                    SupportsRanks: isCompetency && item.SupportsRanks != false,
                     IsFamily: item.IsFamily,
                     ChildCompetencyKeys: item.IsFamily
                         ? presentedTraining.Where(child => child.FamilyId == item.Id)
                             .Select(child => child.Id).ToArray()
                         : item.ComponentIds,
                     PresentationCategory: item.Kind is "skill" or "skill-family" ? "skill" : "competency",
-                    RankInputKey: item.SupportsRanks == false ? null : item.Id,
-                    AllocatedRanks: item.IsFamily || item.SupportsRanks == false ? null :
-                        allocatedRanks.GetValueOrDefault(item.Id),
+                    RankInputKey: isCompetency && item.SupportsRanks != false ? item.Id : null,
+                    AllocatedRanks: isCompetency && item.SupportsRanks != false
+                        ? allocatedRanks.GetValueOrDefault(item.Id) : null,
                     ActivityCheckModifier: isCompetency ? activityTotal : null,
                     ActivityCheckAbility: taskAbility,
                     TrainingDependency: dependency,
@@ -1022,6 +1015,10 @@ public static class NativeCharacterPresentationBridge
             diagnosticCodes.Add("class:skill-choices-pending");
         if (unknownTraining)
             diagnosticCodes.Add("training:unknown-saved-identity");
+        if ((state?.RulesInputs ?? []).Any(input =>
+                input.Kind == CharacterRulesInputKinds.CompetencyRank && skillIds.Contains(input.Key) ||
+                input.Kind == CharacterRulesInputKinds.Training && competencyIds.Contains(input.Key)))
+            diagnosticCodes.Add("training:retired-native-inputs-ignored");
         if (defenseContributions is null) diagnosticCodes.Add(validManualDefense
             ? "missing-input:defense-contributions" : "invalid-input:manual-defense-contribution");
         if (verifiedInputs is not null && verified is null) diagnosticCodes.Add("unverified-authority:primary-input-snapshot");

@@ -338,6 +338,11 @@ def run_browser():
         expect(page.locator('[data-ordinary-checks="true"]')).to_have_count(0)
         panel = page.locator(".dd-contextual-check-popover")
         result = panel.locator('[data-ordinary-check-result="true"]')
+        # Persistent Competency levels must not become generic roll controls.
+        expect(page.locator('.dd-sheet__competencies .dd-competency-row__state').first).to_be_visible()
+        expect(page.locator('.dd-sheet__competencies [data-contextual-roll]')).to_have_count(0)
+        expect(page.locator('[data-contextual-roll^="training:competency."]')).to_have_count(0)
+        event("competency-levels-not-generic-roll-targets", True)
         def open_roll(key):
             if panel.is_visible():
                 panel.get_by_role("button", name="Close", exact=True).click()
@@ -439,6 +444,14 @@ def run_browser():
         cooking = next(x for x in ordinary["competencies"]["entries"] if x["key"] == "competency.cooking")
         assert cooking["activityCheckAbility"] == "intelligence" and cooking["activityCheckModifier"] == 2, cooking
         event("competency-task-ability-native-calculation", True)
+        retired_before = request(page, "before-retired-training-write", char_api + "/state")
+        request(page, "reject-retired-skill-rank", char_api + "/state/rules-inputs", "PUT",
+                {"kind": "competencyRank", "key": "skill.hide", "integerValue": 1}, 400)
+        request(page, "reject-retired-competency-proficiency", char_api + "/state/rules-inputs", "PUT",
+                {"kind": "training", "key": "competency.cooking", "booleanValue": True}, 400)
+        retired_after = request(page, "after-retired-training-write", char_api + "/state")
+        assert retired_before["rulesInputs"] == retired_after["rulesInputs"], retired_after
+        event("retired-training-writes-do-not-mutate-state", True)
 
         if os.environ.get("COMPETENCY_LEVEL_PROGRESSION") == "1":
             assert cooking["levelName"] == "Untrained", cooking
@@ -461,6 +474,8 @@ def run_browser():
             page.locator('[data-character-sheet-state="rich-character"]').wait_for()
             disclosure = page.locator('[data-competency-disclosure="competency.cooking"]')
             expect(disclosure.locator(".dd-competency-row__state")).to_have_text("Grandmaster")
+            expect(disclosure.locator(".dd-competency-row__state button")).to_have_count(0)
+            expect(disclosure.locator("[data-contextual-roll]")).to_have_count(0)
             if disclosure.get_attribute("open") is None:
                 disclosure.locator("summary").first.click()
             level_fact = disclosure.locator(".dd-competency-fact").filter(
@@ -611,9 +626,9 @@ def run_browser():
                                   "selections": selections, "startingItemIds": {}}}, 200)
             view = presentation("street-raised-projection-" + background)
             entries = {x["key"]: x for x in view["competencies"]["entries"]}
-            assert entries["competency.cooking"]["effectiveValue"] == 0, entries["competency.cooking"]
-            assert entries["competency.cooking"]["training"] == "proficient", entries["competency.cooking"]
-            assert entries["competency.cooking"]["activityCheckModifier"] == 4, entries["competency.cooking"]
+            assert entries["competency.cooking"]["effectiveValue"] == 1, entries["competency.cooking"]
+            assert entries["competency.cooking"].get("training") is None, entries["competency.cooking"]
+            assert entries["competency.cooking"]["activityCheckModifier"] == 3, entries["competency.cooking"]
             assert entries["skill.religion"]["effectiveValue"] == 4, entries["skill.religion"]
             if background == "background.sage":
                 for key in ("skill.arcana", "skill.history"):
