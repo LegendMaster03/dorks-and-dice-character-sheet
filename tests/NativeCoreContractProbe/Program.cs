@@ -171,9 +171,9 @@ Ensure(nativeCompetencies.Count > 0 && projectedCompetencies.Select(item => item
 foreach (var source in nativeCompetencies)
 {
     var row = projectedCompetencies.Single(item => item.Key == source.Id);
-    if (source.Definition.TryGetProperty("associatedAbilities", out var abilities))
+    if (source.Definition.TryGetProperty("associatedAbilities", out var associatedAbilities))
     {
-        Ensure((row.AssociatedAbilities ?? []).SequenceEqual(abilities.EnumerateArray().Select(item => item.GetString())) &&
+        Ensure((row.AssociatedAbilities ?? []).SequenceEqual(associatedAbilities.EnumerateArray().Select(item => item.GetString())) &&
             row.GoverningAbility is null,
             "Competency task associations were lost or converted into a fixed ability: " + source.Id);
         if (source.Definition.TryGetProperty("associatedTools", out var tools))
