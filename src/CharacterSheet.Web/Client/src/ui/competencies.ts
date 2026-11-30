@@ -220,18 +220,15 @@ function renderSummaryRow(
     competency: CompetencyView,
     trailingText?: string
 ): HTMLElement {
-    const row = createElement("span", "dd-competency-row");
+    const native = competency.key.startsWith("competency.");
+    const row = createElement("span", native ? "dd-competency-row dd-competency-row--level-only" : "dd-competency-row");
     row.setAttribute("data-competency-row", "true");
     row.setAttribute("data-competency-id", competency.key);
     if (competency.kind !== undefined) {
         row.setAttribute("data-competency-kind", competency.kind);
     }
 
-    if (competency.key.startsWith("competency.")) {
-        row.classList.add("dd-competency-row--level-only");
-    } else {
-        row.append(renderTrainingMarker(competency));
-    }
+    if (!native) row.append(renderTrainingMarker(competency));
     row.append(createElement("span", "dd-competency-row__name", competency.label));
 
     const state = trailingText ?? summaryState(competency);
