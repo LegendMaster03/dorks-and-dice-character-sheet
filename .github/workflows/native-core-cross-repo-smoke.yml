@@ -22,7 +22,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: LegendMaster03/dorks-and-dice-rules-core
-          ref: ${{ github.head_ref == 'feature/skill-audit-harvesting-integration-20261129' && 'e54bb178bb2f2e8afc1657c658e4b15720e0ff29' || 'main' }}
+          ref: ${{ github.head_ref == 'feature/competency-audit-integration-20261130' && '40a6b86fb1a67ed63044097fb23f6a245f1275c9' || github.head_ref == 'feature/skill-audit-harvesting-integration-20261129' && 'e54bb178bb2f2e8afc1657c658e4b15720e0ff29' || 'main' }}
           path: rules-core
           persist-credentials: false
       - name: Set up .NET 10

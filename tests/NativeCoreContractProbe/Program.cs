@@ -157,6 +157,30 @@ Ensure(gateway.LastSelectedOptions.SequenceEqual(knownOptions),
 var training = withOptions.Mechanics!.Competencies!;
 // Compare the consumer against the actual authoritative catalog, not a
 // fixed inventory of Skill names or a specific revision's family structure.
+var nativeCompetencies = new List<NativeRuleEntity>();
+for (var offset = 0; ; offset += 100)
+{
+    var page = catalog.Search(category: "competency", offset: offset, limit: 100);
+    nativeCompetencies.AddRange(page.Items);
+    if (offset + page.Items.Length >= page.Total) break;
+}
+var projectedCompetencies = training.Entries.Where(item => item.PresentationCategory == "competency").ToArray();
+Ensure(nativeCompetencies.Count > 0 && projectedCompetencies.Select(item => item.Key).Order()
+    .SequenceEqual(nativeCompetencies.Select(item => item.Id).Order()),
+    "The Sheet Competency inventory differs from the authoritative native catalog.");
+foreach (var source in nativeCompetencies)
+{
+    var row = projectedCompetencies.Single(item => item.Key == source.Id);
+    if (source.Definition.TryGetProperty("associatedAbilities", out var abilities))
+    {
+        Ensure((row.AssociatedAbilities ?? []).SequenceEqual(abilities.EnumerateArray().Select(item => item.GetString())) &&
+            row.GoverningAbility is null,
+            "Competency task associations were lost or converted into a fixed ability: " + source.Id);
+        if (source.Definition.TryGetProperty("associatedTools", out var tools))
+            Ensure((row.AssociatedTools ?? []).SequenceEqual(tools.EnumerateArray().Select(item => item.GetString())),
+                "Competency equipment associations were lost: " + source.Id);
+    }
+}
 var nativeSkills = new List<NativeRuleEntity>();
 foreach (var category in new[] { "skill", "skill-family" })
 {
