@@ -244,6 +244,13 @@ function ensureGlobalHarvesting(campaignId: string | null): void {
     }
 }
 
+function hasHarvestingSkill(value: unknown): value is { skillKey: string; skillDisplayName: string } {
+    if (typeof value !== "object" || value === null) return false;
+    const row = value as { skillKey?: unknown; skillDisplayName?: unknown };
+    return typeof row.skillKey === "string" && /^skill\..+/.test(row.skillKey) &&
+        typeof row.skillDisplayName === "string" && row.skillDisplayName.trim().length > 0;
+}
+
 export async function loadHarvestingRules(
     environment: HostEnvironment,
     fetcher: HarvestFetcher = globalThis.fetch.bind(globalThis)
@@ -259,6 +266,7 @@ export async function loadHarvestingRules(
         catalog.rulesetId !== snapshot.rulesetId ||
         catalog.fingerprint !== snapshot.fingerprint ||
         !Array.isArray(catalog.creatureTypes) ||
+        !catalog.creatureTypes.every(hasHarvestingSkill) ||
         catalog.source?.provider !== "Loot Tavern" ||
         !catalog.procedure) {
         throw new RulesCoreApiError("Native Harvesting catalog is invalid.", 502);
@@ -276,7 +284,7 @@ export async function resolveHarvestingTable(
     const snapshot = await activeHarvestingSnapshot(environment, fetcher);
     const table = await requestHarvestingJson(environment,
         "/api/native-rules/harvesting/resolve", fetcher, { ...input, ...snapshot });
-    if (!Array.isArray((table as HarvestingResolvedTableResponse)?.components)) {
+    if (!hasHarvestingSkill(table) || !Array.isArray((table as HarvestingResolvedTableResponse)?.components)) {
         throw new RulesCoreApiError("Native Harvesting table is invalid.", 502);
     }
     return table as HarvestingResolvedTableResponse;
@@ -293,7 +301,8 @@ export async function resolveHarvestingOutcome(
     const result = await requestHarvestingJson(environment,
         "/api/native-rules/harvesting/outcome", fetcher,
         { ...input, table: { ...input.table, ...snapshot } });
-    if (!Array.isArray((result as HarvestingOutcomeResponse)?.components) ||
+    if (!hasHarvestingSkill((result as HarvestingOutcomeResponse)?.table) ||
+        !Array.isArray((result as HarvestingOutcomeResponse)?.components) ||
         !Number.isFinite((result as HarvestingOutcomeResponse)?.harvestingResult)) {
         throw new RulesCoreApiError("Native Harvesting outcome is invalid.", 502);
     }

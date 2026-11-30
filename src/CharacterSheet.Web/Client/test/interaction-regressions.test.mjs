@@ -440,3 +440,62 @@ test("Campaign helper proficiency is usable only for the exact resolved Harvesti
     assert.equal(isHarvestingHelperCurrent({ ...helper, resolutionStatus: "error" }, "skill.survival"), false);
     assert.equal(isHarvestingHelperCurrent({ ...helper, source: "manual" }, "skill.arcana"), true);
 });
+
+
+test("Campaign helper roster uses native harvesting rules and changing the Skill requires refresh", async () => {
+    const { application, workflow } = createWorkflowHarness();
+    const campaignId = "campaign-a";
+    const table = { source: sourceAttribution, creatureType: "beast", creatureTypeDisplayName: "Beast",
+        skillKey: "skill.survival", skillDisplayName: "Survival",
+        components: [{ key: "hide", displayName: "Hide", componentDc: 5, quantity: 1, origin: null }],
+        creatureSize: "Medium" };
+    const setState = patch => application.dispatch({ type: "harvesting-crafting-updated",
+        state: { ...application.getState().harvestingCrafting, ...patch } }, { render: false });
+    setState({ scopeCampaignId: campaignId, campaignCharacters: [{ characterId: "helper-a", name: "Helper" }],
+        table, tableStatus: "ready", tableRequest: { creatureType: "beast" },
+        harvestOrder: ["hide"], assessmentResult: 10, carvingResult: 10, creatureSize: "Medium" });
+    workflow.addHelper();
+    const previousFetch = globalThis.fetch;
+    const previousWindow = globalThis.window;
+    const outcomes = [];
+    const fetcher = async (url, init) => {
+        const path = String(url);
+        if (path.endsWith("/presentation")) return Response.json({ advancement: {}, mechanics: {
+            combatFundamentals: [{ key: "proficiency.standard", label: "Proficiency bonus", effectiveValue: 3 }],
+            competencies: { entries: [{ key: "skill.survival", training: "not proficient" }] }
+        } });
+        if (path.endsWith("/api/native-rules/ruleset")) return Response.json({
+            contractVersion: 1, rulesetId: "first-party-001", fingerprint: "a".repeat(64),
+            capabilities: { harvestingResolution: "type-monster-manual-edits" }
+        });
+        if (path.endsWith("/harvesting/outcome")) {
+            outcomes.push(JSON.parse(init.body));
+            return Response.json({ table, harvestingResult: 21, components: [] });
+        }
+        throw Error("Unexpected request: " + path);
+    };
+    globalThis.fetch = fetcher;
+    globalThis.window = { fetch: fetcher };
+    try {
+        await workflow.setHelperCharacter(0, "helper-a");
+        const helper = application.getState().harvestingCrafting.helpers[0];
+        assert.equal(helper.resolutionStatus, "ready");
+        assert.equal(helper.isProficient, false);
+        assert.equal(helper.resolvedSkillKey, "skill.survival");
+        await workflow.evaluate();
+        assert.equal(outcomes.length, 1);
+        assert.equal(outcomes[0].helpers[0].isProficient, false);
+        assert.equal(outcomes[0].helpers[0].proficiencyBonus, 3);
+        assert.equal(application.getState().harvestingCrafting.outcomeStatus, "ready");
+        setState({ table: { ...table, skillKey: "skill.arcana", skillDisplayName: "Arcana" },
+            outcome: null, outcomeStatus: "idle" });
+        await workflow.evaluate();
+        assert.equal(outcomes.length, 1);
+        assert.equal(application.getState().harvestingCrafting.outcomeStatus, "error");
+        await workflow.setHelperCharacter(0, null);
+        const manual = application.getState().harvestingCrafting.helpers[0];
+        assert.equal(manual.source, "manual");
+        assert.equal(manual.proficiencyBonus, 0);
+        assert.equal(manual.isProficient, false);
+    } finally { globalThis.fetch = previousFetch; globalThis.window = previousWindow; }
+});

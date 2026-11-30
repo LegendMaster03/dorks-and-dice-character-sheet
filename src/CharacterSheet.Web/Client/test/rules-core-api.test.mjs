@@ -116,3 +116,25 @@ test("retired Harvesting endpoints are never requested", async () => {
         null, simulated(calls));
     assert.ok(calls.every(x => !x.path.includes("/api/rules/")));
 });
+
+
+test("Harvesting transport rejects missing canonical Skill identities rather than guessing", async () => {
+    const old = { ...table, skillKey: undefined, skillDisplayName: undefined,
+        competencyKey: "competency.survival", competencyDisplayName: "Survival" };
+    const fetcher = async (url, options) => {
+        const path = String(url);
+        if (path.includes("/api/native-rules/harvesting?"))
+            return Response.json({ ...catalog, creatureTypes: [old] });
+        if (path.endsWith("/harvesting/resolve")) return Response.json(old);
+        if (path.endsWith("/harvesting/outcome"))
+            return Response.json({ table: old, harvestingResult: 20, components: [] });
+        return simulated([])(url, options);
+    };
+    const invalid = error => error instanceof RulesCoreApiError && error.status === 502;
+    await assert.rejects(() => loadHarvestingRules(environment, fetcher), invalid);
+    await assert.rejects(() => resolveHarvestingTable(environment, { creatureType: "dragon" }, null, fetcher), invalid);
+    await assert.rejects(() => resolveHarvestingOutcome(environment, {
+        table: { creatureType: "dragon" }, assessmentResult: 12, carvingResult: 8,
+        sameActor: false, harvestOrderComponentKeys: ["scale"]
+    }, null, fetcher), invalid);
+});

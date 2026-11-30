@@ -637,9 +637,11 @@ export function createHarvestingCraftingWorkflow(
 
     // Helper identities come from the selected campaign context. Failure to
     // fetch the roster leaves manual helper entry available.
+    // Campaign membership selects the roster, not a campaign-specific rules override.
+    // Native harvesting always uses the authoritative first-party procedure.
     async function ensureCampaignContext(campaignId: string | null): Promise<void> {
         if (campaignId === null) {
-            update(state => ({
+            update(state => state.scopeCampaignId !== campaignId ? state : ({
                 ...state,
                 campaignContextStatus: "idle",
                 campaignCharacters: []
@@ -647,14 +649,14 @@ export function createHarvestingCraftingWorkflow(
             return;
         }
 
-        update(state => ({
+        update(state => state.scopeCampaignId !== campaignId ? state : ({
             ...state,
             campaignContextStatus: "loading",
             campaignCharacters: []
         }));
         try {
             const context = await loadHostedCampaignContext(environment, campaignId);
-            update(state => ({
+            update(state => state.scopeCampaignId !== campaignId ? state : ({
                 ...state,
                 campaignContextStatus: "ready",
                 campaignCharacters: context.characters.map(character => ({
@@ -664,7 +666,7 @@ export function createHarvestingCraftingWorkflow(
                 message: undefined
             }));
         } catch (error) {
-            update(state => ({
+            update(state => state.scopeCampaignId !== campaignId ? state : ({
                 ...state,
                 campaignContextStatus: "error",
                 campaignCharacters: [],
@@ -691,6 +693,8 @@ export function createHarvestingCraftingWorkflow(
                     displayName: null,
                     source: "manual",
                     resolvedSkillKey: undefined,
+                    proficiencyBonus: 0,
+                    isProficient: false,
                     resolutionStatus: "idle"
                 };
                 return {
@@ -706,8 +710,13 @@ export function createHarvestingCraftingWorkflow(
 
         const normalized = characterId.trim();
         const skillKey = state.table?.skillKey;
+        const campaignId = state.scopeCampaignId;
         const selected = state.campaignCharacters.find(
             character => character.characterId === normalized);
+        if (!campaignId || !selected || !skillKey) {
+            update(current => ({ ...current, message: "Choose a character from the current campaign roster and resolve the Harvesting table." }));
+            return;
+        }
         update(current => {
             const helpers = [...current.helpers];
             helpers[index] = {
@@ -725,7 +734,8 @@ export function createHarvestingCraftingWorkflow(
 
         const pending = application.getState().harvestingCrafting.helpers[index];
         const matches = (current: HarvestingCraftingUiState) =>
-            current.helpers[index] === pending && current.table?.skillKey === skillKey;
+            current.helpers[index] === pending && current.table?.skillKey === skillKey &&
+            current.scopeCampaignId === campaignId;
 
         try {
             const presentation = await loadCharacterPresentation(environment, normalized);
@@ -741,7 +751,7 @@ export function createHarvestingCraftingWorkflow(
                     return {
                         ...current,
                         helpers,
-                        message: "The selected campaign Character does not expose enough resolved helper mechanics. Enter the helper values manually."
+                        message: "The selected campaign Character does not expose enough resolved helper mechanics. Select manual helper entry to enter values."
                     };
                 });
                 return;
@@ -845,8 +855,7 @@ export function createHarvestingCraftingWorkflow(
         try {
             const table = await resolveHarvestingTable(
                 environment,
-                request,
-                state.scopeCampaignId);
+                request);
             update(current => ({
                 ...current,
                 tableStatus: "ready",
@@ -887,8 +896,7 @@ export function createHarvestingCraftingWorkflow(
         try {
             const table = await resolveHarvestingTable(
                 environment,
-                request,
-                state.scopeCampaignId);
+                request);
             const availableKeys = new Set(table.components.map(component => component.key));
             const retainedOrder = previousOrder.filter(key => availableKeys.has(key));
             const retainedKeys = new Set(retainedOrder);
@@ -1099,9 +1107,13 @@ export function createHarvestingCraftingWorkflow(
                         isAssessmentParticipant: helper.isAssessmentParticipant,
                         isCarvingParticipant: helper.isCarvingParticipant
                     }))
-                },
-                state.scopeCampaignId);
-            update(current => ({
+                });
+            // A changed rules snapshot must not silently apply old helper training.
+            if (outcome.table.skillKey !== state.table.skillKey)
+                throw new Error("The required Harvesting Skill changed. Resolve the table again.");
+            update(current => current.outcomeStatus !== "loading" ||
+                current.tableRequest !== state.tableRequest || current.helpers !== state.helpers
+                ? current : ({
                 ...current,
                 outcomeStatus: "ready",
                 outcome,
@@ -1288,6 +1300,10 @@ export function createHarvestingCraftingWorkflow(
                 ...state,
                 open: true,
                 scopeCampaignId: campaignId,
+                helpers: campaignId === state.scopeCampaignId ? state.helpers :
+                    state.helpers.filter(helper => helper.source !== "campaign-character"),
+                outcomeStatus: campaignId === state.scopeCampaignId ? state.outcomeStatus : "idle",
+                outcome: campaignId === state.scopeCampaignId ? state.outcome : null,
                 message: undefined
             }));
             const screen = application.getState().screen;
@@ -1312,10 +1328,10 @@ export function createHarvestingCraftingWorkflow(
                 const scoped = {
                     ...state,
                     scopeCampaignId: campaignId,
-                    campaignContextStatus: campaignId === null
-                        ? "idle" as const
-                        : state.campaignContextStatus,
-                    campaignCharacters: campaignId === null ? [] : state.campaignCharacters
+                    helpers: campaignId === state.scopeCampaignId ? state.helpers :
+                        state.helpers.filter(helper => helper.source !== "campaign-character"),
+                    campaignContextStatus: campaignId === null ? "idle" as const : "loading" as const,
+                    campaignCharacters: []
                 };
                 const harvesting = state.sourceKind === "creature-type"
                     ? selectCreatureType(scoped, state.creatureType)
