@@ -335,31 +335,36 @@ def run_browser():
         page.locator('.dd-sheet-header__name').click()
         expect(skill).not_to_have_attribute("open", "")
         event("compact-advancement-and-exclusive-training-disclosures", True)
-        panel = page.locator('[data-ordinary-checks="true"]')
-        expect(panel).to_be_visible(timeout=45000)
-        # A loading panel is visible before the actual native check targets.
-        # Wait for the select to exist, then open idempotently.
-        expect(panel.get_by_label("Check or saving throw")).to_be_attached(timeout=45000)
-        if panel.get_attribute("open") is None:
-            panel.locator("summary").first.click()
-        expect(panel.get_by_label("Check or saving throw")).to_be_visible(timeout=45000)
-        check = panel.get_by_label("Check or saving throw")
+        expect(page.locator('[data-ordinary-checks="true"]')).to_have_count(0)
+        panel = page.locator(".dd-contextual-check-popover")
         result = panel.locator('[data-ordinary-check-result="true"]')
+        def open_roll(key):
+            if panel.is_visible():
+                panel.get_by_role("button", name="Close", exact=True).click()
+            page.locator('[data-contextual-roll="' + key + '"]').first.click(timeout=45000)
+            expect(panel).to_be_visible(timeout=45000)
+            expect(panel.locator('[data-contextual-check="' + key + '"]')).to_be_visible()
+
+        def roll_mode(mode):
+            panel.locator('[data-check-roll-mode="' + mode + '"]').click()
+
         for key, label in (("ability:strength", "Strength Check"),
                            ("save:save.dexterity", "Dexterity Save"),
-                           ("initiative", "Initiative")):
-            check.select_option(key)
-            panel.get_by_role("button", name="Roll", exact=True).click()
+                           ("initiative", "Initiative"),
+                           ("training:skill.religion", "Religion")):
+            open_roll(key)
+            expect(panel.get_by_label("Fear source in line of sight")).to_have_count(0)
+            roll_mode("automatic")
             expect(result).to_contain_text(label + ":")
             expect(result).to_contain_text(" = ")
-        panel.get_by_label("Check roll mode").select_option("advantage")
-        panel.get_by_role("button", name="Roll", exact=True).click()
+        roll_mode("advantage")
         expect(result).to_contain_text("Advantage [")
-        panel.get_by_label("Check roll mode").select_option("disadvantage")
-        panel.get_by_role("button", name="Roll", exact=True).click()
+        roll_mode("disadvantage")
         expect(result).to_contain_text("Disadvantage [")
         event("ordinary-resolved-checks-without-establishment-receipt", True)
         snapshot("functional-e-ordinary-checks")
+        page.keyboard.press("Escape")
+        expect(panel).not_to_be_visible()
 
         # Use a persisted native condition, then reload before rolling.
         conditions_url = API + "/characters/" + ids["direct"] + "/state/conditions"
@@ -367,24 +372,15 @@ def run_browser():
                 {"conceptKey": "condition.poisoned"}, 200)
         page.reload()
         page.locator('[data-character-sheet-state="rich-character"]').wait_for()
-        expect(panel).to_be_visible(timeout=45000)
-        # A loading panel is visible before the actual native check targets.
-        # Wait for the select to exist, then open idempotently.
-        expect(panel.get_by_label("Check or saving throw")).to_be_attached(timeout=45000)
-        if panel.get_attribute("open") is None:
-            panel.locator("summary").first.click()
-        expect(panel.get_by_label("Check or saving throw")).to_be_visible(timeout=45000)
-        check.select_option("ability:strength")
-        panel.get_by_label("Check roll mode").select_option("automatic")
-        panel.get_by_role("button", name="Roll", exact=True).click()
+        open_roll("ability:strength")
+        roll_mode("automatic")
         expect(result).to_contain_text("Disadvantage [", timeout=45000)
         event("ordinary-check-native-condition-mode", True)
         snapshot("functional-e-condition-check")
 
         # Declared task checks remain usable independently of condition mode.
         for mode, label in (("take-10", "Take 10"), ("take-20", "Take 20")):
-            panel.get_by_label("Check roll mode").select_option(mode)
-            panel.get_by_role("button", name="Roll", exact=True).click()
+            roll_mode(mode)
             expect(result).to_contain_text(label + " + 0 = " + label.split()[1])
         event("declared-take-checks", True)
 
@@ -528,15 +524,10 @@ def run_browser():
         assert primary("manual-condition-projection") == expected_primary
         page.reload()
         page.locator('[data-character-sheet-state="rich-character"]').wait_for()
-        expect(check).to_be_attached(timeout=45000)
-        if panel.get_attribute("open") is None:
-            panel.locator("summary").first.click()
-        check.select_option("ability:strength")
-        panel.get_by_label("Check roll mode").select_option("automatic")
-        panel.get_by_role("button", name="Roll", exact=True).click()
+        open_roll("ability:strength")
+        roll_mode("automatic")
         expect(result).to_contain_text("player-declared roll mode", timeout=45000)
-        panel.get_by_label("Check roll mode").select_option("normal")
-        panel.get_by_role("button", name="Roll", exact=True).click()
+        roll_mode("normal")
         expect(result).to_contain_text("Strength Check: d20")
         request(page, "manual-condition-remove", conditions_url + "/" + condition["id"], "DELETE")
         assert primary("manual-condition-removed-projection") == expected_primary
@@ -558,12 +549,8 @@ def run_browser():
         assert primary("unpublished-condition-removed-projection") == expected_primary
         page.reload()
         page.locator('[data-character-sheet-state="rich-character"]').wait_for()
-        expect(check).to_be_attached(timeout=45000)
-        if panel.get_attribute("open") is None:
-            panel.locator("summary").first.click()
-        check.select_option("ability:strength")
-        panel.get_by_label("Check roll mode").select_option("automatic")
-        panel.get_by_role("button", name="Roll", exact=True).click()
+        open_roll("ability:strength")
+        roll_mode("automatic")
         expect(result).to_contain_text("Strength Check: d20")
         event("independent-primary-stats-through-manual-state-and-condition-removal", True)
 

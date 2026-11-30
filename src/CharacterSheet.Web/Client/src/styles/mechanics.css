@@ -793,3 +793,78 @@
 }
 
 
+
+/* Contextual rolls use the browser top layer rather than a competing dashboard column. */
+.dd-contextual-roll-trigger {
+    appearance: none;
+    display: inline-block;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    padding: 0.12em 0.3em;
+    border-radius: var(--dd-sheet-radius-sm);
+    cursor: pointer;
+    text-decoration: underline dotted;
+    text-underline-offset: 0.18em;
+}
+.dd-contextual-roll-trigger:hover,
+.dd-contextual-roll-trigger:focus-visible {
+    background: var(--dd-sheet-surface-muted);
+    outline: 2px solid var(--dd-sheet-focus);
+}
+.dd-contextual-check-popover {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    width: min(23rem, calc(100vw - 16px));
+    max-height: calc(100dvh - 16px);
+    overflow: auto;
+    padding: 0.85rem;
+    color: var(--dd-sheet-ink);
+    background: var(--dd-sheet-surface);
+    border: 1px solid var(--dd-sheet-border-strong);
+    border-radius: var(--dd-sheet-radius);
+    box-shadow: var(--dd-sheet-shadow);
+}
+.dd-contextual-check {
+    display: grid;
+    gap: 0.6rem;
+}
+.dd-contextual-check__header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+.dd-contextual-check__heading {
+    font-size: 1rem;
+    margin: 0;
+}
+.dd-contextual-check__modifier {
+    font-weight: 750;
+}
+.dd-contextual-check__field {
+    display: grid;
+    gap: 0.25rem;
+    font-size: 0.82rem;
+}
+.dd-contextual-check__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+.dd-contextual-check__hint,
+.dd-contextual-check__result {
+    margin: 0;
+    font-size: 0.82rem;
+    overflow-wrap: anywhere;
+}
+.dd-contextual-check__hint {
+    color: var(--dd-sheet-muted);
+}
+.dd-contextual-check__result:not(:empty) {
+    padding: 0.6rem;
+    background: var(--dd-sheet-surface-muted);
+    border-radius: var(--dd-sheet-radius-sm);
+}
