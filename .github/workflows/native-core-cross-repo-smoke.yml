@@ -33,10 +33,11 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Exercise real native mechanics and catalog through Character Sheet consumer
+        env:
+          REQUIRE_NATIVE_ACTION_PROJECTION: ${{ github.head_ref == 'feature/actions-tab-redesign-20261130' && '1' || '0' }}
         run: >-
           dotnet run
           --project tests/NativeCoreContractProbe/NativeCoreContractProbe.csproj
           -p:RulesCoreCheckout="$GITHUB_WORKSPACE/rules-core"
-          -p:DefineConstants=${{ github.head_ref == 'feature/actions-tab-redesign-20261130' && 'ACTION_PROJECTION' || '' }}
           --
           "$GITHUB_WORKSPACE/rules-core/data/rulesets"

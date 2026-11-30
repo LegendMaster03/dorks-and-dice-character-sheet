@@ -154,10 +154,9 @@ Ensure(gateway.LastSelectedOptions.SequenceEqual(knownOptions),
 
 // Test the current native action contract when supplied by the checked-out
 // kernel. Historical pinned Core revisions legitimately omit it.
-#if ACTION_PROJECTION
-Ensure(typeof(NativeCharacterProjection).GetProperty("ActionProjection") is not null,
-    "The exact action candidate must expose the new native projection.");
-#endif
+if (Environment.GetEnvironmentVariable("REQUIRE_NATIVE_ACTION_PROJECTION") == "1")
+    Ensure(typeof(NativeCharacterProjection).GetProperty("ActionProjection") is not null,
+        "The exact action candidate must expose the new native projection.");
 if (typeof(NativeCharacterProjection).GetProperty("ActionProjection") is not null)
 {
     var actionSword = Guid.NewGuid();
