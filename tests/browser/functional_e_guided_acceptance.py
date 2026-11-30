@@ -445,7 +445,7 @@ def run_browser():
         if os.environ.get("COMPETENCY_LEVEL_PROGRESSION") == "1":
             assert cooking["levelName"] == "Untrained", cooking
             assert cooking["maximumLevel"] == 6 and cooking["maximumAllocatedRanks"] == 6, cooking
-            assert cooking["earnedRanks"] == 0, cooking
+            assert "ranks" not in cooking and "earnedRanks" not in cooking, cooking
             ranks_url = char_api + "/state/rules-inputs"
             ranks_body = {"kind": "competencyRank", "key": "competency.cooking", "integerValue": 7}
             before_ranks = request(page, "competency-before-invalid-rank", char_api + "/state")

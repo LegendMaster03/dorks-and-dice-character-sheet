@@ -9,6 +9,7 @@ import {
 } from "./character-mechanics.js";
 import { createButton, createElement, createSectionCard } from "./components.js";
 import type { CompetencyRankControlOptions } from "./skills.js";
+import { renderSourceAttributionDisclosure } from "./source-attribution.js";
 
 export function renderCompetenciesCard(
     items: readonly CompetencyPresentationItem[] | null,
@@ -328,17 +329,17 @@ function appendCompetencyDetails(
     const native = competency.key.startsWith("competency.");
     appendFact(stateFacts, "Training / Proficiency",
         competency.training ?? (competency.supportsTrainingState === true ? "-" : undefined));
-    const level = competency.ranks === undefined
+    const effective = native
+        ? typeof competency.effectiveValue === "number" && Number.isSafeInteger(competency.effectiveValue)
+            ? competency.effectiveValue : undefined
+        : competency.ranks;
+    const level = effective === undefined
         ? competency.supportsRanks === true ? "-" : undefined
-        : String(competency.ranks) + (native && competency.trainingDependency ? " (provisional)" : "");
+        : String(effective) + (native && competency.trainingDependency ? " (provisional)" : "");
     appendFact(stateFacts, native ? "Level" : "Ranks",
         native && level !== undefined && competency.maximumLevel !== undefined &&
             !competency.trainingDependency ? `${level} / ${competency.maximumLevel}` : level);
     if (native) {
-        const parts = [];
-        if (competency.earnedRanks !== undefined) parts.push(`${competency.earnedRanks} earned`);
-        if (competency.allocatedRanks !== undefined) parts.push(`${competency.allocatedRanks} allocated`);
-        appendFact(stateFacts, "Calculation", parts.length > 0 ? parts.join(" + ") : undefined);
         appendFact(stateFacts, "Resolution", competency.trainingDependency);
     }
     appendFact(stateFacts, "Ability", competency.governingAbility);
@@ -396,21 +397,23 @@ function appendCompetencyDetails(
         appendSection(body, "Related competencies", relations);
     }
 
+    const sources = renderSourceAttributionDisclosure(competency.sourceAttributions);
+    if (sources !== null) body.append(sources);
     const rankEditor = renderRankEditor(competency, control);
     if (rankEditor !== null) {
-        appendSection(body, competency.key.startsWith("competency.") ? "Rank allocation" : "Ranks", rankEditor);
+        appendSection(body, native ? "Manual level adjustment" : "Ranks", rankEditor);
     } else if (competency.key.startsWith("competency.") &&
         competency.supportsRanks === true && control.readOnly !== true &&
         competency.rankInputKey && control.onSetRank !== undefined) {
         const unavailable = createElement("div", "dd-competency-rank-editor");
         unavailable.append(createElement("p", "dd-competency-empty",
-            "Rank allocation is unavailable until Rules Core resolves the current limit."));
+            "Level adjustment is unavailable until Rules Core resolves the current limit."));
         const key = competency.rankInputKey;
         if (competency.allocatedRanks !== undefined && competency.allocatedRanks > 0 && control.onClearRank) {
             unavailable.append(createButton("Clear allocation", "dd-button dd-button--ghost",
                 () => control.onClearRank!(key), control.savingKey != null));
         }
-        appendSection(body, "Rank allocation", unavailable);
+        appendSection(body, "Manual level adjustment", unavailable);
     }
 
 }
@@ -487,7 +490,8 @@ function renderRankEditor(
         && Number.isSafeInteger(editableRanks)
         ? String(editableRanks)
         : "";
-    input.setAttribute("aria-label", `${competency.label} ranks`);
+    input.setAttribute("aria-label", competency.key.startsWith("competency.")
+        ? `${competency.label} manual level adjustment` : `${competency.label} ranks`);
     input.addEventListener("input", () => input.setCustomValidity(""));
 
     const pending = control.savingKey !== null && control.savingKey !== undefined;
@@ -520,7 +524,8 @@ function renderRankEditor(
     }
 
     if (competency.key.startsWith("competency.")) {
-        const limit = createElement("span", "dd-competency-rank-limit", `Allocate 0–${maximum} ranks`);
+        const limit = createElement("span", "dd-competency-rank-limit",
+            `Additional levels: 0–${maximum}`);
         editor.append(limit);
     }
     editor.append(input, actions);
@@ -555,6 +560,8 @@ function parseRank(value: string, maximum: number): number | null {
 
 function hasCompetencyBreakout(competency: CompetencyView): boolean {
     return competency.ranks !== undefined
+        || competency.key.startsWith("competency.") && typeof competency.effectiveValue === "number"
+        || (competency.sourceAttributions?.length ?? 0) > 0
         || competency.governingAbility !== undefined
         || (competency.associatedAbilities?.length ?? 0) > 0
         || (competency.associatedTools?.length ?? 0) > 0

@@ -37,7 +37,12 @@ public sealed class NativeCharacterPresentationBridgeTests
         Assert.Equal("Core-defined test name", manualAlchemy.LevelName);
         Assert.Equal(9, manualAlchemy.MaximumLevel);
         Assert.Equal(7, manualAlchemy.MaximumAllocatedRanks);
-        Assert.Equal(2, manualAlchemy.EarnedRanks);
+        Assert.Null(manualAlchemy.Ranks);
+        Assert.Equal(3, manualAlchemy.AllocatedRanks);
+        using var presented = JsonDocument.Parse(JsonSerializer.Serialize(manualAlchemy,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        Assert.False(presented.RootElement.TryGetProperty("ranks", out _));
+        Assert.False(presented.RootElement.TryGetProperty("earnedRanks", out _));
         var life = JsonNode.Parse("""
             {"rulesetId":"first-party-001","result":{"resolvedTrainingGrants":[
               {"kind":"skill-training","targetId":"skill.arcana","proficient":true,
@@ -62,7 +67,7 @@ public sealed class NativeCharacterPresentationBridgeTests
         Assert.Equal("0 (baseline)", unresolved.FormattedValue);
         Assert.Null(unresolved.LevelName);
         Assert.Null(unresolved.MaximumAllocatedRanks);
-        Assert.Null(unresolved.EarnedRanks);
+        Assert.Null(unresolved.Ranks);
         Assert.Contains("life-experiences:applied-training-unresolved", applied.Diagnostics!);
     }
 

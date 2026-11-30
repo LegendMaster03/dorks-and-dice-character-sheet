@@ -811,7 +811,10 @@ public static class NativeCharacterPresentationBridge
                             $"{total.Value:+0;-0;0} (baseline)") :
                         isCompetency ? total.Value.ToString() : $"{total.Value:+0;-0;0}",
                     Kind: item.Kind,
-                    Ranks: item.IsFamily ? null : isCompetency ? (object?)level :
+                    // Native Competencies have one effective level, not a
+                    // second total rank statistic. The generic Ranks field
+                    // remains for Skill rank inputs only.
+                    Ranks: item.IsFamily || isCompetency ? null :
                         storedRanks.GetValueOrDefault(item.Id),
                     // Composite totals derive from child results; an old task declaration
                     // for the parent must not masquerade as its governing ability.
@@ -874,8 +877,6 @@ public static class NativeCharacterPresentationBridge
                     MaximumLevel: isCompetency ? ReadInt(values[item.Id + ".level"], "maximumLevel") : null,
                     MaximumAllocatedRanks: isCompetency && dependency is null && !verifiedTraining
                         ? Numeric(values, item.Id + ".allocation-maximum") : null,
-                    EarnedRanks: isCompetency && dependency is null && !verifiedTraining
-                        ? Numeric(values, item.Id + ".earned-ranks") : null,
                     AssociatedAbilities: isCompetency ? item.AssociatedAbilities : null,
                     AssociatedTools: isCompetency ? item.AssociatedTools : null);
             }).ToArray(),
