@@ -152,16 +152,18 @@ Ensure(gateway.LastSelectedOptions.SequenceEqual(knownOptions),
 // The real native catalog must reach the existing family/composite renderer
 // as structure, even when individual numerical totals remain unresolved.
 var training = withOptions.Mechanics!.Competencies!;
-foreach (var familyId in new[] { "skill.perform", "skill.profession" })
-{
-    var family = training.Entries.Single(item => item.Key == familyId);
-    Ensure(family.IsFamily && family.PresentationCategory == "skill" &&
-        family.ChildCompetencyKeys?.Count > 0 && family.RankInputKey is null,
-        "Native skill family was flattened or made independently rankable: " + familyId);
-    Ensure(training.Entries.Where(item => item.Family == familyId && !item.IsFamily)
-        .Select(item => item.Key).Order().SequenceEqual(family.ChildCompetencyKeys!.Order()),
-        "Native family membership did not survive the Sheet projection: " + familyId);
-}
+const string familyId = "skill.perform";
+var family = training.Entries.Single(item => item.Key == familyId);
+Ensure(family.IsFamily && family.PresentationCategory == "skill" &&
+    family.ChildCompetencyKeys?.Count > 0 && family.RankInputKey is null,
+    "Native Perform family was flattened or made independently rankable.");
+Ensure(training.Entries.Where(item => item.Family == familyId && !item.IsFamily)
+    .Select(item => item.Key).Order().SequenceEqual(family.ChildCompetencyKeys!.Order()),
+    "Native Perform family membership did not survive the Sheet projection.");
+var tracking = training.Entries.Single(item => item.Key == "skill.tracking");
+Ensure(tracking.PresentationCategory == "skill" && tracking.SupportsRanks == true &&
+    tracking.GoverningAbility == "wisdom" && !tracking.IsFamily,
+    "Independent Wisdom-based Tracking did not survive the Sheet projection.");
 var perception = training.Relationships!.Single(item => item.ParentKey == "skill.perception");
 Ensure(perception.ComponentKeys.SequenceEqual(new[] { "skill.listen", "skill.spot" }) &&
     perception.Composition == "arithmetic-mean",
