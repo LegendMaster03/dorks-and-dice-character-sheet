@@ -390,9 +390,10 @@ function renderCompactCompetencyMechanics(competency: CompetencyView): HTMLEleme
     appendOptionalFact(
         facts,
         "Ranks",
-        competency.ranks === undefined
-            ? competency.supportsRanks === true ? "-" : undefined
-            : String(competency.ranks));
+        competency.supportsRanks === false ? undefined :
+            competency.ranks === undefined
+                ? competency.supportsRanks === true ? "-" : undefined
+                : String(competency.ranks));
     appendOptionalFact(
         facts,
         "Training",
@@ -455,9 +456,10 @@ function renderCompetencyDetailContent(competency: CompetencyView): HTMLElement 
     appendOptionalFact(
         calculationFacts,
         "Ranks",
-        competency.ranks === undefined
-            ? competency.supportsRanks === true ? "-" : undefined
-            : String(competency.ranks));
+        competency.supportsRanks === false ? undefined :
+            competency.ranks === undefined
+                ? competency.supportsRanks === true ? "-" : undefined
+                : String(competency.ranks));
     for (const contribution of competency.breakdown ?? []) {
         appendOptionalFact(calculationFacts, contribution.label, formatMechanicalValue(contribution));
     }
@@ -606,7 +608,7 @@ function parseRank(value: string): number | null {
 }
 
 function hasCompetencyMechanicalDetails(competency: CompetencyView): boolean {
-    return competency.ranks !== undefined
+    return (competency.supportsRanks !== false && competency.ranks !== undefined)
         || competency.training !== undefined
         || competency.classSkill !== undefined
         || competency.trainedOnly !== undefined
@@ -619,7 +621,7 @@ function hasCompetencyMechanicalDetails(competency: CompetencyView): boolean {
 }
 
 function hasCompetencyDetails(competency: CompetencyView): boolean {
-    return competency.ranks !== undefined
+    return (competency.supportsRanks !== false && competency.ranks !== undefined)
         || competency.training !== undefined
         || competency.classSkill !== undefined
         || competency.trainedOnly !== undefined

@@ -520,7 +520,7 @@ if (typeof(NativeLifeExperienceResult).GetProperty("UnresolvedAppliedTrainingTar
             "Independent persistent Cooking level/proficiency changed with configuration");
 #if COMPETENCY_LEVEL_PROGRESSION
         Ensure(cooking.LevelName == "Journeyman" && cooking.MaximumLevel == 6 &&
-            cooking.AllocatedRanks == 2 && cooking.EarnedRanks == 0 && cooking.MaximumAllocatedRanks == 6,
+            cooking.AllocatedRanks == 2 && cooking.Ranks == null && cooking.MaximumAllocatedRanks == 6,
             "Core's named level, cap, and independent rank allocation did not reach Sheet");
         var cappedState = matrixState with { RulesInputs = rulesInputs.Select(input =>
             input.Key == "competency.cooking" ? input with { IntegerValue = 9 } : input).ToArray() };

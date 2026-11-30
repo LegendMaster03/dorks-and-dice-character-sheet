@@ -408,6 +408,7 @@ test("rank editing is not exposed for competencies that do not support ranks", (
     const card = renderSkillsCard([
         standalone(competency("tool.thieves-tools", "Thieves' Tools", "+5", {
             supportsRanks: false,
+            ranks: 0,
             supportsTrainingState: true
         }))
     ], {
@@ -417,6 +418,14 @@ test("rank editing is not exposed for competencies that do not support ranks", (
         }
     });
     assert.equal(byClass(card, "dd-skill-rank-editor").length, 0);
+    assert.doesNotMatch(visibleText(card), /Ranks/);
+});
+
+test("rank-bearing Skills retain a real zero rank value", () => {
+    const card = renderSkillsCard([standalone(competency("skill.arcana", "Arcana", "+3", {
+        ranks: 0, supportsRanks: true, allocatedRanks: 0
+    }))]);
+    assert.match(visibleText(card), /Ranks\s+0/);
 });
 
 test("skill rows use reference-style proficiency markers without guessing unresolved training", () => {
@@ -648,17 +657,17 @@ test("category routing remains generic and does not parse tool or Craft names", 
 test("native Competency uses Core level name and remaining allocation maximum", () => {
     let saved = null;
     const card = renderCompetenciesCard([standalone(competency("competency.smithing", "Smithing", "3", {
-        ranks: 3, allocatedRanks: 1, training: "Proficient", supportsRanks: true,
+        effectiveValue: 3, allocatedRanks: 1, training: "Proficient", supportsRanks: true,
         rankInputKey: "competency.smithing", levelName: "Expert", maximumLevel: 6,
-        maximumAllocatedRanks: 4, earnedRanks: 2
+        maximumAllocatedRanks: 4, sourceAttributions: [{ key: "source.guild", label: "Guild Artisan" }]
     }))], { onSetRank(key, value) { saved = [key, value]; } });
     assert.equal(byClass(card, "dd-competency-row__state")[0].textContent, "Expert");
     assert.equal(byClass(card, "dd-competency-disclosure")[0].getAttribute("name"), "dd-training-detail");
     assert.match(visibleText(card), /Level\s+3/);
     assert.match(visibleText(card), /Level\s+3 \/ 6/);
-    assert.match(visibleText(card), /Calculation\s+2 earned \+ 1 allocated/);
-    assert.match(visibleText(card), /Allocate 0–4 ranks/);
-    assert.doesNotMatch(visibleText(card), /Maximum level|Maximum allocated ranks|Allocated ranks\s+1/);
+    assert.match(visibleText(card), /Guild Artisan/);
+    assert.match(visibleText(card), /Additional levels: 0–4/);
+    assert.doesNotMatch(visibleText(card), /Maximum level|Maximum allocated ranks|Allocated ranks|Earned ranks|Rank allocation/);
     const editor = byAttribute(card, "data-competency-rank-editor", "competency.smithing")[0];
     const input = walk(editor).find(node => node.tagName === "INPUT");
     const save = walk(editor).find(node => node.tagName === "BUTTON");
@@ -670,7 +679,7 @@ test("native Competency uses Core level name and remaining allocation maximum", 
     save.dispatch("click");
     assert.deepEqual(saved, ["competency.smithing", 4]);
     const missing = renderCompetenciesCard([standalone(competency("competency.smithing", "Smithing", "3", {
-        ranks: 3, supportsRanks: true, rankInputKey: "competency.smithing"
+        effectiveValue: 3, supportsRanks: true, rankInputKey: "competency.smithing"
     }))], { onSetRank() { throw new Error("missing Core cap"); } });
     assert.equal(byClass(missing, "dd-competency-row__state")[0].textContent, "Unresolved");
     assert.equal(byAttribute(missing, "data-competency-rank-editor", "competency.smithing").length, 0);
@@ -680,7 +689,7 @@ test("native Competency uses Core level name and remaining allocation maximum", 
 test("unresolved native training cannot present a definitive named level or editable cap", () => {
     let cleared = null;
     const card = renderCompetenciesCard([standalone(competency("competency.smithing", "Smithing", "3", {
-        ranks: 3, allocatedRanks: 1, supportsRanks: true, rankInputKey: "competency.smithing",
+        effectiveValue: 3, allocatedRanks: 1, supportsRanks: true, rankInputKey: "competency.smithing",
         levelName: "Expert", maximumLevel: 6, maximumAllocatedRanks: 4,
         trainingDependency: "An earned source is unresolved."
     }))], { onSetRank() { throw new Error("unresolved allocation"); }, onClearRank(key) { cleared = key; } });

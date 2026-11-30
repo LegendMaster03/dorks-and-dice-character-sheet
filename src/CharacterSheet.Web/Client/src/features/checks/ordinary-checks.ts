@@ -3,9 +3,9 @@
  * is shared with the other Sheet workflows; this view never changes character
  * state or guesses an unresolved mechanic.
  */
-import { D20_ROLL_MODES, formatD20Selection, rollD20, type D20RollMode } from "../../dice/roll-selection.js";
+import { formatD20Selection, rollD20, type D20RollMode } from "../../dice/roll-selection.js";
 import { createButton, createElement } from "../../ui/components.js";
-import type { CharacterMechanicsView, MechanicalScalar } from "../../ui/character-mechanics.js";
+import type { CharacterMechanicsView, CompetencyView, MechanicalScalar } from "../../ui/character-mechanics.js";
 
 export interface OrdinaryCheckTarget {
     key: string;
@@ -58,142 +58,117 @@ export function ordinaryCheckTargets(mechanics: CharacterMechanicsView | null): 
     return result;
 }
 
-export function renderOrdinaryChecks(
-    mechanics: CharacterMechanicsView | null,
-    resolveMode: ResolveOrdinaryCheckMode,
-    resolveTaskCheck?: ResolveTaskCheck
-): HTMLElement {
-    const targets = ordinaryCheckTargets(mechanics);
-    const panel = createElement("details", "dd-support-card dd-ordinary-checks");
-    panel.setAttribute("data-ordinary-checks", "true");
-    panel.append(createElement("summary", "dd-stat__label", "Roll a Check"));
-    const appendDependencies = (): void => {
-        const unavailable = mechanics?.unavailableChecks ?? [];
-        if (unavailable.length > 0) {
-            const details = createElement("details", "dd-stat__detail");
-            details.append(createElement("summary", undefined, "Unavailable checks (" + unavailable.length + ")"));
-            for (const entry of unavailable)
-                details.append(createElement("p", undefined, entry.label + ": " + entry.reason));
-            panel.append(details);
-        }
-
-    };
-    const trainingTasks = resolveTaskCheck ? mechanics?.competencies?.entries.filter(entry =>
+/** A task ability is contextual, never a separately saved character statistic. */
+export function taskCheckEntries(mechanics: CharacterMechanicsView | null): readonly CompetencyView[] {
+    return mechanics?.competencies?.entries.filter(entry =>
         !entry.isFamily && !entry.childCompetencyKeys?.length &&
         !mechanics?.competencies?.relationships?.some(relation => relation.parentKey === entry.key) &&
-        (entry.key.startsWith("competency.") || entry.key.startsWith("skill."))) ?? [] : [];
-    // Keep the panel visible without manufacturing a missing modifier.
-    if (targets.length === 0 && trainingTasks.length === 0) {
-        panel.open = true;
-        const notice = createElement("p", "dd-stat__detail", mechanics === null
-            ? "Character calculations are loading or unavailable. Retry the Rules Core projection."
-            : "No numeric check modifiers are currently resolved. See the specific missing inputs under Unavailable checks.");
-        notice.setAttribute("role", "status");
-        panel.append(notice);
-        appendDependencies();
-        return panel;
+        (entry.key.startsWith("competency.") || entry.key.startsWith("skill."))) ?? [];
+}
+
+export function renderContextualCheck(
+    ordinary: OrdinaryCheckTarget | undefined,
+    task: CompetencyView | undefined,
+    resolveMode: ResolveOrdinaryCheckMode,
+    resolveTaskCheck?: ResolveTaskCheck,
+    fearRelevant = false
+): HTMLElement {
+    const panel = createElement("section", "dd-contextual-check");
+    panel.setAttribute("data-contextual-check", ordinary?.key ?? "training:" + task?.key);
+    const name = ordinary?.label ?? (task!.label + (task!.key.startsWith("competency.") ? " activity check" : ""));
+    const heading = createElement("h3", "dd-contextual-check__heading", name);
+    const modifier = ordinary === undefined ? undefined :
+        createElement("span", "dd-contextual-check__modifier",
+            (ordinary.modifier >= 0 ? "+" : "") + ordinary.modifier);
+    const header = createElement("div", "dd-contextual-check__header");
+    header.append(heading);
+    if (modifier) header.append(modifier);
+    panel.append(header);
+
+    let ability: HTMLSelectElement | undefined;
+    if (task && resolveTaskCheck) {
+        const label = createElement("label", "dd-contextual-check__field", "Activity ability");
+        ability = createElement("select", "dd-rule-chooser__input");
+        ability.setAttribute("aria-label", "Task ability");
+        const prompt = createElement("option", undefined, ordinary
+            ? "Default" + (ordinary.ability ? " (" + ordinary.ability + ")" : "")
+            : "Choose ability");
+        prompt.value = "";
+        ability.append(prompt);
+        for (const key of ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"]) {
+            const option = createElement("option", undefined, key[0].toUpperCase() + key.slice(1));
+            option.value = key;
+            ability.append(option);
+        }
+        ability.value = "";
+        label.append(ability);
+        panel.append(label);
+        if (task.associatedAbilities?.length) {
+            panel.append(createElement("p", "dd-contextual-check__hint",
+                "Associated abilities: " + task.associatedAbilities.map(key =>
+                    key[0].toUpperCase() + key.slice(1)).join(", ")));
+        }
     }
-    const controls = createElement("div", "dd-stat__editor");
-    const target = createElement("select", "dd-rule-chooser__input");
-    target.setAttribute("aria-label", "Check or saving throw");
-    for (const entry of targets) {
-        const option = createElement("option");
-        option.value = entry.key;
-        option.textContent = entry.label + " (" + (entry.modifier >= 0 ? "+" : "") + entry.modifier + ")";
-        target.append(option);
+
+    let fear: HTMLSelectElement | undefined;
+    if (fearRelevant && (ordinary?.appliesTo ?? "ability-check") === "ability-check") {
+        const label = createElement("label", "dd-contextual-check__field", "Fear source in sight");
+        fear = createElement("select", "dd-rule-chooser__input");
+        fear.setAttribute("aria-label", "Fear source in line of sight");
+        for (const [value, text] of [["unknown", "Unspecified"], ["yes", "Yes"], ["no", "No"]]) {
+            const option = createElement("option", undefined, text);
+            option.value = value;
+            fear.append(option);
+        }
+        fear.value = "unknown";
+        label.append(fear);
+        panel.append(label);
     }
-    for (const entry of trainingTasks) {
-        const option = createElement("option", undefined, entry.label + " — task-specific ability");
-        option.value = "task:" + entry.key;
-        target.append(option);
-    }
-    target.value = targets[0]?.key ?? "task:" + trainingTasks[0].key;
-    const ability = createElement("select", "dd-rule-chooser__input");
-    ability.setAttribute("aria-label", "Task ability");
-    const prompt = createElement("option", undefined, "Select the activity's ability");
-    prompt.value = "";
-    ability.append(prompt);
-    for (const name of ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"]) {
-        const option = createElement("option", undefined, name[0].toUpperCase() + name.slice(1));
-        option.value = name;
-        ability.append(option);
-    }
-    const taskContext = createElement("div", "dd-stat__detail");
-    const guidance = createElement("p", undefined,
-        "Select the ability appropriate to the activity or approved by the table. This check does not save a character setting.");
-    const associations = createElement("p", undefined);
-    associations.setAttribute("data-task-ability-associations", "true");
-    taskContext.append(ability, associations, guidance);
-    function showTaskContext(): void {
-        const entry = trainingTasks.find(value => "task:" + value.key === target.value);
-        taskContext.hidden = entry === undefined;
-        ability.value = entry?.governingAbility ?? "";
-        const applicable = entry?.associatedAbilities ?? [];
-        associations.hidden = applicable.length === 0;
-        associations.textContent = applicable.length === 0 ? "" :
-            "Associated abilities: " + applicable.map(name => name[0].toUpperCase() + name.slice(1)).join(", ") +
-            ". A different ability may be appropriate for the specific procedure.";
-    }
-    target.addEventListener("change", showTaskContext);
-    showTaskContext();
-    const mode = createElement("select", "dd-rule-chooser__input");
-    mode.setAttribute("aria-label", "Check roll mode");
-    const automatic = createElement("option");
-    automatic.value = "automatic";
-    automatic.textContent = "Automatic (native conditions)";
-    mode.append(automatic);
-    for (const key of D20_ROLL_MODES.filter(key => key !== "emphasis")) {
-        const option = createElement("option");
-        option.value = key;
-        option.textContent = key[0].toUpperCase() + key.slice(1) + " (declared)";
-        mode.append(option);
-    }
-    // Take values are declared by the player/DM, not automatic eligibility
-    // rulings. They are check declarations, not saving throws or initiative.
-    for (const [key, label] of [["take-10", "Take 10"], ["take-20", "Take 20"]]) {
-        const option = createElement("option");
-        option.value = key;
-        option.textContent = label + " (table-approved)";
-        mode.append(option);
-    }
-    mode.value = "automatic";
-    const fear = createElement("select", "dd-rule-chooser__input");
-    fear.setAttribute("aria-label", "Fear source in line of sight");
-    for (const [value, label] of [["unknown", "Fear source visibility: unspecified"],
-        ["yes", "Fear source in sight"], ["no", "Fear source out of sight"]]) {
-        const option = createElement("option");
-        option.value = value;
-        option.textContent = label;
-        fear.append(option);
-    }
-    fear.value = "unknown";
-    const status = createElement("p", "dd-stat__detail");
+    const status = createElement("p", "dd-contextual-check__result");
     status.setAttribute("role", "status");
     status.setAttribute("data-ordinary-check-result", "true");
+    const actions = createElement("div", "dd-contextual-check__actions");
+    const buttons: HTMLButtonElement[] = [];
     let pending = false;
-    const roll = createButton("Roll", "dd-stat__button", () => { void execute(); });
-    async function execute(): Promise<void> {
+    function addMode(label: string, mode: string, primary = false): void {
+        const button = createButton(label, "dd-button " + (primary ? "dd-button--primary" : "dd-button--secondary"),
+            () => { void execute(mode); });
+        button.setAttribute("data-check-roll-mode", mode);
+        buttons.push(button);
+        actions.append(button);
+    }
+    addMode("Roll", "automatic", true);
+    addMode("Normal", "normal");
+    addMode("Advantage", "advantage");
+    addMode("Disadvantage", "disadvantage");
+    if ((ordinary?.appliesTo ?? "ability-check") === "ability-check" && ordinary?.key !== "initiative") {
+        addMode("Take 10", "take-10");
+        addMode("Take 20", "take-20");
+        panel.append(createElement("p", "dd-contextual-check__hint",
+            "Roll uses native conditions. Other modes are declared; Take 10/20 require table approval."));
+    } else {
+        panel.append(createElement("p", "dd-contextual-check__hint",
+            "Roll uses native conditions. Other modes are player-declared."));
+    }
+    panel.append(actions, status);
+
+    async function execute(requestedMode: string): Promise<void> {
         if (pending) return;
-        const ordinary = targets.find(value => value.key === target.value);
-        const task = trainingTasks.find(value => "task:" + value.key === target.value);
-        if (!ordinary && !task) return;
-        if (task && !ability.value) {
-            status.textContent = "Select the activity's governing ability before rolling.";
+        const taskAbility = ability?.value;
+        if (!ordinary && !taskAbility) {
+            status.textContent = "Select the activity's ability before rolling.";
             return;
         }
-        const requestedMode = mode.value;
-        const visible = fear.value === "unknown" ? undefined : fear.value === "yes";
+        const visible = fear?.value === undefined || fear.value === "unknown" ? undefined : fear.value === "yes";
         pending = true;
-        roll.disabled = true;
-        target.disabled = true;
-        mode.disabled = true;
-        fear.disabled = true;
-        ability.disabled = true;
+        for (const button of buttons) button.disabled = true;
+        if (ability) ability.disabled = true;
+        if (fear) fear.disabled = true;
         status.textContent = "Resolving check…";
         try {
-            const entry = task ? await resolveTaskCheck!(task.key, ability.value) : ordinary!;
-            const selected = requestedMode === "automatic"
-                ? await resolveMode(entry, visible) : requestedMode;
+            const entry = task && taskAbility && resolveTaskCheck
+                ? await resolveTaskCheck(task.key, taskAbility) : ordinary!;
+            const selected = requestedMode === "automatic" ? await resolveMode(entry, visible) : requestedMode;
             const fixed = selected === "take-10" ? 10 : selected === "take-20" ? 20 : null;
             if (fixed !== null && (entry.appliesTo !== "ability-check" || entry.key === "initiative"))
                 throw new Error("Take 10 and Take 20 are declared task checks, not saves or initiative.");
@@ -209,19 +184,96 @@ export function renderOrdinaryChecks(
             status.textContent = error instanceof Error ? error.message : "The check could not be resolved.";
         } finally {
             pending = false;
-            roll.disabled = false;
-            target.disabled = false;
-            mode.disabled = false;
-            fear.disabled = false;
-            ability.disabled = false;
+            for (const button of buttons) button.disabled = false;
+            if (ability) ability.disabled = false;
+            if (fear) fear.disabled = false;
         }
     }
-    controls.append(target);
-    if (trainingTasks.length > 0) controls.append(taskContext);
-    controls.append(mode, fear, roll, status);
-    panel.append(controls);
-    panel.append(createElement("p", "dd-stat__detail",
-        "Only checks with calculated numeric modifiers are executable. Declare a final roll mode when automatic adjudication is unavailable. Take 10 and Take 20 require table approval for the task; the sheet does not determine time, risk, retries, or eligibility."));
-    appendDependencies();
     return panel;
+}
+
+/**
+ * Bind existing projected values to a single native top-layer popover. The
+ * numeric values remain the displayed controls; no duplicate target list.
+ * Native light dismissal and Escape avoid document-level per-render listeners.
+ */
+export function attachContextualChecks(
+    shell: HTMLElement,
+    mechanics: CharacterMechanicsView | null,
+    resolveMode: ResolveOrdinaryCheckMode,
+    resolveTaskCheck: ResolveTaskCheck | undefined,
+    fearRelevant: boolean
+): void {
+    if (!mechanics || typeof shell.querySelectorAll !== "function") return;
+    const ordinary = new Map(ordinaryCheckTargets(mechanics).map(target => [target.key, target]));
+    const tasks = new Map((resolveTaskCheck ? taskCheckEntries(mechanics) : []).map(entry => [entry.key, entry]));
+    const popover = createElement("div", "dd-contextual-check-popover");
+    popover.setAttribute("popover", "auto");
+    popover.setAttribute("role", "group");
+    popover.setAttribute("aria-label", "Contextual roll");
+    if (typeof popover.showPopover !== "function") return;
+    let invoker: HTMLButtonElement | null = null;
+    popover.addEventListener("toggle", () => {
+        if (!popover.matches(":popover-open")) {
+            invoker?.setAttribute("aria-expanded", "false");
+            invoker = null;
+        }
+    });
+    shell.append(popover);
+    function bind(value: HTMLElement, key: string, trainingKey?: string): void {
+        const target = ordinary.get(key);
+        const task = trainingKey === undefined ? undefined : tasks.get(trainingKey);
+        if (!target && !task) return;
+        const label = target?.label ?? task!.label + " activity check";
+        const button = createButton(value.textContent ?? "", "dd-contextual-roll-trigger", () => {
+            if (popover.matches(":popover-open") && invoker === button) {
+                popover.hidePopover();
+                return;
+            }
+            invoker?.setAttribute("aria-expanded", "false");
+            invoker = button;
+            popover.replaceChildren(renderContextualCheck(target, task, resolveMode, resolveTaskCheck, fearRelevant));
+            const close = createButton("Close", "dd-button dd-button--ghost", () => {
+                popover.hidePopover();
+                button.focus();
+            });
+            popover.append(close);
+            if (!popover.matches(":popover-open")) popover.showPopover();
+            button.setAttribute("aria-expanded", "true");
+            const rect = button.getBoundingClientRect();
+            const width = popover.offsetWidth;
+            const height = popover.offsetHeight;
+            popover.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)) + "px";
+            popover.style.top = Math.max(8, rect.bottom + height + 8 <= window.innerHeight
+                ? rect.bottom + 4 : Math.min(rect.top - height - 4, window.innerHeight - height - 8)) + "px";
+            popover.querySelector<HTMLElement>('[data-check-roll-mode="automatic"]')?.focus();
+        });
+        button.setAttribute("data-contextual-roll", key);
+        button.setAttribute("aria-label", "Roll " + label);
+        button.setAttribute("aria-expanded", "false");
+        button.setAttribute("aria-haspopup", "true");
+        // A roll button inside a Skill summary must not toggle its details.
+        button.addEventListener("click", event => { event.stopPropagation(); });
+        value.replaceChildren(button);
+    }
+    for (const cell of shell.querySelectorAll<HTMLElement>("[data-ability-modifier]")) {
+        const value = cell.querySelector<HTMLElement>(".dd-split-stat__secondary-value");
+        if (value) bind(value, "ability:" + cell.dataset.abilityModifier);
+    }
+    for (const cell of shell.querySelectorAll<HTMLElement>("[data-ability-save][data-saving-throw-key]")) {
+        const value = cell.querySelector<HTMLElement>(".dd-split-stat__secondary-value");
+        if (value) bind(value, "save:" + cell.dataset.savingThrowKey);
+    }
+    for (const cell of shell.querySelectorAll<HTMLElement>(".dd-saving-throw [data-mechanic-key]")) {
+        const value = cell.querySelector<HTMLElement>(".dd-mechanic-value__value");
+        if (value) bind(value, "save:" + cell.dataset.mechanicKey);
+    }
+    const initiative = shell.querySelector<HTMLElement>(".dd-combat-band__initiative .dd-quick-mechanic .dd-stat__value");
+    if (initiative) bind(initiative, "initiative");
+    for (const row of shell.querySelectorAll<HTMLElement>("[data-skill-id], [data-competency-id]")) {
+        const id = row.dataset.skillId ?? row.dataset.competencyId;
+        if (!id) continue;
+        const value = row.querySelector<HTMLElement>(".dd-skill-row__value, .dd-competency-row__state");
+        if (value) bind(value, "training:" + id, id);
+    }
 }

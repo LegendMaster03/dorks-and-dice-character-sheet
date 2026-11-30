@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { renderCharacterWorkspace } from "../.test-dist/ui/sheet.js";
-import { ordinaryCheckTargets, renderOrdinaryChecks } from "../.test-dist/features/checks/ordinary-checks.js";
+import { ordinaryCheckTargets, renderContextualCheck, taskCheckEntries } from "../.test-dist/features/checks/ordinary-checks.js";
 
 class FakeStyle {
     values = new Map();
@@ -2236,72 +2236,67 @@ test("ordinary checks only use resolved numeric modifiers and skip family contai
     assert.deepEqual(targets.map(x => [x.key, x.modifier]), [
         ["ability:strength", 4], ["save:save.will", -1], ["initiative", 3], ["training:skill.athletics", 5]
     ]);
-    const unavailable = renderOrdinaryChecks(null, async () => "normal");
-    assert.match(visibleText(unavailable), /Roll a Check/);
-    assert.match(visibleText(unavailable), /loading or unavailable/);
-    assert.equal(byTag(unavailable, "button").length, 0);
-    const unresolved = renderOrdinaryChecks({}, async () => "normal");
-    assert.match(visibleText(unresolved), /No numeric check modifiers/);
-    assert.equal(byTag(unresolved, "button").length, 0);
+    assert.deepEqual(ordinaryCheckTargets(null), []);
+    assert.deepEqual(taskCheckEntries(null), []);
     assert.equal(ordinaryCheckTargets({
         combatFundamentals: [{ key: "initiative", label: "Initiative", effectiveValue: 0 }]
     })[0].modifier, 0);
 });
 
-test("task checks use a transient native modifier and exclude composite parents", async () => {
+test("contextual task checks use a transient native modifier and exclude composite parents", async () => {
     const calls = [];
-    const panel = renderOrdinaryChecks({
+    const mechanics = {
         competencies: { entries: [
             { key: "skill.stealth", label: "Stealth", effectiveValue: 4, childCompetencyKeys: ["skill.hide", "skill.move-silently"] },
             { key: "skill.hide", label: "Hide", effectiveValue: 4, governingAbility: "dexterity" },
             { key: "skill.move-silently", label: "Move Silently", effectiveValue: "—" },
             { key: "competency.cooking", label: "Cooking", effectiveValue: 0, associatedAbilities: ["constitution"] }
         ], relationships: [{ parentKey: "skill.stealth", componentKeys: ["skill.hide", "skill.move-silently"] }] }
-    }, async () => "normal", async (key, ability) => {
+    };
+    const entries = taskCheckEntries(mechanics);
+    assert.deepEqual(entries.map(entry => entry.key), ["skill.hide", "skill.move-silently", "competency.cooking"]);
+    const panel = renderContextualCheck(undefined, entries[2], async () => "normal", async (key, ability) => {
         calls.push([key, ability]);
         return { key: "training:" + key, label: "Cooking activity check", modifier: 3, appliesTo: "ability-check", ability };
     });
-    const target = byAttribute(panel, "aria-label", "Check or saving throw")[0];
     const ability = byAttribute(panel, "aria-label", "Task ability")[0];
-    assert.deepEqual(byTag(target, "option").filter(option => option.value.startsWith("task:")).map(option => option.value),
-        ["task:skill.hide", "task:skill.move-silently", "task:competency.cooking"]);
-    target.value = "task:competency.cooking";
-    target.dispatchEvent({ type: "change" });
     assert.equal(ability.value, "");
-    assert.match(byAttribute(panel, "data-task-ability-associations", "true")[0].textContent, /Constitution/);
+    assert.match(visibleText(panel), /Associated abilities: Constitution/);
+    assert.equal(byTag(panel, "select").length, 1);
+    const roll = byAttribute(panel, "data-check-roll-mode", "automatic")[0];
+    roll.dispatchEvent({ type: "click" });
+    assert.equal(calls.length, 0);
     ability.value = "wisdom";
-    byTag(panel, "button").find(button => button.textContent === "Roll").dispatchEvent({ type: "click" });
+    roll.dispatchEvent({ type: "click" });
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(calls, [["competency.cooking", "wisdom"]]);
     assert.match(byAttribute(panel, "data-ordinary-check-result", "true")[0].textContent, /Cooking activity check:.*\+ 3 =/);
-    target.value = "training:skill.hide";
-    target.dispatchEvent({ type: "change" });
-    byTag(panel, "button").find(button => button.textContent === "Roll").dispatchEvent({ type: "click" });
+    const skill = renderContextualCheck(ordinaryCheckTargets(mechanics).find(x => x.key === "training:skill.hide"),
+        entries[0], async () => "normal", async () => { throw new Error("default should use projected modifier"); });
+    byAttribute(skill, "data-check-roll-mode", "automatic")[0].dispatchEvent({ type: "click" });
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(calls.length, 1);
-    assert.match(byAttribute(panel, "data-ordinary-check-result", "true")[0].textContent, /Hide:.*\+ 4 =/);
+    assert.match(byAttribute(skill, "data-ordinary-check-result", "true")[0].textContent, /Hide:.*\+ 4 =/);
 });
 
 test("ordinary roll uses native condition selection and does not invent missing modifiers", async () => {
     const calls = [];
-    const panel = renderOrdinaryChecks({
+    const [target] = ordinaryCheckTargets({
         savingThrows: [{ key: "save.dexterity", label: "Dexterity Save", effectiveValue: 3, governingAbility: "dexterity" }]
-    }, async (target, visible) => { calls.push([target.key, visible]); return "disadvantage"; });
-    const [target, mode, fear] = byTag(panel, "select");
-    assert.equal(target.value, "save:save.dexterity");
-    assert.equal(mode.value, "automatic");
-    fear.value = "yes";
-    const roll = byTag(panel, "button")[0];
+    });
+    const panel = renderContextualCheck(target, undefined,
+        async (entry, visible) => { calls.push([entry.key, visible]); return "disadvantage"; });
+    assert.equal(byTag(panel, "select").length, 0);
+    assert.equal(byAttribute(panel, "data-check-roll-mode", "take-10").length, 0);
+    const roll = byAttribute(panel, "data-check-roll-mode", "automatic")[0];
     roll.dispatchEvent({ type: "click" });
     await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(calls, [["save:save.dexterity", true]]);
+    assert.deepEqual(calls, [["save:save.dexterity", undefined]]);
     const result = byAttribute(panel, "data-ordinary-check-result", "true")[0];
     const match = result.textContent.match(/Dexterity Save: Disadvantage \[(\d+), (\d+)\] → (\d+)(?: · selection tie)? \+ 3 = (\d+)/);
     assert.ok(match, result.textContent);
     assert.equal(Number(match[3]), Math.min(Number(match[1]), Number(match[2])));
     assert.equal(Number(match[4]), Number(match[3]) + 3);
-    mode.value = "normal";
-    roll.dispatchEvent({ type: "click" });
+    byAttribute(panel, "data-check-roll-mode", "normal")[0].dispatchEvent({ type: "click" });
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(calls.length, 1);
     assert.match(result.textContent, /player-declared roll mode/);
