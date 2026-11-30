@@ -1,0 +1,6 @@
+# Native training simplification — integration candidate
+
+Companion Rules Core PR #238 implements the initial native calculation changes.
+This draft sends no Skill ranks or Competency proficiency in native primary and verified requests, exposes no native Skill rank allocation fields, and removes native Competency proficiency markers and details. Existing stored inputs are not deleted. Historical presentation paths are not changed intentionally.
+
+Do not merge independently. The Core catalog/grant and Life Experience audit, mutation endpoint rejection of retired native inputs, saved-state migration, related workflows and tests remain outstanding. Existing explicit Competency levels and applicable Skill proficiency/modifiers are preserved. Coordinate exact Core/Sheet pins before integrated acceptance; PR #108 separately removes generic Competency rolling and should be reconciled before merge.

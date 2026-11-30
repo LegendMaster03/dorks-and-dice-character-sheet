@@ -394,6 +394,10 @@
     border-radius: var(--dd-sheet-radius-sm);
 }
 
+.dd-competency-row.dd-competency-row--level-only {
+    grid-template-columns: minmax(0, 1fr) auto;
+}
+
 .dd-competency-row__training {
     display: inline-grid;
     place-items: center;

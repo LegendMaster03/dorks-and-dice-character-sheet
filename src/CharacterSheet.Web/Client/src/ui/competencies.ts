@@ -227,9 +227,12 @@ function renderSummaryRow(
         row.setAttribute("data-competency-kind", competency.kind);
     }
 
-    row.append(
-        renderTrainingMarker(competency),
-        createElement("span", "dd-competency-row__name", competency.label));
+    if (competency.key.startsWith("competency.")) {
+        row.classList.add("dd-competency-row--level-only");
+    } else {
+        row.append(renderTrainingMarker(competency));
+    }
+    row.append(createElement("span", "dd-competency-row__name", competency.label));
 
     const state = trailingText ?? summaryState(competency);
     const value = createElement("span", "dd-competency-row__state", state);
@@ -242,8 +245,7 @@ function renderSummaryRow(
 }
 
 function summaryState(competency: CompetencyView): string {
-    // Native Competencies display the Core-owned level name, never a local
-    // numeric-to-name mapping. Proficiency remains a separate marker.
+    // Native Competencies display only their Core-owned level name.
     if (competency.key.startsWith("competency.")) {
         return competency.trainingDependency ? "Unresolved" : competency.levelName?.trim() || "Unresolved";
     }
@@ -327,7 +329,7 @@ function appendCompetencyDetails(
 ): void {
     const stateFacts = createElement("dl", "dd-competency-facts");
     const native = competency.key.startsWith("competency.");
-    appendFact(stateFacts, "Training / Proficiency",
+    if (!native) appendFact(stateFacts, "Training / Proficiency",
         competency.training ?? (competency.supportsTrainingState === true ? "-" : undefined));
     const effective = native
         ? typeof competency.effectiveValue === "number" && Number.isSafeInteger(competency.effectiveValue)
