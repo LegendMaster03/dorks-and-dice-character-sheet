@@ -317,7 +317,7 @@ export function renderCharacterWorkspace(
         mechanics,
         handlers));
     const innateProfiles = mechanics?.spellcastingProfiles?.filter(profile => profile.key.startsWith("innate.")) ?? [];
-    if (innateProfiles.length > 0 && handlers.renderInnateLedger && !structuralEditing)
+    if (activeSection === "spells" && innateProfiles.length > 0 && handlers.renderInnateLedger && !structuralEditing)
         primary.append(handlers.renderInnateLedger(innateProfiles, readOnly));
     stage.append(primary);
 

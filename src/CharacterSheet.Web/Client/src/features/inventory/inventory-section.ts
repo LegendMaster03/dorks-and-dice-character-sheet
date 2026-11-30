@@ -51,90 +51,205 @@ export function renderInventorySection(
         content.append(createInlineState(routine.mutationError, "error"));
     }
 
-    if (editable) {
-        const actions = createElement("div", "dd-routine-actions");
-        actions.append(createButton(
-            "Add Item",
-            "dd-button dd-button--primary",
-            handlers.openInventoryChooser,
-            pending));
-        actions.append(renderCustomInventoryForm(handlers, pending));
-        content.append(actions);
-    }
+    const occurrences = routine.state.inventoryItemOccurrences;
+    const overview = createElement("div", "dd-inventory-overview");
+    const load = createElement("div", "dd-inventory-overview__load");
+    load.append(createElement("span", "dd-inventory-caption", "Weight carried"),
+        createElement("strong", "dd-inventory-overview__weight", mechanics?.carrying?.carried?.value ?? "Unavailable"),
+        createElement("span", "dd-inventory-caption", mechanics?.carrying?.load?.value ?? "Load not resolved"));
+    const balances = routine.state.currencyBalances ?? [];
+    const currency = renderCurrencyBalances(routine, editable, pending, handlers);
+    const currencyButton = inventoryDisclosureButton("inventory-currency", "Currency", currency);
+    currencyButton.classList.add("dd-inventory-overview__currency");
+    currencyButton.append(createElement("span", "dd-inventory-overview__balance",
+        balances.length ? balances.map(balance => `${balance.amount} ${balance.currencyKey}`).join(" · ") : "No balances"));
+    overview.append(load, currencyButton, currency);
+    content.append(overview);
 
-    content.append(renderCurrencyBalances(routine, editable, pending, handlers));
+    const search = createElement("input", "dd-sheet-screen__input dd-inventory-search");
+    search.type = "search";
+    search.placeholder = "Search inventory";
+    search.setAttribute("aria-label", "Search inventory");
+    search.setAttribute("data-inventory-search", "true");
+    content.append(search);
+
+    const actions = createElement("div", "dd-inventory-toolbar");
+    const filters = createElement("div", "dd-inventory-filters");
+    filters.setAttribute("role", "group");
+    filters.setAttribute("aria-label", "Inventory filters");
+    actions.append(filters);
+    if (editable) {
+        const manage = createButton(
+            routine.inventoryChooser.kind === "open" ? "Close management" : "Manage Inventory",
+            "dd-button dd-button--secondary dd-inventory-manage",
+            routine.inventoryChooser.kind === "open" ? handlers.closeInventoryChooser : handlers.openInventoryChooser,
+            pending);
+        manage.setAttribute("data-inventory-manage", "true");
+        actions.append(manage);
+    }
+    content.append(actions);
 
     if (routine.inventoryChooser.kind === "open" && editable) {
-        content.append(renderInventoryChooser(routine, handlers));
+        const management = createElement("section", "dd-inventory-management");
+        management.append(renderCustomInventoryForm(handlers, pending),
+            renderInventoryChooser(routine, handlers));
+        content.append(management);
     }
 
-    if (routine.state.inventoryItemOccurrences.length === 0) {
-        content.append(createElement(
-            "p",
-            "dd-routine-empty",
-            editable
-                ? "No items yet. Add one from the rule catalog."
-                : "No items have been added."));
+    const list = createElement("div", "dd-inventory-list dd-inventory-list--compact");
+    const groups = new Map<string, { label: string; items: CharacterInventoryItemOccurrenceResponse[] }>();
+    const rows: { node: HTMLElement; group: HTMLElement; equipment: boolean; attunement: boolean; label: string }[] = [];
+    for (const occurrence of occurrences) {
+        const metadata = findItemOccurrenceMechanics(mechanics, occurrence.id);
+        const equipment = isEquipment(occurrence, metadata);
+        const containerId = occurrence.containerOccurrenceId;
+        const validContainer = containerId != null && containerId !== occurrence.id &&
+            occurrences.some(candidate => candidate.id === containerId);
+        const key = validContainer ? "container:" + containerId
+            : occurrence.isCarried === false ? "stored" : equipment ? "equipment" : "possessions";
+        const group = groups.get(key) ?? { label: validContainer
+            ? "In " + inventoryOccurrenceLabel(routine, containerId!)
+            : key === "stored" ? "Not carried" : key === "equipment" ? "Equipment" : "Other possessions",
+            items: [] };
+        group.items.push(occurrence);
+        groups.set(key, group);
     }
 
-    const list = createElement("div", "dd-inventory-list");
-    for (const occurrence of routine.state.inventoryItemOccurrences) {
-        const item = createElement("article", "dd-inventory-item");
-        item.setAttribute("data-inventory-occurrence-id", occurrence.id);
-        if (occurrence.ruleConceptKey === null) {
-            item.append(
-                createElement(
-                    "h3",
-                    "dd-inventory-item__name",
-                    occurrence.customName ?? "Unnamed custom item"),
-                createElement("p", "dd-routine-meta", "Manual inventory item"));
-        } else {
-            const reference = routine.references[occurrence.id] ?? {
-                status: "loading" as const,
-                conceptKey: occurrence.ruleConceptKey
-            };
-            const display = toRuleReferenceDisplay(reference);
-            const title = display.tone === "unavailable"
-                ? "Unavailable item reference"
-                : display.value;
-            item.append(
-                createElement("h3", "dd-inventory-item__name", title),
-                createElement(
-                    "p",
-                    "dd-routine-meta",
-                    display.detail ?? occurrence.ruleConceptKey)
-            );
+    for (const key of ["equipment", "possessions", "stored", ...[...groups.keys()].filter(key => key.startsWith("container:"))]) {
+        const data = groups.get(key);
+        if (!data) continue;
+        const group = createElement("details", "dd-inventory-group");
+        group.open = true;
+        group.setAttribute("data-inventory-group", key);
+        const heading = createElement("summary", "dd-inventory-group__heading");
+        heading.append(createElement("strong", undefined, data.label),
+            createElement("span", "dd-inventory-caption", `${data.items.length} ${data.items.length === 1 ? "entry" : "entries"}`));
+        group.append(heading);
+        const body = createElement("div", "dd-inventory-group__body");
+        const columns = createElement("div", "dd-inventory-row dd-inventory-row--columns");
+        columns.append(createElement("span", undefined, "Equip"), createElement("span", undefined, "Item"),
+            createElement("span", undefined, "Qty"), createElement("span", undefined, "Wt./ea."));
+        body.append(columns);
+        for (const occurrence of data.items) {
+            const metadata = findItemOccurrenceMechanics(mechanics, occurrence.id);
+            const equipment = isEquipment(occurrence, metadata);
+            const attunement = occurrence.isAttuned === true || itemFact(metadata, "requires-attunement")?.toLowerCase() === "yes";
+            const label = inventoryOccurrenceLabel(routine, occurrence.id);
+            const item = createElement("article", "dd-inventory-item dd-inventory-item--compact");
+            item.setAttribute("data-inventory-occurrence-id", occurrence.id);
+            const row = createElement("div", "dd-inventory-row");
+            if (equipment && editable) {
+                const toggle = createElement("input", "dd-inventory-equip-toggle");
+                toggle.type = "checkbox";
+                toggle.checked = occurrence.isEquipped;
+                toggle.disabled = pending || occurrence.isCarried === false;
+                toggle.setAttribute("aria-label", `Equipped: ${label}`);
+                toggle.addEventListener("change", () => {
+                    if (pending || toggle.disabled) return;
+                    handlers.updateInventoryItem(occurrence.id, {
+                        quantity: occurrence.quantity, isCarried: occurrence.isCarried,
+                        isEquipped: toggle.checked, isAttuned: occurrence.isAttuned,
+                        containerOccurrenceId: occurrence.containerOccurrenceId
+                    });
+                });
+                row.append(toggle);
+            } else {
+                row.append(createElement("span", "dd-inventory-row__equip-state",
+                    equipment ? occurrence.isEquipped ? "Yes" : "No" : "—"));
+            }
+            const detail = createElement("section", "dd-inventory-item-card");
+            const trigger = inventoryDisclosureButton("inventory-item-" + occurrence.id, label, detail);
+            trigger.classList.add("dd-inventory-row__name");
+            const category = itemFact(metadata, "equipment-category") ?? itemFact(metadata, "item-type");
+            if (category) trigger.append(createElement("span", "dd-inventory-caption", category));
+            row.append(trigger, createElement("span", "dd-inventory-row__number", String(occurrence.quantity ?? "—")),
+                createElement("span", "dd-inventory-row__number", itemFact(metadata, "weight") ?? "—"));
+            detail.append(createElement("h3", "dd-inventory-item__name", label),
+                renderOccurrenceStateSummary(occurrence, routine));
+            if (occurrence.ruleConceptKey === null)
+                detail.append(createElement("p", "dd-inventory-caption", "Custom item; mechanics require adjudication."));
+            const occurrenceMechanics = renderItemOccurrenceMechanics(metadata);
+            if (occurrenceMechanics !== null) detail.append(occurrenceMechanics);
+            if (editable) {
+                const stateEditor = renderOccurrenceStateEditor(occurrence, routine, pending, handlers);
+                stateEditor.setAttribute("open", "");
+                detail.append(stateEditor, createButton(
+                    "Remove item", "dd-button dd-button--ghost",
+                    () => {
+                        if (window.confirm("Remove this item from the Character?"))
+                            handlers.removeInventoryItem(occurrence.id);
+                    }, pending));
+            }
+            item.append(row, detail);
+            body.append(item);
+            rows.push({ node: item, group, equipment, attunement, label });
         }
-        item.append(renderOccurrenceStateSummary(occurrence, routine));
-        const occurrenceMechanics = renderItemOccurrenceMechanics(
-            findItemOccurrenceMechanics(mechanics, occurrence.id));
-        if (occurrenceMechanics !== null) item.append(occurrenceMechanics);
-        if (editable) {
-            item.append(renderOccurrenceStateEditor(
-                occurrence,
-                routine,
-                pending,
-                handlers));
-            item.append(createButton(
-                routine.mutation?.kind === "inventory-delete"
-                    && routine.mutation.entryId === occurrence.id
-                    ? "Removing…"
-                    : "Remove",
-                "dd-button dd-button--ghost",
-                () => {
-                    if (window.confirm("Remove this item from the Character?")) {
-                        handlers.removeInventoryItem(occurrence.id);
-                    }
-                },
-                pending));
-        }
-        list.append(item);
+        group.append(body);
+        list.append(group);
     }
-    if (list.children.length > 0) content.append(list);
+    content.append(list);
+    const empty = createElement("p", "dd-routine-empty",
+        occurrences.length === 0 ? editable ? "No items yet. Add one from Manage Inventory."
+            : "No items have been added." : "No items match these filters.");
+    content.append(empty);
+
+    type Filter = "all" | "equipment" | "attunement";
+    let selected: Filter = "all";
+    const filterButtons = new Map<Filter, HTMLButtonElement>();
+    function applyFilter(): void {
+        content.setAttribute("data-inventory-filter", selected);
+        const query = search.value.trim().toLowerCase();
+        const shownGroups = new Set<HTMLElement>();
+        let shown = 0;
+        for (const row of rows) {
+            const matches = (selected === "all" || (selected === "equipment" && row.equipment) ||
+                (selected === "attunement" && row.attunement)) && row.label.toLowerCase().includes(query);
+            row.node.hidden = !matches;
+            if (matches) { shown++; shownGroups.add(row.group); }
+        }
+        for (const group of Array.from(list.children)) (group as HTMLElement).hidden = !shownGroups.has(group as HTMLElement);
+        empty.hidden = shown !== 0;
+        for (const [key, button] of filterButtons) button.setAttribute("aria-pressed", String(key === selected));
+    }
+    for (const [key, label] of [["all", "All"], ["equipment", "Equipment"], ["attunement", "Attunement"]] as const) {
+        const button = createButton(label, "dd-inventory-filter", () => { selected = key; applyFilter(); });
+        button.setAttribute("data-inventory-filter-option", key);
+        filterButtons.set(key, button);
+        filters.append(button);
+    }
+    search.addEventListener("input", applyFilter);
+    applyFilter();
+
     appendInventoryMechanicsPresentation(content, mechanics);
     return content;
 }
 
+
+/** Use explicit projected equipment facts; never infer mechanics from a name.
+ * Existing manually equipped occurrences stay accessible even without metadata.
+ */
+function isEquipment(occurrence: CharacterInventoryItemOccurrenceResponse,
+    metadata: ReturnType<typeof findItemOccurrenceMechanics>): boolean {
+    if (occurrence.isEquipped || itemFact(metadata, "armor-role")) return true;
+    const type = (itemFact(metadata, "item-type") ?? "").toLowerCase();
+    const category = (itemFact(metadata, "equipment-category") ?? "").toLowerCase();
+    return ["armor", "shield", "weapon"].some(key => type === key || category === key);
+}
+
+function itemFact(metadata: ReturnType<typeof findItemOccurrenceMechanics>, key: string): string | undefined {
+    return metadata?.facts?.find(fact => fact.key === key)?.value;
+}
+
+function inventoryDisclosureButton(id: string, label: string, panel: HTMLElement): HTMLButtonElement {
+    panel.setAttribute("id", id);
+    panel.setAttribute("popover", "auto");
+    panel.classList.add("dd-inventory-popover");
+    panel.setAttribute("aria-label", label);
+    const button = createElement("button", "dd-inventory-disclosure-button", label);
+    button.type = "button";
+    button.setAttribute("popovertarget", id);
+    return button;
+}
 
 function renderCustomInventoryForm(
     handlers: RoutineCharacterHandlers,
@@ -203,7 +318,7 @@ function renderCurrencyBalances(
         const key = createElement("input", "dd-sheet-screen__input");
         key.type = "text";
         key.maxLength = 160;
-        key.placeholder = "gp or campaign-scrip";
+        key.placeholder = "Currency denomination";
         keyLabel.append(key);
 
         const amountLabel = createElement("label", "dd-sheet-screen__label", "Amount");
@@ -214,6 +329,8 @@ function renderCurrencyBalances(
         amount.max = String(Number.MAX_SAFE_INTEGER);
         amount.inputMode = "numeric";
         amount.value = "0";
+        key.required = true;
+        amount.required = true;
         amountLabel.append(amount);
 
         const save = createElement("button", "dd-button dd-button--secondary", "Set Currency");
@@ -222,6 +339,7 @@ function renderCurrencyBalances(
         form.append(keyLabel, amountLabel, save);
         form.addEventListener("submit", event => {
             event.preventDefault();
+            if (pending) return;
             const normalizedKey = key.value.trim();
             const parsed = parseCurrencyAmount(amount.value);
             if (normalizedKey.length === 0) {
