@@ -1576,6 +1576,64 @@ test("Features & Traits renders Rules Core-granted features without replacing Ch
     assert.match(visibleText(supplied), /Resource: Second Wind use/);
 });
 
+test("ordinary sheet keeps outstanding choices compact and opens Guided Setup review", () => {
+    const configuredBuilder = {
+        ...builder,
+        status: "ready",
+        build: {
+            characterId,
+            builderStatus: "BuildInProgress",
+            readOnly: false,
+            foundationalSelections: [],
+            baseAbilityScoreInputs: [],
+            progressionEntries: []
+        }
+    };
+    const pending = [
+        { choiceKey: "native-class-skill.class-a:1", kind: "class-skill-proficiency", state: "choice-required" },
+        { choiceKey: "native-duplicate.skill-a", kind: "skill-duplicate-replacement", state: "incomplete" },
+        { choiceKey: "native-asi.class-a:4", kind: "ability-score", state: "incomplete" }
+    ].map(choice => ({
+        ...choice, groupKey: choice.choiceKey, displayName: choice.choiceKey,
+        options: [{ value: "option-a", displayName: "Option A" }]
+    }));
+    const completed = { ...pending[0], choiceKey: "native-class-skill.class-a:2",
+        state: "resolved", selectedValue: "option-a" };
+    let destination;
+    let saved;
+    const choiceHandlers = {
+        ...handlers,
+        openGuidedBuilder(section) { destination = section; },
+        rules: { ...handlers.rules, setChoice(key, value) { saved = [key, value]; } }
+    };
+    const draw = (choices, guided = guidedBuilder, readOnly = false, mode = "view") =>
+        renderCharacterWorkspace(character, configuredBuilder, routine([], {}, readOnly),
+            "actions", readOnly, mode, guided, null, { ruleChoices: choices }, choiceHandlers);
+    const choices = [...pending, completed];
+    for (const mode of ["view", "edit"]) {
+        const ordinary = draw(choices, guidedBuilder, false, mode);
+        for (const choice of choices)
+            assert.equal(byAttribute(ordinary, "data-rule-choice-key", choice.choiceKey).length, 0);
+        const button = byAttribute(ordinary, "data-sheet-mode-control", "outstanding-selections")[0];
+        assert.equal(button.textContent, "3 outstanding selections");
+        button.dispatchEvent({ type: "click" });
+        assert.equal(destination, "review");
+    }
+    assert.equal(byAttribute(draw([completed]), "data-sheet-mode-control", "outstanding-selections").length, 0);
+    assert.equal(byAttribute(draw(choices, guidedBuilder, true), "data-sheet-mode-control", "outstanding-selections").length, 0);
+
+    const review = draw(choices, { ...guidedBuilder, open: true, activeSection: "review" });
+    assert.match(visibleText(review), /Outstanding Character Selections/);
+    for (const choice of choices)
+        assert.equal(byAttribute(review, "data-rule-choice-key", choice.choiceKey).length, 1);
+    const replacement = byAttribute(review, "data-rule-choice-key", pending[1].choiceKey)[0];
+    byTag(replacement, "select")[0].value = "option-a";
+    byTag(replacement, "button").find(button => button.textContent === "Choose").dispatchEvent({ type: "click" });
+    assert.deepEqual(saved, [pending[1].choiceKey, "option-a"]);
+    assert.equal(byAttribute(draw(pending.slice(0, 1)), "data-sheet-mode-control",
+        "outstanding-selections")[0].textContent, "1 outstanding selection");
+});
+
 test("Guided Setup renders Rules Core choices and delegates the selected value without interpreting it", () => {
     let saved = null;
     const choiceHandlers = {
