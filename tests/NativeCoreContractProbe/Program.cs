@@ -152,6 +152,46 @@ Ensure(withOptions.Status != "unavailable", "Character Sheet rejected native cho
 Ensure(gateway.LastSelectedOptions.SequenceEqual(knownOptions),
     "Character Sheet omitted native options from the real Core request.");
 
+// Test the current native action contract when supplied by the checked-out
+// kernel. Historical pinned Core revisions legitimately omit it.
+#if ACTION_PROJECTION
+Ensure(typeof(NativeCharacterProjection).GetProperty("ActionProjection") is not null,
+    "The exact action candidate must expose the new native projection.");
+#endif
+if (typeof(NativeCharacterProjection).GetProperty("ActionProjection") is not null)
+{
+    var actionSword = Guid.NewGuid();
+    var secondSword = Guid.NewGuid();
+    var stowedSword = Guid.NewGuid();
+    var actionState = state with { InventoryItemOccurrences = [
+        new(actionSword, "baseitem.longsword", now, IsEquipped: true),
+        new(secondSword, "baseitem.longsword", now, IsEquipped: true),
+        new(stowedSword, "baseitem.longsword", now)
+    ] };
+    var actionSheet = await NativeCharacterPresentationBridge.ProjectAsync(
+        gateway, build, actionState, CancellationToken.None);
+    var actions = actionSheet.Mechanics?.Actions;
+    Ensure(actionSheet.Mechanics?.ActionProjectionStatus == "partial" && actions is not null,
+        "Native action projection did not reach the active Sheet bridge.");
+    Ensure(actions!.Any(action => action.Key == "feature:class-feature.warlock.eldritch-blast"
+        && action.ActionKind == "attack" && action.ActionStatus == "partial"),
+        "Earned Eldritch Blast was not exposed as an unresolved native attack candidate.");
+    Ensure(actions!.Count(action => action.SourceOccurrenceId is not null) == 2 &&
+        actions.Any(action => action.SourceOccurrenceId == actionSword.ToString("D")) &&
+        actions.Any(action => action.SourceOccurrenceId == secondSword.ToString("D")) &&
+        !actions.Any(action => action.SourceOccurrenceId == stowedSword.ToString("D")),
+        "Weapon candidates did not preserve equipped occurrence identity.");
+    Ensure(actions!.All(action => action.AttackOrCheck is null && action.Damage is null),
+        "Missing native weapon or spell mechanics must not become fabricated attack values.");
+    var unequippedState = actionState with { InventoryItemOccurrences = actionState.InventoryItemOccurrences
+        .Select(item => item with { IsEquipped = false }).ToArray() };
+    var unequipped = await NativeCharacterPresentationBridge.ProjectAsync(
+        gateway, build, unequippedState, CancellationToken.None);
+    Ensure(unequipped.Mechanics?.Actions?.All(action => action.SourceOccurrenceId is null) == true,
+        "Unequipped weapons remained in the projected action list.");
+    Console.WriteLine("Native action projection reached the active Sheet bridge.");
+}
+
 #if INVENTORY_PROJECTION
 // Exercise the actual Core request/response wire through the Sheet bridge,
 // not a simulated weight response or UI-only arithmetic.
