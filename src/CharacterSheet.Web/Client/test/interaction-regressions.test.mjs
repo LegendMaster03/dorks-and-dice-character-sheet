@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { createInitialState } from "../.test-dist/app-state.js";
 import { createApplication } from "../.test-dist/render-lifecycle.js";
 import { createHarvestingCraftingWorkflow } from "../.test-dist/features/harvesting/harvesting-workflow.js";
-import { resolveHarvestingHelperTraining } from "../.test-dist/features/harvesting/harvesting-workflow-core.js";
+import { resolveHarvestingHelperTraining, isHarvestingHelperCurrent } from "../.test-dist/features/harvesting/harvesting-workflow-core.js";
 import { getGuidedBuilderSectionStates } from "../.test-dist/ui/sheet-model.js";
 import { readHarvestAward } from "../.test-dist/features/harvesting/harvesting-award-receipt.js";
 
@@ -428,4 +428,15 @@ test("Harvesting helpers use exact native Skill proficiency and do not treat not
     assert.equal(resolveHarvestingHelperTraining(mechanics("proficient"), "competency.survival"), null);
     assert.equal(resolveHarvestingHelperTraining(mechanics("proficient"), "skill.arcana"), null);
     assert.equal(resolveHarvestingHelperTraining({ competencies: mechanics("proficient").competencies }, "skill.survival"), null);
+});
+
+
+test("Campaign helper proficiency is usable only for the exact resolved Harvesting Skill", () => {
+    const helper = { source: "campaign-character", resolutionStatus: "ready",
+        resolvedSkillKey: "skill.survival", proficiencyBonus: 3, isProficient: true };
+    assert.equal(isHarvestingHelperCurrent(helper, "skill.survival"), true);
+    assert.equal(isHarvestingHelperCurrent(helper, "skill.arcana"), false);
+    assert.equal(isHarvestingHelperCurrent({ ...helper, resolutionStatus: "loading" }, "skill.survival"), false);
+    assert.equal(isHarvestingHelperCurrent({ ...helper, resolutionStatus: "error" }, "skill.survival"), false);
+    assert.equal(isHarvestingHelperCurrent({ ...helper, source: "manual" }, "skill.arcana"), true);
 });

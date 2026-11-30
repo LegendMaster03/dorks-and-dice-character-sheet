@@ -212,6 +212,7 @@ export interface HarvestingHelperUiState extends HarvestingHelperInput {
     displayName?: string | null;
     source?: "manual" | "campaign-character";
     resolutionStatus?: "idle" | "loading" | "ready" | "error";
+    resolvedSkillKey?: string;
 }
 
 export interface HarvestingCampaignCharacterOption {

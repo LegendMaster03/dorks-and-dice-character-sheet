@@ -467,10 +467,16 @@ function renderHelperInputs(
 
             if (helper.resolutionStatus === "loading") {
                 row.append(createInlineState("Loading helper Character…", "loading"));
-            } else if (helper.resolutionStatus === "error") {
+            }
+            if (helper.source === "campaign-character" &&
+                (helper.resolutionStatus !== "ready" ||
+                    helper.resolvedSkillKey !== state.table?.skillKey)) {
                 row.append(createInlineState(
-                    "Helper Character data is incomplete. Enter the values below manually.",
+                    "Refresh this helper for the current Harvesting Skill, or select manual entry.",
                     "warning"));
+                row.append(createButton("Refresh Helper", "dd-button dd-button--ghost",
+                    () => void handlers.setHelperCharacter(index, helper.characterId ?? null),
+                    readOnly || !state.table));
             }
         }
 
@@ -480,7 +486,7 @@ function renderHelperInputs(
                 value => handlers.updateHelper(
                     index,
                     { ...helper, proficiencyBonus: value ?? 0 }),
-                readOnly,
+                readOnly || helper.source === "campaign-character",
                 0));
         row.append(booleanField(
             "Proficient with the required skill",

@@ -58,6 +58,14 @@ export function resolveHarvestingHelperTraining(
     return { proficiencyBonus: bonus, isProficient: training === "proficient" };
 }
 
+export function isHarvestingHelperCurrent(
+    helper: HarvestingHelperUiState,
+    skillKey: string
+): boolean {
+    return helper.source !== "campaign-character" ||
+        (helper.resolutionStatus === "ready" && helper.resolvedSkillKey === skillKey);
+}
+
 export interface HarvestingCraftingWorkflow {
     open(): void;
     close(): void;
@@ -682,6 +690,7 @@ export function createHarvestingCraftingWorkflow(
                     characterId: null,
                     displayName: null,
                     source: "manual",
+                    resolvedSkillKey: undefined,
                     resolutionStatus: "idle"
                 };
                 return {
@@ -696,6 +705,7 @@ export function createHarvestingCraftingWorkflow(
         }
 
         const normalized = characterId.trim();
+        const skillKey = state.table?.skillKey;
         const selected = state.campaignCharacters.find(
             character => character.characterId === normalized);
         update(current => {
@@ -705,17 +715,24 @@ export function createHarvestingCraftingWorkflow(
                 characterId: normalized,
                 displayName: selected?.name ?? "Campaign Character",
                 source: "campaign-character",
+                resolvedSkillKey: undefined,
+                proficiencyBonus: 0,
+                isProficient: false,
                 resolutionStatus: "loading"
             };
             return { ...current, helpers, outcomeStatus: "idle", outcome: null };
         });
 
+        const pending = application.getState().harvestingCrafting.helpers[index];
+        const matches = (current: HarvestingCraftingUiState) =>
+            current.helpers[index] === pending && current.table?.skillKey === skillKey;
+
         try {
             const presentation = await loadCharacterPresentation(environment, normalized);
-            const skillKey = application.getState().harvestingCrafting.table?.skillKey;
             const training = resolveHarvestingHelperTraining(presentation.mechanics, skillKey);
             if (training === null) {
                 update(current => {
+                    if (!matches(current)) return current;
                     const helpers = [...current.helpers];
                     helpers[index] = {
                         ...helpers[index]!,
@@ -731,10 +748,12 @@ export function createHarvestingCraftingWorkflow(
             }
 
             update(current => {
+                if (!matches(current)) return current;
                 const helpers = [...current.helpers];
                 helpers[index] = {
                     ...helpers[index]!,
                     ...training,
+                    resolvedSkillKey: skillKey,
                     resolutionStatus: "ready"
                 };
                 return {
@@ -747,6 +766,7 @@ export function createHarvestingCraftingWorkflow(
             });
         } catch (error) {
             update(current => {
+                if (!matches(current)) return current;
                 const helpers = [...current.helpers];
                 helpers[index] = {
                     ...helpers[index]!,
@@ -1026,6 +1046,14 @@ export function createHarvestingCraftingWorkflow(
                 ...current,
                 outcomeStatus: "error",
                 message: "Resolve a Harvesting table before calculating the outcome."
+            }));
+            return;
+        }
+        if (state.helpers.some(helper => !isHarvestingHelperCurrent(helper, state.table!.skillKey))) {
+            update(current => ({
+                ...current,
+                outcomeStatus: "error",
+                message: "Refresh campaign helpers for the current Harvesting Skill or select manual helper entry."
             }));
             return;
         }
