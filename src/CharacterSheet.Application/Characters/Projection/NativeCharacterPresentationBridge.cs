@@ -857,15 +857,15 @@ public static class NativeCharacterPresentationBridge
                                 Detail: "Native Class Skill proficiency",
                                 PresentationRequired: true))).ToArray(),
                     Family: item.IsFamily ? item.Id : item.FamilyId,
-                    SupportsRanks: isCompetency && item.SupportsRanks == true,
+                    SupportsRanks: isCompetency && item.SupportsRanks != false,
                     IsFamily: item.IsFamily,
                     ChildCompetencyKeys: item.IsFamily
                         ? presentedTraining.Where(child => child.FamilyId == item.Id)
                             .Select(child => child.Id).ToArray()
                         : item.ComponentIds,
                     PresentationCategory: item.Kind is "skill" or "skill-family" ? "skill" : "competency",
-                    RankInputKey: isCompetency && item.SupportsRanks == true ? item.Id : null,
-                    AllocatedRanks: isCompetency && item.SupportsRanks == true
+                    RankInputKey: isCompetency && item.SupportsRanks != false ? item.Id : null,
+                    AllocatedRanks: isCompetency && item.SupportsRanks != false
                         ? allocatedRanks.GetValueOrDefault(item.Id) : null,
                     ActivityCheckModifier: isCompetency ? activityTotal : null,
                     ActivityCheckAbility: taskAbility,

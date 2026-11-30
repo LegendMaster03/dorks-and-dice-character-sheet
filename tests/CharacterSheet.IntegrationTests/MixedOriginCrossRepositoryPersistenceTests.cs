@@ -1346,7 +1346,7 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
             default, savedLifeTraining: source);
         var row = Assert.Single(projected.Mechanics!.Competencies!.Entries, entry => entry.Key == "competency.smithing");
         Assert.Equal("3", row.FormattedValue);
-        Assert.Equal("not proficient", row.Training);
+        Assert.Null(row.Training);
         Assert.Equal(2, row.AllocatedRanks);
         Assert.Null(row.TrainingDependency);
         Assert.Empty(state.InventoryItemOccurrences);

@@ -171,6 +171,7 @@ Ensure(nativeCompetencies.Count > 0 && projectedCompetencies.Select(item => item
 foreach (var source in nativeCompetencies)
 {
     var row = projectedCompetencies.Single(item => item.Key == source.Id);
+    Ensure(row.Training is null, "Native Competency exposed retired proficiency: " + source.Id);
     if (source.Definition.TryGetProperty("associatedAbilities", out var associatedAbilities))
     {
         Ensure((row.AssociatedAbilities ?? []).SequenceEqual(associatedAbilities.EnumerateArray().Select(item => item.GetString())) &&
@@ -220,11 +221,12 @@ foreach (var sourceSkill in nativeSkills)
         Ensure(row.SupportsRanks == false && relationship.ComponentKeys.SequenceEqual(expected) &&
             relationship.Composition == definition.GetProperty("composition").GetProperty("operation").GetString(),
             "Native composite relationship did not survive projection: " + sourceSkill.Id);
-        Ensure(expected.All(id => projectedSkills.Single(item => item.Key == id).SupportsRanks == true),
-            "Native composite children lost independent rank controls: " + sourceSkill.Id);
+        Ensure(expected.All(id => projectedSkills.Single(item => item.Key == id).SupportsRanks == false),
+            "Native composite children exposed retired Skill ranks: " + sourceSkill.Id);
     }
     else
-        Ensure(row.SupportsRanks == true, "Native independent Skill lost rank controls: " + sourceSkill.Id);
+        Ensure(row.SupportsRanks == false && row.Ranks is null && row.RankInputKey is null &&
+            row.AllocatedRanks is null, "Native independent Skill exposed retired rank controls: " + sourceSkill.Id);
 }
 
 #if PILLAR2_PHASE5_ORIGIN
@@ -515,12 +517,13 @@ if (typeof(NativeLifeExperienceResult).GetProperty("UnresolvedAppliedTrainingTar
             gateway, matrixBuild, matrixState, CancellationToken.None, savedLifeTraining: saved);
         var rows = outcome.Mechanics!.Competencies!.Entries;
         var cooking = rows.Single(x => x.Key == "competency.cooking");
-        Ensure(Equals(cooking.EffectiveValue, 2) && cooking.FormattedValue == "2" &&
-            cooking.Training == (upbringingId.Length > 0 ? "proficient" : "not proficient"),
-            "Independent persistent Cooking level/proficiency changed with configuration");
+        var expectedCooking = upbringingId.Length > 0 ? 3 : 2;
+        Ensure(Equals(cooking.EffectiveValue, expectedCooking) &&
+            cooking.FormattedValue == expectedCooking.ToString() && cooking.Training is null,
+            "Cooking must combine its explicit source level and allocation, without proficiency");
 #if COMPETENCY_LEVEL_PROGRESSION
-        Ensure(cooking.LevelName == "Journeyman" && cooking.MaximumLevel == 6 &&
-            cooking.AllocatedRanks == 2 && cooking.Ranks == null && cooking.MaximumAllocatedRanks == 6,
+        Ensure(cooking.LevelName == (upbringingId.Length > 0 ? "Expert" : "Journeyman") && cooking.MaximumLevel == 6 &&
+            cooking.AllocatedRanks == 2 && cooking.Ranks == null && cooking.MaximumAllocatedRanks == (upbringingId.Length > 0 ? 5 : 6),
             "Core's named level, cap, and independent rank allocation did not reach Sheet");
         var cappedState = matrixState with { RulesInputs = rulesInputs.Select(input =>
             input.Key == "competency.cooking" ? input with { IntegerValue = 9 } : input).ToArray() };
@@ -528,12 +531,12 @@ if (typeof(NativeLifeExperienceResult).GetProperty("UnresolvedAppliedTrainingTar
             gateway, matrixBuild, cappedState, CancellationToken.None, savedLifeTraining: saved);
         var cappedCooking = cappedProjection.Mechanics!.Competencies!.Entries.Single(x => x.Key == "competency.cooking");
         Ensure(Equals(cappedCooking.EffectiveValue, 6) && cappedCooking.LevelName == "Grandmaster" &&
-            cappedCooking.AllocatedRanks == 9 && cappedCooking.MaximumAllocatedRanks == 6 &&
+            cappedCooking.AllocatedRanks == 9 && cappedCooking.MaximumAllocatedRanks == (upbringingId.Length > 0 ? 5 : 6) &&
             cappedCooking.Training == cooking.Training,
             "Core did not cap effective competency state independently of saved allocation and proficiency");
 #endif
-        Ensure(rows.Single(x => x.Key == "skill.hide").FormattedValue == "+2",
-            "Unrelated manual rank or deferred choice did not produce current Hide total");
+        Ensure(rows.Single(x => x.Key == "skill.hide").FormattedValue == "+1",
+            "A retired saved Skill rank changed the current Hide total");
         Ensure(rows.Single(x => x.Key == "skill.arcana").FormattedValue ==
             (classState == "complete" ? "+2" : "0"),
             "Pending Class choices changed the current Arcana total");
@@ -717,8 +720,8 @@ foreach (var (origin, classId, level, expectedHp, expectedProf) in new[]
         "Verified effective score fixture did not restore the supported HP calculation");
     Ensure(Equals(composed.Mechanics?.AbilityValues?.Single(x => x.Key == "charisma").EffectiveValue,
         rawImprovementUnresolved ? 18 : 16), "Composed effective scores did not reach the Sheet");
-    Ensure(Equals(composed.Mechanics?.Competencies?.Entries.Single(x => x.Key == "skill.arcana").EffectiveValue, 1),
-        "Actual native ranked skill total did not reach the Sheet");
+    Ensure(Equals(composed.Mechanics?.Competencies?.Entries.Single(x => x.Key == "skill.arcana").EffectiveValue, 0),
+        "A retired verified Skill rank affected the Sheet total");
     Ensure(Equals(composed.Mechanics?.Competencies?.Entries.Single(x => x.Key == "competency.alchemy").EffectiveValue, 2),
         "Actual native competency level did not reach the Sheet");
     Console.WriteLine($"Functional A native primary fixture passed: {classId} level {level}, HP {expectedHp}.");

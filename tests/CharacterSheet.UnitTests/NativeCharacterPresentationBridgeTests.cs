@@ -726,7 +726,11 @@ public sealed class NativeCharacterPresentationBridgeTests
         Assert.Equal("Alchemy", competency.Label);
         Assert.Equal(0, competency.EffectiveValue);
         Assert.Equal("0", competency.FormattedValue);
-        Assert.Equal("not proficient", competency.Training);
+        Assert.Null(competency.Training);
+        Assert.False(skill.SupportsRanks);
+        Assert.Null(skill.Ranks);
+        Assert.Null(skill.RankInputKey);
+        Assert.Null(skill.AllocatedRanks);
         Assert.Null(competency.ActivityCheckModifier);
         Assert.Equal("competency.alchemy", competency.RankInputKey);
     }
@@ -772,8 +776,10 @@ public sealed class NativeCharacterPresentationBridgeTests
         Assert.Null(family.Ranks);
         var member = Assert.Single(collection.Entries, item => item.Key == "skill.perform-act");
         Assert.Equal(family.Key, member.Family);
-        Assert.True(member.SupportsRanks);
-        Assert.Equal(0, member.Ranks);
+        Assert.False(member.SupportsRanks);
+        Assert.Null(member.Ranks);
+        Assert.Null(member.RankInputKey);
+        Assert.Null(member.AllocatedRanks);
         Assert.Equal("Unresolved", member.FormattedValue);
         var relationship = Assert.Single(collection.Relationships!);
         Assert.Equal("skill.perception", relationship.ParentKey);
