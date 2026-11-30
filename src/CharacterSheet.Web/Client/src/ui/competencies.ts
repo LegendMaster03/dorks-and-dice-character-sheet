@@ -12,7 +12,8 @@ import type { CompetencyRankControlOptions } from "./skills.js";
 
 export function renderCompetenciesCard(
     items: readonly CompetencyPresentationItem[] | null,
-    control: CompetencyRankControlOptions = {}
+    control: CompetencyRankControlOptions = {},
+    showSearch = false
 ): HTMLElement {
     const card = createSectionCard(
         "Competencies",
@@ -31,13 +32,6 @@ export function renderCompetenciesCard(
         return card;
     }
 
-    const controls = createElement("div", "dd-competency-controls");
-    const search = createElement("input", "dd-competency-search");
-    search.type = "search";
-    search.placeholder = "Search competencies";
-    search.setAttribute("aria-label", "Search competencies");
-    controls.append(search);
-
     const list = createElement("div", "dd-competency-list");
     const orderedItems = [...items].sort(comparePresentationItems);
     const rendered = orderedItems.map((item, index) => {
@@ -50,6 +44,20 @@ export function renderCompetenciesCard(
             searchText: competencySearchText(item)
         };
     });
+
+    // Keep filtering available to future callers without taking up
+    // space or adding a focusable search input to the ordinary sheet.
+    if (!showSearch) {
+        card.append(list);
+        return card;
+    }
+
+    const controls = createElement("div", "dd-competency-controls");
+    const search = createElement("input", "dd-competency-search");
+    search.type = "search";
+    search.placeholder = "Search competencies";
+    search.setAttribute("aria-label", "Search competencies");
+    controls.append(search);
 
     const noMatches = createElement(
         "p",

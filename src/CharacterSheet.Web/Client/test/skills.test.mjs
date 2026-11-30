@@ -77,7 +77,7 @@ test("missing competency data keeps the Skills surface and shows a neutral dash"
     }
 });
 
-test("skill card includes working search across parent and component names", () => {
+test("opt-in skill search still works across parent and component names", () => {
     const card = renderSkillsCard([
         standalone(competency("arcana", "Arcana", "+4", { governingAbility: "intelligence" })),
         composite(
@@ -87,7 +87,7 @@ test("skill card includes working search across parent and component names", () 
                 competency("tumble", "Tumble", "+4", { governingAbility: "dexterity" })
             ]
         )
-    ]);
+    ], {}, true);
     const search = byClass(card, "dd-skills-search")[0];
     assert.ok(search);
     search.value = "balance";
@@ -97,6 +97,54 @@ test("skill card includes working search across parent and component names", () 
     const compositeDisclosure = byAttribute(card, "data-composite-skill", "acrobatics")[0];
     assert.equal(arcana.hidden, true);
     assert.equal(compositeDisclosure.hidden, false);
+});
+
+test("ordinary training cards render complete lists without search controls or empty search states", () => {
+    const items = [
+        standalone(competency("alpha", "Alpha", "0")),
+        standalone(competency("beta", "Beta", "2")),
+        composite(competency("parent", "Parent", "1"), [
+            competency("child", "Child", "1")
+        ])
+    ];
+    for (const [render, controlClass, searchClass, emptyClass] of [
+        [renderSkillsCard, "dd-skills-controls", "dd-skills-search", "dd-skills-no-matches"],
+        [renderCompetenciesCard, "dd-competency-controls", "dd-competency-search", "dd-competency-no-matches"]
+    ]) {
+        const card = render(items);
+        assert.equal(byClass(card, controlClass).length, 0);
+        assert.equal(byClass(card, searchClass).length, 0);
+        assert.equal(byClass(card, emptyClass).length, 0);
+        assert.match(visibleText(card), /Alpha/);
+        assert.match(visibleText(card), /Beta/);
+        assert.match(visibleText(card), /Parent/);
+        assert.ok(walk(card).every(node => node.hidden !== true));
+    }
+});
+
+test("opt-in competency search remains functional and can restore the full list", () => {
+    const card = renderCompetenciesCard([
+        standalone(competency("alchemy", "Alchemy", "0")),
+        standalone(competency("smithing", "Smithing", "2"))
+    ], {}, true);
+    const search = byClass(card, "dd-competency-search")[0];
+    assert.equal(search.placeholder, "Search competencies");
+    const alchemy = byAttribute(card, "data-competency-list-item", "alchemy")[0];
+    const smithing = byAttribute(card, "data-competency-list-item", "smithing")[0];
+    const noMatches = byClass(card, "dd-competency-no-matches")[0];
+    search.value = "smith";
+    search.dispatch("input");
+    assert.equal(alchemy.hidden, true);
+    assert.equal(smithing.hidden, false);
+    assert.equal(noMatches.hidden, true);
+    search.value = "unknown";
+    search.dispatch("input");
+    assert.equal(noMatches.hidden, false);
+    search.value = "";
+    search.dispatch("input");
+    assert.equal(alchemy.hidden, false);
+    assert.equal(smithing.hidden, false);
+    assert.equal(noMatches.hidden, true);
 });
 
 test("skill rows use one aligned line: proficiency, governing stat, name, then modifier", () => {
@@ -538,8 +586,8 @@ test("Competency details show one shared proficiency plus only play-relevant mec
     assert.doesNotMatch(text, /Specialty\s+Alchemy/);
     assert.doesNotMatch(text, /Historical source|Sources/);
     assert.doesNotMatch(text, /Skill rules/);
-    assert.equal(byClass(skills, "dd-skills-search")[0].placeholder, "Search skills");
-    assert.equal(byClass(competencies, "dd-competency-search")[0].placeholder, "Search competencies");
+    assert.equal(byClass(skills, "dd-skills-search").length, 0);
+    assert.equal(byClass(competencies, "dd-competency-search").length, 0);
 });
 
 test("a competency with only shared training state stays a simple row without a redundant breakout", () => {
