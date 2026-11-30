@@ -606,6 +606,21 @@ foreach (var species in new[] { "species.halfling", "species.gnome" })
     Ensure(result.Mechanics.Defenses is null, "Small creature defense modifier was invented");
     Console.WriteLine("Ordinary static Origin projection passed: " + species);
 }
+// The active catalog determines which classes can participate in the native
+// projection. Preserve the Infernal Origin coverage when Rogue is legacy.
+var nativeRogueAvailable = catalog.TryGetById("class.rogue", out var rogueDefinition) &&
+    rogueDefinition?.Category == "class";
+if (!nativeRogueAvailable)
+{
+    var legacyRogue = build with
+    {
+        ProgressionEntries = [entry with { RuleConceptKey = "class.rogue", Level = 1 }]
+    };
+    var unsupportedRogue = await NativeCharacterPresentationBridge.ProjectAsync(
+        gateway, legacyRogue, null, CancellationToken.None);
+    Ensure(unsupportedRogue.Status == "unavailable" && unsupportedRogue.Mechanics is null,
+        "A non-native Rogue must not receive a fabricated native projection.");
+}
 foreach (var (origin, classId, level, expectedHp, expectedProf) in new[]
 {
     (orc, "class.warlock", 1, 10, (int?)2),
@@ -615,7 +630,8 @@ foreach (var (origin, classId, level, expectedHp, expectedProf) in new[]
     (abyssal, "class.warlock", 1, 11, (int?)2),
     (abyssal, "class.warlock", 5, 36, (int?)3),
     (chthonic, "class.warlock", 1, 10, (int?)2),
-    (infernal, "class.rogue", 1, 10, (int?)null)
+    (infernal, nativeRogueAvailable ? "class.rogue" : "class.warlock", 1, 10,
+        nativeRogueAvailable ? (int?)null : 2)
 })
 {
     Ensure(origin.Status == NativeOriginConstructionStatus.Authorized, "Origin fixture not authorized");
