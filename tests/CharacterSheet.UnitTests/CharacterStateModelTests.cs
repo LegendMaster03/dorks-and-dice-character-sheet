@@ -457,8 +457,11 @@ public sealed class CharacterStateModelTests
         // These requests must fail before consulting the storage or access
         // dependencies, which are deliberately not supplied for this test.
         var service = new CharacterStateService(null!, null!, TimeProvider.System);
-        Assert.Throws<ArgumentException>(() => service.SetRulesInputAsync(
-            Guid.NewGuid(), kind, key, integerValue, booleanValue, null));
+        Assert.Throws<ArgumentException>(() =>
+        {
+            _ = service.SetRulesInputAsync(
+                Guid.NewGuid(), kind, key, integerValue, booleanValue, null);
+        });
     }
 
     private static CharacterSheetRoot Root() =>
