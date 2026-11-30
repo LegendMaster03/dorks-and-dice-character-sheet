@@ -37,7 +37,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: LegendMaster03/dorks-and-dice-rules-core
-          ref: ${{ '857000718f02a950e275ced0a2a72414c685d400' }}
+          ref: ${{ 'c6d02533311c09d1e3504a520db3ec817b77d846' }}
           path: rules-core
           persist-credentials: false
       - name: Check out compatible Site main for Tool Host authentication
@@ -54,7 +54,7 @@ jobs:
           echo "SHEET_SOURCE_SHA=$(git rev-parse HEAD)"
           echo "CORE_SOURCE_SHA=$(git -C rules-core rev-parse HEAD)"
           echo "SITE_SOURCE_SHA=$(git -C site rev-parse HEAD)"
-          test "$(git -C rules-core rev-parse HEAD)" = "${{ '857000718f02a950e275ced0a2a72414c685d400' }}"
+          test "$(git -C rules-core rev-parse HEAD)" = "${{ 'c6d02533311c09d1e3504a520db3ec817b77d846' }}"
           test "$(git -C site rev-parse HEAD)" = "aa15e85c5edf032275320b20442fe6c09501be5f"
       - uses: actions/setup-dotnet@v4
         with:

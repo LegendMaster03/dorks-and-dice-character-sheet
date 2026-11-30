@@ -139,15 +139,27 @@ function render(): void {
         }
     }
     const focused = document.activeElement;
-    const navKey = focused instanceof HTMLElement && previousEditor?.contains(focused)
+    const wasEditorFocused = focused instanceof HTMLElement && previousEditor?.contains(focused);
+    const navKey = wasEditorFocused && focused instanceof HTMLElement
         ? focused.dataset.characterEditorNavigation : undefined;
+    const navScroll = previousEditor?.querySelector<HTMLElement>(".dd-character-editor-nav");
+    const navPosition = navScroll ? { top: navScroll.scrollTop, left: navScroll.scrollLeft } : undefined;
     appRoot.replaceChildren(content);
     if (scrollTop !== undefined) {
         const body = nextEditor?.querySelector<HTMLElement>(".dd-character-editor-surface__body");
         if (body) body.scrollTop = scrollTop;
     }
-    if (navKey && nextEditor) nextEditor.querySelector<HTMLElement>(
-        '[data-character-editor-navigation="' + CSS.escape(navKey) + '"]')?.focus({ preventScroll: true });
+    const nextNav = nextEditor?.querySelector<HTMLElement>(".dd-character-editor-nav");
+    if (nextNav && navPosition) {
+        nextNav.scrollTop = navPosition.top;
+        nextNav.scrollLeft = navPosition.left;
+    }
+    if (wasEditorFocused && nextEditor && !nextEditor.querySelector('[role="dialog"] [role="dialog"]')) {
+        const replacement = navKey
+            ? nextEditor.querySelector<HTMLElement>('[data-character-editor-navigation="' + CSS.escape(navKey) + '"]')
+            : nextEditor.querySelector<HTMLElement>('[data-character-editor-navigation][aria-current="page"]');
+        replacement?.focus({ preventScroll: true });
+    }
 }
 
 function renderNewCharacter(message?: string, recoveryCharacterId?: string): HTMLElement {

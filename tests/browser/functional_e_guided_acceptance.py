@@ -266,6 +266,9 @@ def run_browser():
         shortcut.click()
         editor = page.locator('[data-character-editor-overlay="true"]')
         expect(editor).to_be_visible()
+        expect(editor.locator('[data-character-editor-section]')).to_have_count(1)
+        expect(page.locator(".dd-sheet__top-row")).to_have_count(1)
+        assert page.locator(".dd-sheet__top-row").evaluate("(element) => !!element.closest('[inert]')")
         skill_nav = editor.locator('[data-character-editor-navigation="skills"]')
         expect(skill_nav.locator('[data-editor-notification-count="2"]')).to_be_visible()
         skill_nav.click()
@@ -277,6 +280,9 @@ def run_browser():
             card.locator("select").select_option(value)
             card.get_by_role("button", name="Choose", exact=True).click()
             expect(card).to_have_attribute("data-rule-choice-state", "resolved", timeout=45000)
+            expect(editor.locator('[data-character-editor-section="skills"]')).to_be_visible()
+            if index == 0:
+                expect(skill_nav.locator('[data-editor-notification-count="1"]')).to_be_visible()
         expect(skill_nav.locator('[data-editor-notification-count]')).to_have_count(0)
         snapshot("functional-e-completed-class")
         editor.get_by_role("button", name="Done", exact=True).click()
@@ -484,6 +490,7 @@ def run_browser():
             level_fact = disclosure.locator(".dd-competency-fact").filter(
                 has=page.get_by_text("Level", exact=True))
             expect(level_fact.locator("dd")).to_have_text("Grandmaster · 6 / 6")
+            expect(disclosure.locator(".dd-training-use-description__text")).to_contain_text("Prepare food and meals")
             expect(disclosure.locator('input[type="number"]')).to_have_count(0)
             snapshot("functional-e-competency-level-and-cap")
             page.locator('[data-sheet-mode-control="edit"]').click()
@@ -495,8 +502,10 @@ def run_browser():
             expect(adjustment.locator('input[type="number"]')).to_have_attribute("max", "6")
             expect(adjustment.locator('input[type="number"]')).to_have_value("6")
             snapshot("functional-e-competency-editor-level-and-cap")
-            editor.get_by_role("button", name="Done", exact=True).click()
+            adjustment.locator('input[type="number"]').focus()
+            page.keyboard.press("Escape")
             expect(editor).to_have_count(0)
+            expect(page.locator('[data-sheet-mode-control="edit"]')).to_be_focused()
             request(page, "competency-clear-allocation", ranks_url + "/competencyRank?" +
                     urlencode({"key": "competency.cooking"}), "DELETE", expected=200)
             cleared = next(x for x in presentation("competency-cleared")["competencies"]["entries"]
