@@ -396,6 +396,8 @@ function renderWorkspace(
             selectSection: section => dispatchAndFocus(
                 { type: "sheet-section-selected", section },
                 `[data-sheet-section-tab="${section}"]`),
+            editorSection: state.editorSection,
+            selectEditorSection: section => application.dispatch({ type: "character-editor-section-selected", section }),
             enterEditMode: () => dispatchAndFocus(
                 { type: "sheet-edit-entered" },
                 '[data-sheet-mode-control="view"]'),

@@ -147,3 +147,9 @@
     .dd-character-editor-nav { flex-direction: row; border-right: 0; border-bottom: 1px solid var(--dd-sheet-border); }
     .dd-character-editor-nav__link { flex: 0 0 auto; white-space: nowrap; }
 }
+
+.dd-character-editor-nav__group { margin: 0.8rem 0 0.2rem; padding: 0 0.55rem; color: var(--dd-sheet-muted); font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.07em; }
+.dd-character-editor-nav__link--child { padding-left: 1.35rem; }
+.dd-character-editor-nav__link[aria-current="page"] { border-color: var(--dd-sheet-border-strong); background: var(--dd-sheet-surface); font-weight: 700; }
+.dd-character-editor-section { border-bottom: 0; padding-bottom: 0; margin-bottom: 0; }
+@media (max-width: 720px) { .dd-character-editor-nav__group { display: none; } .dd-character-editor-nav__link--child { padding-left: 0.65rem; } }

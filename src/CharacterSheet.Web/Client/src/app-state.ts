@@ -298,6 +298,7 @@ export interface CharacterSheetAppState {
     harvestingCrafting: HarvestingCraftingUiState;
     activeSheetSection: SheetSection;
     sheetMode: SheetMode;
+    editorSection?: string;
     guidedBuilder: GuidedBuilderUiState;
     renderRevision: number;
 }
@@ -374,6 +375,7 @@ export type CharacterSheetAction =
     | { type: "starting-equipment-preview-failed"; requestId: number; message: string }
     | { type: "sheet-edit-entered" }
     | { type: "sheet-edit-exited" }
+    | { type: "character-editor-section-selected"; section: string }
     | { type: "guided-builder-opened" }
     | { type: "guided-builder-closed" }
     | { type: "guided-builder-section-selected"; section: GuidedBuilderSection }
@@ -421,6 +423,7 @@ export function reduceAppState(
     let harvestingCrafting = state.harvestingCrafting;
     let activeSheetSection = state.activeSheetSection;
     let sheetMode = state.sheetMode;
+    let editorSection = state.editorSection;
     let guidedBuilder = state.guidedBuilder;
 
     switch (action.type) {
@@ -431,6 +434,7 @@ export function reduceAppState(
             harvestingCrafting = createInitialHarvestingCraftingState();
             activeSheetSection = "actions";
             sheetMode = "view";
+            editorSection = undefined;
             guidedBuilder = createInitialGuidedBuilderState();
             if (action.character === null) {
                 screen = { kind: "not-found" };
@@ -475,6 +479,7 @@ export function reduceAppState(
         case "sheet-edit-entered":
             if (canEditStructuralConfiguration(screen, builder)) {
                 sheetMode = "edit";
+                editorSection = undefined;
                 guidedBuilder = { ...guidedBuilder, open: false, returnSheetMode: "view" };
                 builder = {
                     ...builder,
@@ -483,8 +488,15 @@ export function reduceAppState(
                 };
             }
             break;
+        case "character-editor-section-selected":
+            if (sheetMode === "edit" && canEditStructuralConfiguration(screen, builder)) {
+                editorSection = action.section;
+                builder = { ...builder, chooser: { kind: "closed" }, featChooser: { kind: "closed" } };
+            }
+            break;
         case "sheet-edit-exited":
             sheetMode = "view";
+            editorSection = undefined;
             builder = {
                     ...builder,
                     chooser: { kind: "closed" },
@@ -569,6 +581,7 @@ export function reduceAppState(
         harvestingCrafting,
         activeSheetSection,
         sheetMode,
+        editorSection,
         guidedBuilder,
         renderRevision: state.renderRevision + 1
     };

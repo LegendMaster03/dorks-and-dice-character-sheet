@@ -22,9 +22,12 @@ import {
 } from "../features/origin/origin-builder-model.js";
 import {
     createCompactAdvancementSummary,
+    formatAdvancementOccurrence,
     type CharacterAdvancementView
 } from "./character-advancement.js";
 import { renderAdvancementDetails } from "./advancement.js";
+import { getActiveAdvancementWorkflow } from "../features/advancement/advancement-workflow.js";
+import { buildEditorNavigation, editorChoices, actionableEditorChoice, type EditorPage } from "./character-editor-model.js";
 import {
     buildCompetencyPresentation,
     formatMechanicalValue,
@@ -347,7 +350,8 @@ export function renderCharacterWorkspace(
             handlers,
             origin,
             originHandlers,
-            competencyRankControls));
+            competencyRankControls,
+            advancement));
     }
     if (harvestingCrafting.open && handlers.harvestingCrafting !== undefined) {
         shell.append(renderHarvestingCraftingOverlay(
@@ -430,33 +434,6 @@ function outstandingCharacterSelections(mechanics: CharacterMechanicsView | null
             (choice.kind === "ability-score" && choice.choiceKey.startsWith("native-asi."))));
 }
 
-type EditorSection = "class" | "abilities" | "origin" | "life-experiences" | "skills" | "competencies" | "other";
-
-function editorChoices(mechanics: CharacterMechanicsView | null): readonly CharacterRuleChoiceView[] {
-    // Structural selections and starting equipment have dedicated workflows.
-    // Generic rule choices use the same authoritative mutation as Guided Setup.
-    return [...new Map((mechanics?.ruleChoices ?? [])
-        .filter(choice => !["starting-class", "subclass", "starting-equipment"].includes(choice.kind))
-        .map(choice => [choice.choiceKey, choice])).values()];
-}
-
-function actionableEditorChoice(choice: CharacterRuleChoiceView): boolean {
-    return choice.state !== "resolved" && choice.state !== "source-unavailable" && choice.options.length > 0;
-}
-
-function editorChoiceSection(choice: CharacterRuleChoiceView, builder: CharacterBuilderUiState): EditorSection {
-    if (choice.kind === "ability-score" || choice.kind === "ability-score-set") return "abilities";
-    if (choice.kind === "class-skill-proficiency" || choice.kind === "skill-duplicate-replacement") return "skills";
-    if (choice.kind === "weapon-mastery") return "class";
-    if (choice.sourceConceptKey !== undefined) {
-        const source = choice.sourceConceptKey;
-        if (getGuidedBuilderChoiceSourceKeys(builder, "class").includes(source)) return "class";
-        if (getGuidedBuilderChoiceSourceKeys(builder, "background").includes(source)) return "life-experiences";
-        if (source.startsWith("species.") || source.startsWith("subspecies.") || source.startsWith("origin.")) return "origin";
-    }
-    return "other";
-}
-
 function renderEditorNotification(count: number): HTMLElement {
     const badge = createElement("span", "dd-editor-notification", String(count));
     badge.setAttribute("data-editor-notification-count", String(count));
@@ -472,7 +449,8 @@ function renderCharacterEditorOverlay(
     handlers: CharacterSheetHandlers,
     origin: OriginUiState | undefined,
     originHandlers: OriginBuilderHandlers | undefined,
-    competencyRankControls: import("./skills.js").CompetencyRankControlOptions
+    competencyRankControls: import("./skills.js").CompetencyRankControlOptions,
+    advancement: CharacterAdvancementView | null
 ): HTMLElement {
     const overlay = createElement("div", "dd-character-editor-overlay");
     overlay.setAttribute("data-character-editor-overlay", "true");
@@ -503,52 +481,98 @@ function renderCharacterEditorOverlay(
         header.append(status);
     }
 
-    function section(id: EditorSection, label: string, content: readonly HTMLElement[]): void {
-        const relevant = choices.filter(choice => editorChoiceSection(choice, builder) === id);
-        const count = canResolve ? relevant.filter(actionableEditorChoice).length : 0;
-        const target = createElement("section", "dd-character-editor-section");
-        target.id = "dd-character-editor-" + id;
-        target.setAttribute("data-character-editor-section", id);
-        const heading = createElement("h3", "dd-character-editor-section__heading", label);
-        if (count) heading.append(renderEditorNotification(count));
-        target.append(heading, ...content);
-        const choiceControls = relevant.length === 0 ? null : renderRulesChoices(mechanics, routine, handlers, {
-            choiceKeys: relevant.map(choice => choice.choiceKey),
-            includeConflicts: false, heading: "Selections", editorNotifications: canResolve
-        });
-        if (choiceControls !== null) target.append(choiceControls);
-        if (content.length === 0 && choiceControls === null)
-            target.append(createElement("p", "dd-character-editor-section__empty", "No selections are available."));
-        const link = createButton(label, "dd-character-editor-nav__link",
-            () => target.scrollIntoView({ block: "start" }));
-        link.setAttribute("data-character-editor-navigation", id);
-        if (count) link.append(renderEditorNotification(count));
-        link.setAttribute("aria-controls", target.id);
+    const pages = buildEditorNavigation(builder, advancement, mechanics);
+    const count = (page: EditorPage) => canResolve ? page.choiceKeys
+        .filter(key => pending.some(choice => choice.choiceKey === key)).length : 0;
+    // Navigation groups carry the same choice identities as their children;
+    // they never create additional pending obligations.
+    const preferred = pages.find(page => count(page) > 0)?.id ?? pages[0]?.id;
+    const activeId = pages.some(page => page.id === handlers.editorSection)
+        ? handlers.editorSection : preferred;
+    const active = pages.find(page => page.id === activeId);
+    let group: string | undefined;
+    for (const page of pages) {
+        if (page.group !== group) {
+            group = page.group;
+            nav.append(createElement("h3", "dd-character-editor-nav__group", group));
+        }
+        const link = createButton(page.label,
+            "dd-character-editor-nav__link" + (page.parentId ? " dd-character-editor-nav__link--child" : ""),
+            () => handlers.selectEditorSection?.(page.id));
+        link.setAttribute("data-character-editor-navigation", page.id);
+        link.setAttribute("aria-current", page.id === activeId ? "page" : "false");
+        const total = count(page) + pages.filter(child => child.parentId === page.id)
+            .reduce((sum, child) => sum + count(child), 0);
+        if (total) link.append(renderEditorNotification(total));
+        link.setAttribute("aria-controls", "dd-character-editor-active");
         nav.append(link);
-        body.append(target);
     }
 
-    section("class", "Class & Deity", [renderCharacterBuilder(
-        characterId, builder, false, handlers.structural,
-        { title: "Class & Deity", choices: ["startingClass", "subclass", "deity"] })]);
-    const abilityGrid = createElement("div", "dd-core-stats__abilities dd-guided-builder__ability-grid");
-    for (const definition of ABILITY_SCORE_DEFINITIONS)
-        abilityGrid.append(renderAbilityScoreCard(definition, builder, true, false, handlers.structural));
-    section("abilities", "Ability Scores", [abilityGrid]);
-    const originContent = origin !== undefined && originHandlers !== undefined
-        ? renderOriginBuilder(characterId, origin, builder.build, builder.build?.readOnly === true, originHandlers)
-        : createInlineState("Origin editor is not loaded.", "warning");
-    section("origin", "Origin", [originContent]);
-    const experiences: HTMLElement[] = [];
-    if (handlers.renderLifeExperiences) experiences.push(handlers.renderLifeExperiences());
-    else if (handlers.renderExperiencePicker) experiences.push(
-        handlers.renderExperiencePicker("upbringing"), handlers.renderExperiencePicker("background"));
-    section("life-experiences", "Life Experiences", experiences);
-    section("skills", "Skill Selections", []);
-    const levels = renderCompetencyLevelAdjustments(mechanics?.competencies?.entries, competencyRankControls);
-    section("competencies", "Competency Levels", levels === null ? [] : [levels]);
-    if (choices.some(choice => editorChoiceSection(choice, builder) === "other"))
-        section("other", "Other Selections", []);
+    if (active) {
+        const target = createElement("section", "dd-character-editor-section");
+        target.id = "dd-character-editor-active";
+        target.setAttribute("data-character-editor-section", active.id);
+        const heading = createElement("h3", "dd-character-editor-section__heading", active.label);
+        if (count(active)) heading.append(renderEditorNotification(count(active)));
+        target.append(heading);
+        // Instantiate only the selected page. Hidden editors cannot start
+        // workflows, duplicate choices or retain stale form controls.
+        const content: HTMLElement[] = [];
+        switch (active.kind) {
+            case "classes":
+                content.push(renderCharacterBuilder(characterId, builder, false, handlers.structural,
+                    { title: "Class Configuration", choices: ["startingClass", "subclass"] }));
+                break;
+            case "class-instance": {
+                const occurrence = advancement?.occurrences.find(value => value.occurrenceId === active.occurrenceId);
+                if (occurrence) {
+                    content.push(createElement("p", "dd-character-editor-section__summary",
+                        formatAdvancementOccurrence(occurrence)));
+                    const workflow = getActiveAdvancementWorkflow();
+                    if (workflow && occurrence.kind === "class")
+                        content.push(createButton("Configure Class Choices", "dd-button dd-button--secondary",
+                            () => void workflow.configureCurrent(characterId, occurrence.occurrenceId)));
+                    const hitPoints = renderHitPointGainEditors([occurrence], routine, false, handlers.rules);
+                    if (hitPoints) content.push(hitPoints);
+                }
+                break;
+            }
+            case "abilities": {
+                const grid = createElement("div", "dd-core-stats__abilities dd-guided-builder__ability-grid");
+                for (const definition of ABILITY_SCORE_DEFINITIONS)
+                    grid.append(renderAbilityScoreCard(definition, builder, true, false, handlers.structural));
+                content.push(grid);
+                break;
+            }
+            case "origin":
+                content.push(origin !== undefined && originHandlers !== undefined
+                    ? renderOriginBuilder(characterId, origin, builder.build, builder.build?.readOnly === true, originHandlers)
+                    : createInlineState("Origin editor is not loaded.", "warning"));
+                break;
+            case "life-experiences":
+                if (handlers.renderLifeExperiences) content.push(handlers.renderLifeExperiences());
+                else if (handlers.renderExperiencePicker) content.push(
+                    handlers.renderExperiencePicker("upbringing"), handlers.renderExperiencePicker("background"));
+                break;
+            case "deity":
+                content.push(renderCharacterBuilder(characterId, builder, false, handlers.structural,
+                    { title: "Deity", choices: ["deity"] }));
+                break;
+            case "competencies": {
+                const levels = renderCompetencyLevelAdjustments(mechanics?.competencies?.entries, competencyRankControls);
+                if (levels) content.push(levels);
+                break;
+            }
+        }
+        target.append(...content);
+        const choiceControls = active.choiceKeys.length ? renderRulesChoices(mechanics, routine, handlers, {
+            choiceKeys: active.choiceKeys, includeConflicts: false, heading: "Selections", editorNotifications: canResolve
+        }) : null;
+        if (choiceControls) target.append(choiceControls);
+        if (content.length === 0 && !choiceControls)
+            target.append(createElement("p", "dd-character-editor-section__empty", "No selections are available."));
+        body.append(target);
+    }
     layout.append(nav, body);
     surface.append(header, layout);
     overlay.append(surface);

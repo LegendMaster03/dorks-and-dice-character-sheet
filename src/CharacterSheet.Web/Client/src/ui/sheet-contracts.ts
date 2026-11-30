@@ -132,6 +132,8 @@ export interface CharacterSheetHandlers {
     routine: RoutineCharacterHandlers;
     harvestingCrafting?: HarvestingCraftingWorkflow;
     selectSection(section: SheetSection): void;
+    editorSection?: string;
+    selectEditorSection?(section: string): void;
     enterEditMode(): void;
     leaveEditMode(): void;
     openGuidedBuilder(section?: GuidedBuilderSection): void;
