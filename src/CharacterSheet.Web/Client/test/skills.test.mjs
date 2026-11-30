@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { renderSkillsCard } from "../.test-dist/ui/skills.js";
-import { renderCompetenciesCard } from "../.test-dist/ui/competencies.js";
+import { renderCompetenciesCard, renderCompetencyLevelAdjustments } from "../.test-dist/ui/competencies.js";
 import { buildCompetencyPresentation } from "../.test-dist/ui/character-mechanics.js";
 
 class FakeStyle {
@@ -654,21 +654,24 @@ test("category routing remains generic and does not parse tool or Craft names", 
 });
 
 
-test("native Competency uses Core level name and remaining allocation maximum", () => {
+test("native Competency shows the Core level name inline and edits only in the character editor", () => {
     let saved = null;
-    const card = renderCompetenciesCard([standalone(competency("competency.smithing", "Smithing", "3", {
-        effectiveValue: 3, allocatedRanks: 1, training: "Proficient", supportsRanks: true,
+    const value = competency("competency.smithing", "Smithing", "3", {
+        effectiveValue: 3, allocatedRanks: 1, supportsRanks: true,
         rankInputKey: "competency.smithing", levelName: "Expert", maximumLevel: 6,
         maximumAllocatedRanks: 4, sourceAttributions: [{ key: "source.guild", label: "Guild Artisan" }]
-    }))], { onSetRank(key, value) { saved = [key, value]; } });
+    });
+    const controls = { onSetRank(key, value) { saved = [key, value]; } };
+    const card = renderCompetenciesCard([standalone(value)], controls);
     assert.equal(byClass(card, "dd-competency-row__state")[0].textContent, "Expert");
     assert.equal(byClass(card, "dd-competency-disclosure")[0].getAttribute("name"), "dd-training-detail");
-    assert.match(visibleText(card), /Level\s+3/);
-    assert.match(visibleText(card), /Level\s+3 \/ 6/);
+    assert.match(visibleText(card), /Level\s+Expert · 3 \/ 6/);
     assert.match(visibleText(card), /Guild Artisan/);
-    assert.match(visibleText(card), /Additional levels: 0–4/);
-    assert.doesNotMatch(visibleText(card), /Maximum level|Maximum allocated ranks|Allocated ranks|Earned ranks|Rank allocation/);
-    const editor = byAttribute(card, "data-competency-rank-editor", "competency.smithing")[0];
+    assert.doesNotMatch(visibleText(card), /Manual level adjustment|Additional levels|Maximum allocated ranks|Allocated ranks|Earned ranks|Rank allocation/);
+    assert.equal(byAttribute(card, "data-competency-rank-editor", value.key).length, 0);
+    const adjustments = renderCompetencyLevelAdjustments([value], controls);
+    assert.match(visibleText(adjustments), /Additional levels: 0–4/);
+    const editor = byAttribute(adjustments, "data-competency-rank-editor", value.key)[0];
     const input = walk(editor).find(node => node.tagName === "INPUT");
     const save = walk(editor).find(node => node.tagName === "BUTTON");
     assert.equal(input.max, "4");
@@ -677,26 +680,65 @@ test("native Competency uses Core level name and remaining allocation maximum", 
     assert.equal(saved, null);
     input.value = "4";
     save.dispatch("click");
-    assert.deepEqual(saved, ["competency.smithing", 4]);
-    const missing = renderCompetenciesCard([standalone(competency("competency.smithing", "Smithing", "3", {
-        effectiveValue: 3, supportsRanks: true, rankInputKey: "competency.smithing"
-    }))], { onSetRank() { throw new Error("missing Core cap"); } });
-    assert.equal(byClass(missing, "dd-competency-row__state")[0].textContent, "Unresolved");
-    assert.equal(byAttribute(missing, "data-competency-rank-editor", "competency.smithing").length, 0);
+    assert.deepEqual(saved, [value.key, 4]);
+    assert.equal(renderCompetencyLevelAdjustments([value], { ...controls, readOnly: true }), null);
+    const missing = renderCompetencyLevelAdjustments([{ ...value, maximumAllocatedRanks: undefined }], controls);
+    assert.equal(byAttribute(missing, "data-competency-rank-editor", value.key).length, 0);
 });
-
 
 test("unresolved native training cannot present a definitive named level or editable cap", () => {
     let cleared = null;
-    const card = renderCompetenciesCard([standalone(competency("competency.smithing", "Smithing", "3", {
+    const value = competency("competency.smithing", "Smithing", "3", {
         effectiveValue: 3, allocatedRanks: 1, supportsRanks: true, rankInputKey: "competency.smithing",
         levelName: "Expert", maximumLevel: 6, maximumAllocatedRanks: 4,
         trainingDependency: "An earned source is unresolved."
-    }))], { onSetRank() { throw new Error("unresolved allocation"); }, onClearRank(key) { cleared = key; } });
+    });
+    const controls = { onSetRank() { throw new Error("unresolved allocation"); }, onClearRank(key) { cleared = key; } };
+    const card = renderCompetenciesCard([standalone(value)], controls);
     assert.equal(byClass(card, "dd-competency-row__state")[0].textContent, "Unresolved");
     assert.match(visibleText(card), /Level\s+3 \(provisional\)/);
     assert.match(visibleText(card), /An earned source is unresolved/);
-    assert.equal(byAttribute(card, "data-competency-rank-editor", "competency.smithing").length, 0);
-    walk(card).find(node => node.tagName === "BUTTON" && node.textContent === "Clear allocation").dispatch("click");
-    assert.equal(cleared, "competency.smithing");
+    assert.equal(byAttribute(card, "data-competency-rank-editor", value.key).length, 0);
+    const adjustments = renderCompetencyLevelAdjustments([value], controls);
+    assert.equal(byAttribute(adjustments, "data-competency-rank-editor", value.key).length, 0);
+    walk(adjustments).find(node => node.tagName === "BUTTON" && node.textContent === "Clear allocation").dispatch("click");
+    assert.equal(cleared, value.key);
+});
+
+test("rankless native Skills expose disclosures only for additional information", () => {
+    const plain = competency("skill.arcana", "Arcana", "+1", {
+        governingAbility: "intelligence", supportsRanks: false, training: "not proficient"
+    });
+    const source = { key: "trait.example", label: "Example Trait" };
+    const card = renderSkillsCard([
+        standalone(plain),
+        standalone({ ...plain, key: "skill.history", label: "History", sourceAttributions: [source] }),
+        composite({ ...plain, key: "skill.parent", label: "Parent" }, [
+            { ...plain, key: "skill.component", label: "Component" }
+        ], { composition: "arithmetic-mean" })
+    ]);
+    assert.equal(byAttribute(card, "data-skill-disclosure", plain.key).length, 0);
+    assert.equal(byAttribute(card, "data-skill-disclosure", "skill.history").length, 1);
+    assert.equal(byClass(card, "dd-skill-mechanics-item").length, 0);
+    assert.match(visibleText(card), /Arithmetic mean/);
+    assert.match(visibleText(card), /Example Trait/);
+    assert.doesNotMatch(visibleText(card), /Skill rules|Skill mechanics|Ranks/);
+});
+
+
+test("catalog usage descriptions open compact Skill and Competency details without redundant rules", () => {
+    const plain = competency("skill.arcana", "Arcana", "+1", {
+        supportsRanks: false, training: "not proficient", description: ["Analyze magical phenomena."]
+    });
+    const skillCard = renderSkillsCard([standalone(plain)]);
+    assert.equal(byAttribute(skillCard, "data-skill-disclosure", plain.key).length, 1);
+    assert.match(visibleText(skillCard), /Analyze magical phenomena/);
+    assert.doesNotMatch(visibleText(skillCard), /Skill rules|Ranks/);
+    const craft = competency("competency.alchemy", "Alchemy", "0", {
+        effectiveValue: 0, maximumLevel: 6, levelName: "Untrained",
+        supportsRanks: true, description: ["Prepare alchemical compounds."]
+    });
+    const competencyCard = renderCompetenciesCard([standalone(craft)]);
+    assert.match(visibleText(competencyCard), /Prepare alchemical compounds/);
+    assert.match(visibleText(competencyCard), /Untrained · 0 \/ 6/);
 });

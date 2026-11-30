@@ -1576,7 +1576,7 @@ test("Features & Traits renders Rules Core-granted features without replacing Ch
     assert.match(visibleText(supplied), /Resource: Second Wind use/);
 });
 
-test("ordinary sheet keeps outstanding choices compact and opens Guided Setup review", () => {
+test("Edit Character notifications route outstanding choices to their editor sections", () => {
     const configuredBuilder = {
         ...builder,
         status: "ready",
@@ -1597,30 +1597,77 @@ test("ordinary sheet keeps outstanding choices compact and opens Guided Setup re
         ...choice, groupKey: choice.choiceKey, displayName: choice.choiceKey,
         options: [{ value: "option-a", displayName: "Option A" }]
     }));
-    const completed = { ...pending[0], choiceKey: "native-class-skill.class-a:2",
+    const completed = { ...pending[0], choiceKey: "native-class-skill.class-a:2", groupKey: "completed",
         state: "resolved", selectedValue: "option-a" };
     let destination;
     let saved;
     const choiceHandlers = {
         ...handlers,
+        enterEditMode() { destination = "edit"; },
         openGuidedBuilder(section) { destination = section; },
         rules: { ...handlers.rules, setChoice(key, value) { saved = [key, value]; } }
     };
-    const draw = (choices, guided = guidedBuilder, readOnly = false, mode = "view") =>
+    const draw = (choices, guided = guidedBuilder, readOnly = false, mode = "view", editorSection, advancement = null, refreshing = false) =>
         renderCharacterWorkspace(character, configuredBuilder, routine([], {}, readOnly),
-            "actions", readOnly, mode, guided, null, { ruleChoices: choices }, choiceHandlers);
+            "actions", readOnly, mode, guided, refreshing ? null : advancement,
+            refreshing ? null : { ruleChoices: choices },
+            { ...choiceHandlers, editorSection, selectEditorSection(section) { destination = section; },
+                editorRefresh: refreshing ? { mechanics: { ruleChoices: choices }, advancement } : undefined },
+            undefined, refreshing ? { status: "loading" } : undefined);
+    const unavailable = { ...pending[0], choiceKey: "unavailable", state: "source-unavailable" };
+    const equipment = { ...pending[0], choiceKey: "equipment", kind: "starting-equipment" };
     const choices = [...pending, completed];
-    for (const mode of ["view", "edit"]) {
-        const ordinary = draw(choices, guidedBuilder, false, mode);
-        for (const choice of choices)
-            assert.equal(byAttribute(ordinary, "data-rule-choice-key", choice.choiceKey).length, 0);
-        const button = byAttribute(ordinary, "data-sheet-mode-control", "outstanding-selections")[0];
-        assert.equal(button.textContent, "3 outstanding selections");
-        button.dispatchEvent({ type: "click" });
-        assert.equal(destination, "review");
-    }
-    assert.equal(byAttribute(draw([completed]), "data-sheet-mode-control", "outstanding-selections").length, 0);
-    assert.equal(byAttribute(draw(choices, guidedBuilder, true), "data-sheet-mode-control", "outstanding-selections").length, 0);
+    const exhausted = { ...pending[0], choiceKey: "exhausted", groupKey: completed.groupKey };
+    const duplicate = { ...pending[0] };
+    const ordinary = draw([...choices, unavailable, equipment, exhausted, duplicate]);
+    for (const choice of choices)
+        assert.equal(byAttribute(ordinary, "data-rule-choice-key", choice.choiceKey).length, 0);
+    const edit = byAttribute(ordinary, "data-sheet-mode-control", "edit")[0];
+    assert.equal(byAttribute(edit, "data-editor-notification-count", "3").length, 1);
+    edit.dispatchEvent({ type: "click" });
+    assert.equal(destination, "edit");
+    assert.equal(byAttribute(ordinary, "data-sheet-mode-control", "outstanding-selections").length, 0);
+    const editor = draw([...choices, unavailable, equipment, exhausted, duplicate], guidedBuilder, false, "edit", "skills");
+    const skills = byAttribute(editor, "data-character-editor-section", "skills")[0];
+    assert.equal(byAttribute(skills, "data-editor-notification-count", "2").length, 1);
+    assert.equal(byAttribute(editor, "data-character-editor-section", "abilities").length, 0);
+    const abilitiesNav = byAttribute(editor, "data-character-editor-navigation", "abilities")[0];
+    assert.equal(byAttribute(abilitiesNav, "data-editor-notification-count", "1").length, 1);
+    abilitiesNav.dispatchEvent({ type: "click" });
+    assert.equal(destination, "abilities");
+    const abilityEditor = draw(choices, guidedBuilder, false, "edit", destination);
+    assert.equal(byAttribute(abilityEditor, "data-character-editor-section", "skills").length, 0);
+    assert.equal(byAttribute(abilityEditor, "data-rule-choice-key", pending[2].choiceKey).length, 1);
+    const multiclass = { occurrences: [
+        { occurrenceId: "class-a", conceptKey: "class.a", kind: "class", displayName: "Class A" },
+        { occurrenceId: "class-b", conceptKey: "class.b", kind: "class", displayName: "Class B" }
+    ] };
+    const classChoice = { ...pending[0], choiceKey: "class-option", kind: "single-select", sourceConceptKey: "class.b" };
+    const classEditor = draw([classChoice], guidedBuilder, false, "edit", "class:class-b", multiclass);
+    assert.equal(byAttribute(classEditor, "data-rule-choice-key", classChoice.choiceKey).length, 1);
+    assert.equal(byAttribute(byAttribute(classEditor, "data-character-editor-navigation", "class")[0],
+        "data-editor-notification-count", "1").length, 1);
+    assert.equal(byAttribute(byAttribute(classEditor, "data-character-editor-navigation", "class:class-b")[0],
+        "data-editor-notification-count", "1").length, 1);
+    assert.equal(byAttribute(classEditor, "data-character-editor-section", "class:class-a").length, 0);
+    const refreshing = draw(choices, guidedBuilder, false, "edit", "skills", null, true);
+    const retainedPage = byAttribute(refreshing, "data-character-editor-section", "skills")[0];
+    assert.equal(retainedPage.getAttribute("aria-busy"), "true");
+    assert.equal(retainedPage.getAttribute("inert"), "");
+    assert.match(visibleText(refreshing), /Refreshing character choices/);
+    assert.equal(byAttribute(retainedPage, "data-rule-choice-key", pending[0].choiceKey).length, 1);
+    assert.equal(byAttribute(editor, "data-editor-choice-notification", completed.choiceKey).length, 0);
+    assert.equal(byAttribute(editor, "data-editor-choice-notification", unavailable.choiceKey).length, 0);
+    assert.equal(byAttribute(editor, "data-editor-choice-notification", exhausted.choiceKey).length, 0);
+    assert.equal(byAttribute(editor, "data-rule-choice-key", pending[0].choiceKey).length, 1);
+    assert.match(visibleText(byAttribute(editor, "data-rule-choice-key", exhausted.choiceKey)[0]), /No unused options/);
+    assert.equal(byAttribute(editor, "data-rule-choice-key", equipment.choiceKey).length, 0);
+    const editorReplacement = byAttribute(skills, "data-rule-choice-key", pending[1].choiceKey)[0];
+    byTag(editorReplacement, "select")[0].value = "option-a";
+    byTag(editorReplacement, "button").find(button => button.textContent === "Choose").dispatchEvent({ type: "click" });
+    assert.deepEqual(saved, [pending[1].choiceKey, "option-a"]);
+    assert.equal(byClass(draw([completed]), "dd-editor-notification").length, 0);
+    assert.equal(byClass(draw(choices, guidedBuilder, true), "dd-editor-notification").length, 0);
 
     const review = draw(choices, { ...guidedBuilder, open: true, activeSection: "review" });
     assert.match(visibleText(review), /Outstanding Character Selections/);
@@ -1630,8 +1677,8 @@ test("ordinary sheet keeps outstanding choices compact and opens Guided Setup re
     byTag(replacement, "select")[0].value = "option-a";
     byTag(replacement, "button").find(button => button.textContent === "Choose").dispatchEvent({ type: "click" });
     assert.deepEqual(saved, [pending[1].choiceKey, "option-a"]);
-    assert.equal(byAttribute(draw(pending.slice(0, 1)), "data-sheet-mode-control",
-        "outstanding-selections")[0].textContent, "1 outstanding selection");
+    const one = byAttribute(draw(pending.slice(0, 1)), "data-sheet-mode-control", "edit")[0];
+    assert.equal(byAttribute(one, "data-editor-notification-count", "1").length, 1);
 });
 
 test("Guided Setup renders Rules Core choices and delegates the selected value without interpreting it", () => {
@@ -1794,9 +1841,10 @@ test("effective Ability projection is separate from Character-owned base Ability
         guidedBuilder,
         null,
         mechanics,
-        handlers
+        { ...handlers, editorSection: "abilities" }
     );
-    const strength = byAttribute(rendered, "data-ability-key", "strength")[0];
+    const strength = byAttribute(byAttribute(rendered, "data-character-editor-section", "abilities")[0],
+        "data-ability-key", "strength")[0];
     assert.equal(strength.getAttribute("data-effective-ability-state"), "resolved");
     assert.match(visibleText(strength), /18/);
     assert.match(visibleText(strength), /Base input: 12/);
@@ -1904,13 +1952,17 @@ test("legacy combat placeholder renderer is removed in favor of generalized mech
 
 test("backend-supplied Proficiency Bonus is promoted into the top stat strip without duplication", () => {
     const rendered = render("actions", {
-        combatFundamentals: [mechanical("proficiency-bonus", "Proficiency Bonus", "+3")]
+        combatFundamentals: [mechanical("proficiency-bonus", "Proficiency Bonus", "+3")],
+        training: [mechanical("proficiency.bonus", "Proficiency Bonus", "+3"),
+            mechanical("training.armor.light", "Light Armor", "Proficient")]
     });
     const resolved = byAttribute(rendered, "data-mechanic-key", "proficiency-bonus");
     const card = byClass(rendered, "dd-stat--proficiency")[0];
-    assert.equal(resolved.length, 1);
+    assert.equal(resolved.length, 0);
+    assert.equal(byAttribute(rendered, "data-mechanic-key", "proficiency.bonus").length, 1);
+    assert.equal(byAttribute(rendered, "data-mechanic-key", "training.armor.light").length, 1);
     assert.ok(card);
-    assert.equal(walk(card).includes(resolved[0]), true);
+    assert.equal(walk(card).includes(byAttribute(rendered, "data-mechanic-key", "proficiency.bonus")[0]), true);
     assert.match(visibleText(card), /Proficiency Bonus/);
     assert.match(visibleText(card), /\+3/);
     assert.equal(byAttribute(rendered, "data-unimplemented-mechanic", "proficiency").length, 0);
@@ -2303,4 +2355,28 @@ test("ordinary roll uses native condition selection and does not invent missing 
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(calls.length, 1);
     assert.match(result.textContent, /player-declared roll mode/);
+});
+
+
+test("Warlock configuration obligations count categories, not unspent invocation points", async () => {
+    const { buildEditorNavigation, editorPendingCount, editorPagePendingCount } =
+        await import("../.test-dist/ui/character-editor-model.js");
+    const advancement = { occurrences: [{ occurrenceId: "warlock-one", conceptKey: "class.warlock",
+        kind: "class", displayName: "Warlock" }, { occurrenceId: "fighter-one", conceptKey: "class.fighter",
+        kind: "class", displayName: "Fighter" }] };
+    const mechanics = { nativeClassConfiguration: { status: "incomplete", issues: [],
+        requirements: ["advancement.class.warlock.patron", "advancement.class.warlock.pact",
+            "advancement.class.warlock.invocations:4", "advancement.class.warlock.invocations:4",
+            "advancement.class.fighter.subclass"] } };
+    const pages = buildEditorNavigation(builder, advancement, mechanics);
+    assert.equal(editorPendingCount(pages, mechanics), 3);
+    const warlock = pages.find(page => page.id === "class:warlock-one");
+    assert.equal(editorPagePendingCount(warlock, new Set()), 3);
+    assert.equal(warlock.classRequirements.find(value => value.key === "warlock.invocations").detail,
+        "4 unspent invocation points");
+    assert.equal(pages.find(page => page.id === "class:fighter-one").classRequirements.length, 0);
+    for (const status of ["resolved", "unavailable", "invalid"]) {
+        const next = { nativeClassConfiguration: { ...mechanics.nativeClassConfiguration, status } };
+        assert.equal(editorPendingCount(buildEditorNavigation(builder, advancement, next), next), 0);
+    }
 });

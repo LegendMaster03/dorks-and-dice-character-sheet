@@ -324,6 +324,13 @@ function appendCompetencyDetails(
     competency: CompetencyView,
     control: CompetencyRankControlOptions
 ): void {
+    const description = competency.description?.filter(text => text.trim().length > 0) ?? [];
+    if (description.length > 0) {
+        const use = createElement("section", "dd-training-use-description");
+        for (const paragraph of description)
+            use.append(createElement("p", "dd-training-use-description__text", paragraph));
+        body.append(use);
+    }
     const stateFacts = createElement("dl", "dd-competency-facts");
     const native = competency.key.startsWith("competency.");
     if (!native) appendFact(stateFacts, "Training / Proficiency",
@@ -335,9 +342,11 @@ function appendCompetencyDetails(
     const level = effective === undefined
         ? competency.supportsRanks === true ? "-" : undefined
         : String(effective) + (native && competency.trainingDependency ? " (provisional)" : "");
-    appendFact(stateFacts, native ? "Level" : "Ranks",
-        native && level !== undefined && competency.maximumLevel !== undefined &&
-            !competency.trainingDependency ? `${level} / ${competency.maximumLevel}` : level);
+    const resolvedLevel = native && level !== undefined && !competency.trainingDependency
+        ? [competency.levelName?.trim(), competency.maximumLevel !== undefined
+            ? `${level} / ${competency.maximumLevel}` : level].filter(Boolean).join(" · ")
+        : level;
+    appendFact(stateFacts, native ? "Level" : "Ranks", resolvedLevel);
     if (native) {
         appendFact(stateFacts, "Resolution", competency.trainingDependency);
     }
@@ -398,9 +407,46 @@ function appendCompetencyDetails(
 
     const sources = native ? renderSourceAttributionDisclosure(competency.sourceAttributions) : null;
     if (sources !== null) body.append(sources);
+    if (!native) appendLevelAdjustment(body, competency, control);
+}
+
+// Character editing is separate from the gameplay disclosure and Guided Setup.
+// Keep each adjustment collapsed in normal document flow inside the editor.
+export function renderCompetencyLevelAdjustments(
+    entries: readonly CompetencyView[] | undefined,
+    control: CompetencyRankControlOptions
+): HTMLElement | null {
+    if (control.readOnly === true || control.onSetRank === undefined) return null;
+    const candidates = (entries ?? []).filter(entry =>
+        entry.key.startsWith("competency.") && !entry.isFamily &&
+        entry.supportsRanks === true && !!entry.rankInputKey)
+        .sort((left, right) => left.label.localeCompare(right.label));
+    if (candidates.length === 0) return null;
+    const card = createSectionCard("Competency Levels", "dd-support-card dd-competency-level-adjustments");
+    card.setAttribute("data-competency-level-adjustments", "true");
+    card.append(createElement("p", "dd-competency-empty",
+        "Manual adjustments add levels to the benefits supplied by character mechanics."));
+    for (const competency of candidates) {
+        const disclosure = createElement("details", "dd-competency-level-adjustment");
+        disclosure.setAttribute("data-competency-level-adjustment", competency.key);
+        const summary = createElement("summary", "dd-competency-level-adjustment__summary");
+        summary.append(renderSummaryRow(competency));
+        const body = createElement("div", "dd-competency-level-adjustment__body");
+        appendLevelAdjustment(body, competency, control);
+        disclosure.append(summary, body);
+        card.append(disclosure);
+    }
+    return card;
+}
+
+function appendLevelAdjustment(
+    body: HTMLElement,
+    competency: CompetencyView,
+    control: CompetencyRankControlOptions
+): void {
     const rankEditor = renderRankEditor(competency, control);
     if (rankEditor !== null) {
-        appendSection(body, native ? "Manual level adjustment" : "Ranks", rankEditor);
+        appendSection(body, competency.key.startsWith("competency.") ? "Manual level adjustment" : "Ranks", rankEditor);
     } else if (competency.key.startsWith("competency.") &&
         competency.supportsRanks === true && control.readOnly !== true &&
         competency.rankInputKey && control.onSetRank !== undefined) {
@@ -414,7 +460,6 @@ function appendCompetencyDetails(
         }
         appendSection(body, "Manual level adjustment", unavailable);
     }
-
 }
 
 function appendRelationshipFacts(
@@ -503,7 +548,7 @@ function renderRankEditor(
             const parsed = parseRank(input.value, maximum);
             if (parsed === null) {
                 input.setCustomValidity(
-                    `Ranks must be a whole number from 0 through ${maximum}.`);
+                    `${competency.key.startsWith("competency.") ? "Additional levels" : "Ranks"} must be a whole number from 0 through ${maximum}.`);
                 input.reportValidity();
                 return;
             }
@@ -558,7 +603,8 @@ function parseRank(value: string, maximum: number): number | null {
 }
 
 function hasCompetencyBreakout(competency: CompetencyView): boolean {
-    return competency.ranks !== undefined
+    return (competency.description?.some(text => text.trim().length > 0) ?? false)
+        || competency.ranks !== undefined
         || competency.key.startsWith("competency.") && typeof competency.effectiveValue === "number"
         || competency.key.startsWith("competency.") && (competency.sourceAttributions?.length ?? 0) > 0
         || competency.governingAbility !== undefined
