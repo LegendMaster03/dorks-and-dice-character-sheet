@@ -215,7 +215,7 @@ function renderCampaignContext(
         createElement(
             "p",
             "dd-harvesting-field__help",
-            "This Character belongs to more than one campaign. Choose the campaign for this Harvesting or Crafting attempt."));
+            "Choose the campaign for the attempt and its helper roster. Harvesting uses the native rules; campaign-specific Harvesting overrides are not supported."));
     return card;
 }
 
@@ -338,7 +338,7 @@ function renderCreatureSelection(
         appendFact(
             facts,
             "Harvesting skill",
-            state.table.competencyDisplayName);
+            state.table.skillDisplayName);
         if (state.table.creatureSize !== null) {
             appendFact(facts, "Size", state.table.creatureSize);
         }
@@ -406,13 +406,13 @@ function renderHarvestingInputs(
             "The same character performs both Assessment and Carving"));
     card.append(sameActor);
 
-    const competency = state.table?.competencyDisplayName ?? "the associated skill";
+    const skill = state.table?.skillDisplayName ?? "the associated skill";
     card.append(createElement(
         "p",
         "dd-harvesting-field__help",
         state.sameActor
-            ? `The same character is doing both jobs, so both checks use disadvantage. Assessment uses Intelligence + ${competency}; Carving uses Dexterity + ${competency}.`
-            : `Assessment uses Intelligence + ${competency}; Carving uses Dexterity + ${competency}.`));
+            ? `The same character is doing both jobs, so both checks use disadvantage. Assessment uses Intelligence + ${skill}; Carving uses Dexterity + ${skill}.`
+            : `Assessment uses Intelligence + ${skill}; Carving uses Dexterity + ${skill}.`));
     return card;
 }
 
@@ -467,10 +467,16 @@ function renderHelperInputs(
 
             if (helper.resolutionStatus === "loading") {
                 row.append(createInlineState("Loading helper Character…", "loading"));
-            } else if (helper.resolutionStatus === "error") {
+            }
+            if (helper.source === "campaign-character" &&
+                (helper.resolutionStatus !== "ready" ||
+                    helper.resolvedSkillKey !== state.table?.skillKey)) {
                 row.append(createInlineState(
-                    "Helper Character data is incomplete. Enter the values below manually.",
+                    "Refresh this helper for the current Harvesting Skill, or select manual entry.",
                     "warning"));
+                row.append(createButton("Refresh Helper", "dd-button dd-button--ghost",
+                    () => void handlers.setHelperCharacter(index, helper.characterId ?? null),
+                    readOnly || !state.table));
             }
         }
 
@@ -480,20 +486,20 @@ function renderHelperInputs(
                 value => handlers.updateHelper(
                     index,
                     { ...helper, proficiencyBonus: value ?? 0 }),
-                readOnly,
+                readOnly || helper.source === "campaign-character",
                 0));
         row.append(booleanField(
             "Proficient with the required skill",
             helper.isProficient,
             value => handlers.updateHelper(index, { ...helper, isProficient: value }),
-            readOnly));
+            readOnly || helper.source === "campaign-character"));
         row.append(booleanField(
             "Participated for the entire duration",
             helper.participatedForEntireDuration !== false,
             value => handlers.updateHelper(
                 index,
                 { ...helper, participatedForEntireDuration: value }),
-            readOnly));
+            readOnly || helper.resolutionStatus === "loading"));
         row.append(createButton(
             "Remove Helper",
             "dd-button dd-button--ghost",

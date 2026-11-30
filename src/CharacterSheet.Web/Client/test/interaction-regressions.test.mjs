@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { createInitialState } from "../.test-dist/app-state.js";
 import { createApplication } from "../.test-dist/render-lifecycle.js";
 import { createHarvestingCraftingWorkflow } from "../.test-dist/features/harvesting/harvesting-workflow.js";
+import { resolveHarvestingHelperTraining, isHarvestingHelperCurrent } from "../.test-dist/features/harvesting/harvesting-workflow-core.js";
 import { getGuidedBuilderSectionStates } from "../.test-dist/ui/sheet-model.js";
 import { readHarvestAward } from "../.test-dist/features/harvesting/harvesting-award-receipt.js";
 
@@ -60,8 +61,8 @@ test("Harvesting draft edits do not replace the action target before Calculate H
         source: sourceAttribution,
         creatureType: "beast",
         creatureTypeDisplayName: "Beast",
-        competencyKey: "skill.survival",
-        competencyDisplayName: "Survival",
+        skillKey: "skill.survival",
+        skillDisplayName: "Survival",
         components: [{
             key: "hide",
             displayName: "Hide",
@@ -215,8 +216,8 @@ test("invalid Harvesting component drafts still surface validation immediately",
                 source: sourceAttribution,
                 creatureType: "beast",
                 creatureTypeDisplayName: "Beast",
-                competencyKey: "skill.survival",
-                competencyDisplayName: "Survival",
+                skillKey: "skill.survival",
+                skillDisplayName: "Survival",
                 components: [{
                     key: "hide",
                     displayName: "Hide",
@@ -407,4 +408,94 @@ test("advancement choices use preview-only drafts and cancel discards them", asy
         assert.equal(requests.at(-1).body.selectedOptions, undefined);
         assert.equal(build.progressionEntries[0].level, 1);
     } finally { globalThis.window = previousWindow; }
+});
+
+
+test("Harvesting helpers use exact native Skill proficiency and do not treat not proficient as proficient", () => {
+    const mechanics = training => ({
+        combatFundamentals: [{ key: "proficiency.standard", label: "Proficiency bonus", effectiveValue: 3 }],
+        competencies: { entries: [
+            { key: "skill.survival", training },
+            { key: "competency.survival", training: "proficient" },
+            { key: "skill.tracking", training: "proficient" }
+        ]}
+    });
+    assert.deepEqual(resolveHarvestingHelperTraining(mechanics("proficient"), "skill.survival"),
+        { proficiencyBonus: 3, isProficient: true });
+    assert.deepEqual(resolveHarvestingHelperTraining(mechanics("not proficient"), "skill.survival"),
+        { proficiencyBonus: 3, isProficient: false });
+    assert.equal(resolveHarvestingHelperTraining(mechanics(undefined), "skill.survival"), null);
+    assert.equal(resolveHarvestingHelperTraining(mechanics("proficient"), "competency.survival"), null);
+    assert.equal(resolveHarvestingHelperTraining(mechanics("proficient"), "skill.arcana"), null);
+    assert.equal(resolveHarvestingHelperTraining({ competencies: mechanics("proficient").competencies }, "skill.survival"), null);
+});
+
+
+test("Campaign helper proficiency is usable only for the exact resolved Harvesting Skill", () => {
+    const helper = { source: "campaign-character", resolutionStatus: "ready",
+        resolvedSkillKey: "skill.survival", proficiencyBonus: 3, isProficient: true };
+    assert.equal(isHarvestingHelperCurrent(helper, "skill.survival"), true);
+    assert.equal(isHarvestingHelperCurrent(helper, "skill.arcana"), false);
+    assert.equal(isHarvestingHelperCurrent({ ...helper, resolutionStatus: "loading" }, "skill.survival"), false);
+    assert.equal(isHarvestingHelperCurrent({ ...helper, resolutionStatus: "error" }, "skill.survival"), false);
+    assert.equal(isHarvestingHelperCurrent({ ...helper, source: "manual" }, "skill.arcana"), true);
+});
+
+
+test("Campaign helper roster uses native harvesting rules and changing the Skill requires refresh", async () => {
+    const { application, workflow } = createWorkflowHarness();
+    const campaignId = "campaign-a";
+    const table = { source: sourceAttribution, creatureType: "beast", creatureTypeDisplayName: "Beast",
+        skillKey: "skill.survival", skillDisplayName: "Survival",
+        components: [{ key: "hide", displayName: "Hide", componentDc: 5, quantity: 1, origin: null }],
+        creatureSize: "Medium" };
+    const setState = patch => application.dispatch({ type: "harvesting-crafting-updated",
+        state: { ...application.getState().harvestingCrafting, ...patch } }, { render: false });
+    setState({ scopeCampaignId: campaignId, campaignCharacters: [{ characterId: "helper-a", name: "Helper" }],
+        table, tableStatus: "ready", tableRequest: { creatureType: "beast" },
+        harvestOrder: ["hide"], assessmentResult: 10, carvingResult: 10, creatureSize: "Medium" });
+    workflow.addHelper();
+    const previousFetch = globalThis.fetch;
+    const previousWindow = globalThis.window;
+    const outcomes = [];
+    const fetcher = async (url, init) => {
+        const path = String(url);
+        if (path.endsWith("/presentation")) return Response.json({ advancement: {}, mechanics: {
+            combatFundamentals: [{ key: "proficiency.standard", label: "Proficiency bonus", effectiveValue: 3 }],
+            competencies: { entries: [{ key: "skill.survival", training: "not proficient" }] }
+        } });
+        if (path.endsWith("/api/native-rules/ruleset")) return Response.json({
+            contractVersion: 1, rulesetId: "first-party-001", fingerprint: "a".repeat(64),
+            capabilities: { harvestingResolution: "type-monster-manual-edits" }
+        });
+        if (path.endsWith("/harvesting/outcome")) {
+            outcomes.push(JSON.parse(init.body));
+            return Response.json({ table, harvestingResult: 21, components: [] });
+        }
+        throw Error("Unexpected request: " + path);
+    };
+    globalThis.fetch = fetcher;
+    globalThis.window = { fetch: fetcher };
+    try {
+        await workflow.setHelperCharacter(0, "helper-a");
+        const helper = application.getState().harvestingCrafting.helpers[0];
+        assert.equal(helper.resolutionStatus, "ready");
+        assert.equal(helper.isProficient, false);
+        assert.equal(helper.resolvedSkillKey, "skill.survival");
+        await workflow.evaluate();
+        assert.equal(outcomes.length, 1);
+        assert.equal(outcomes[0].helpers[0].isProficient, false);
+        assert.equal(outcomes[0].helpers[0].proficiencyBonus, 3);
+        assert.equal(application.getState().harvestingCrafting.outcomeStatus, "ready");
+        setState({ table: { ...table, skillKey: "skill.arcana", skillDisplayName: "Arcana" },
+            outcome: null, outcomeStatus: "idle" });
+        await workflow.evaluate();
+        assert.equal(outcomes.length, 1);
+        assert.equal(application.getState().harvestingCrafting.outcomeStatus, "error");
+        await workflow.setHelperCharacter(0, null);
+        const manual = application.getState().harvestingCrafting.helpers[0];
+        assert.equal(manual.source, "manual");
+        assert.equal(manual.proficiencyBonus, 0);
+        assert.equal(manual.isProficient, false);
+    } finally { globalThis.fetch = previousFetch; globalThis.window = previousWindow; }
 });

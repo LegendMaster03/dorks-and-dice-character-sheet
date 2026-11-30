@@ -83,6 +83,10 @@ var harvestingCatalog = harvesting.GetCatalog(catalog.Fingerprint);
 Ensure(harvestingCatalog.Source.Provider == "Loot Tavern",
     "Native Loot Tavern attribution was not retained.");
 var beast = harvestingCatalog.CreatureTypes.Single(t => t.Key == "beast");
+foreach (var creatureType in harvestingCatalog.CreatureTypes)
+    Ensure(catalog.TryGetById(creatureType.SkillKey, out var skill) &&
+        skill?.Category == "skill" && skill.Name == creatureType.SkillDisplayName,
+        "Harvesting must reference the canonical native Skill: " + creatureType.Key);
 Ensure(beast.DefaultComponents.Any(c => c.Key == "pelt"),
     "The real native Harvesting table is incomplete.");
 var harvestTable = harvesting.Resolve(new NativeHarvestingTableRequest(
@@ -151,23 +155,53 @@ Ensure(gateway.LastSelectedOptions.SequenceEqual(knownOptions),
 // The real native catalog must reach the existing family/composite renderer
 // as structure, even when individual numerical totals remain unresolved.
 var training = withOptions.Mechanics!.Competencies!;
-foreach (var familyId in new[] { "skill.perform", "skill.profession" })
+// Compare the consumer against the actual authoritative catalog, not a
+// fixed inventory of Skill names or a specific revision's family structure.
+var nativeSkills = new List<NativeRuleEntity>();
+foreach (var category in new[] { "skill", "skill-family" })
 {
-    var family = training.Entries.Single(item => item.Key == familyId);
-    Ensure(family.IsFamily && family.PresentationCategory == "skill" &&
-        family.ChildCompetencyKeys?.Count > 0 && family.RankInputKey is null,
-        "Native skill family was flattened or made independently rankable: " + familyId);
-    Ensure(training.Entries.Where(item => item.Family == familyId && !item.IsFamily)
-        .Select(item => item.Key).Order().SequenceEqual(family.ChildCompetencyKeys!.Order()),
-        "Native family membership did not survive the Sheet projection: " + familyId);
+    for (var offset = 0; offset < catalog.CountByCategory(category); offset += 100)
+        nativeSkills.AddRange(catalog.Search(category: category, offset: offset, limit: 100).Items);
 }
-var perception = training.Relationships!.Single(item => item.ParentKey == "skill.perception");
-Ensure(perception.ComponentKeys.SequenceEqual(new[] { "skill.listen", "skill.spot" }) &&
-    perception.Composition == "arithmetic-mean",
-    "Native Perception lost its independently ranked children.");
-Ensure(training.Entries.Single(item => item.Key == "skill.listen").SupportsRanks == true &&
-    training.Entries.Single(item => item.Key == "skill.perception").SupportsRanks == false,
-    "Native child and composite rank controls were not preserved.");
+var projectedSkills = training.Entries.Where(item => item.PresentationCategory == "skill").ToArray();
+Ensure(nativeSkills.Count > 0 && projectedSkills.Select(item => item.Key).Order()
+    .SequenceEqual(nativeSkills.Select(item => item.Id).Order()),
+    "The Sheet Skill inventory differs from the authoritative native catalog.");
+foreach (var sourceSkill in nativeSkills)
+{
+    var row = projectedSkills.Single(item => item.Key == sourceSkill.Id);
+    var definition = sourceSkill.Definition;
+    Ensure(row.Label == sourceSkill.Name, "Skill display name did not survive projection: " + sourceSkill.Id);
+    if (sourceSkill.Category == "skill-family")
+    {
+        var members = nativeSkills.Where(item =>
+            item.Definition.TryGetProperty("family", out var familyRef) &&
+            familyRef.ValueKind == JsonValueKind.String && familyRef.GetString() == sourceSkill.Id)
+            .Select(item => item.Id).Order().ToArray();
+        Ensure(row.IsFamily && row.RankInputKey is null &&
+            (row.ChildCompetencyKeys ?? []).Order().SequenceEqual(members) &&
+            projectedSkills.Where(item => item.Family == sourceSkill.Id && !item.IsFamily)
+                .Select(item => item.Key).Order().SequenceEqual(members),
+            "Native Skill family structure did not survive projection: " + sourceSkill.Id);
+        continue;
+    }
+    Ensure(!row.IsFamily, "A native Skill was projected as a taxonomy family: " + sourceSkill.Id);
+    if (definition.TryGetProperty("defaultAbility", out var ability))
+        Ensure(row.GoverningAbility == ability.GetString(),
+            "Native Skill governing ability did not survive projection: " + sourceSkill.Id);
+    if (definition.TryGetProperty("childSkills", out var children))
+    {
+        var expected = children.EnumerateArray().Select(child => child.GetString()!).ToArray();
+        var relationship = training.Relationships!.Single(item => item.ParentKey == sourceSkill.Id);
+        Ensure(row.SupportsRanks == false && relationship.ComponentKeys.SequenceEqual(expected) &&
+            relationship.Composition == definition.GetProperty("composition").GetProperty("operation").GetString(),
+            "Native composite relationship did not survive projection: " + sourceSkill.Id);
+        Ensure(expected.All(id => projectedSkills.Single(item => item.Key == id).SupportsRanks == true),
+            "Native composite children lost independent rank controls: " + sourceSkill.Id);
+    }
+    else
+        Ensure(row.SupportsRanks == true, "Native independent Skill lost rank controls: " + sourceSkill.Id);
+}
 
 #if PILLAR2_PHASE5_ORIGIN
 // This job must use the *Phase 5* Rules Core branch, not the currently

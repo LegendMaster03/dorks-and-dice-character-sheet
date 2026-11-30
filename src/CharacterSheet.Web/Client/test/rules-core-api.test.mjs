@@ -23,13 +23,13 @@ const procedure = { assessment: {}, carving: {}, helpers: {} };
 const catalog = {
     contractVersion: 1, rulesetId: "first-party-001", fingerprint,
     source, procedure, creatureTypes: [
-        { key: "dragon", displayName: "Dragon", competencyKey: "competency.survival",
-          competencyDisplayName: "Survival", defaultComponents: [] }
+        { key: "dragon", displayName: "Dragon", skillKey: "skill.survival",
+          skillDisplayName: "Survival", defaultComponents: [] }
     ]
 };
 const table = {
     source, creatureType: "dragon", creatureTypeDisplayName: "Dragon",
-    competencyKey: "competency.survival", competencyDisplayName: "Survival",
+    skillKey: "skill.survival", skillDisplayName: "Survival",
     components: [{ key: "scale", displayName: "Scale", componentDc: 5,
         quantity: null, origin: "base" }],
     creatureConceptKey: null, creatureDisplayName: null, creatureSize: null,
@@ -63,6 +63,7 @@ test("native Harvesting catalog uses the authenticated Sheet gateway and pinned 
     const calls = [];
     const response = await loadHarvestingRules(environment, simulated(calls));
     assert.equal(response.creatureTypes[0].key, "dragon");
+    assert.equal(response.creatureTypes[0].skillKey, "skill.survival");
     assert.equal(calls.length, 2);
     assert.ok(calls.every(c => c.path.includes("/api/upstream/api/native-rules/")));
     assert.match(calls[1].path, /fingerprint=a{64}/);
@@ -78,6 +79,7 @@ test("native Harvesting table and outcome preserve edits, helpers, and ordered c
     const resolved = await resolveHarvestingTable(environment,
         { creatureType: "dragon", manualEdits: edits }, null, fetcher);
     assert.equal(resolved.components[0].key, "scale");
+    assert.equal(resolved.skillKey, "skill.survival");
     const outcome = await resolveHarvestingOutcome(environment, {
         table: { creatureType: "dragon", manualEdits: edits },
         assessmentResult: 12, carvingResult: 15, sameActor: false,
@@ -113,4 +115,26 @@ test("retired Harvesting endpoints are never requested", async () => {
     await resolveHarvestingTable(environment, { creatureType: "dragon" },
         null, simulated(calls));
     assert.ok(calls.every(x => !x.path.includes("/api/rules/")));
+});
+
+
+test("Harvesting transport rejects missing canonical Skill identities rather than guessing", async () => {
+    const old = { ...table, skillKey: undefined, skillDisplayName: undefined,
+        competencyKey: "competency.survival", competencyDisplayName: "Survival" };
+    const fetcher = async (url, options) => {
+        const path = String(url);
+        if (path.includes("/api/native-rules/harvesting?"))
+            return Response.json({ ...catalog, creatureTypes: [old] });
+        if (path.endsWith("/harvesting/resolve")) return Response.json(old);
+        if (path.endsWith("/harvesting/outcome"))
+            return Response.json({ table: old, harvestingResult: 20, components: [] });
+        return simulated([])(url, options);
+    };
+    const invalid = error => error instanceof RulesCoreApiError && error.status === 502;
+    await assert.rejects(() => loadHarvestingRules(environment, fetcher), invalid);
+    await assert.rejects(() => resolveHarvestingTable(environment, { creatureType: "dragon" }, null, fetcher), invalid);
+    await assert.rejects(() => resolveHarvestingOutcome(environment, {
+        table: { creatureType: "dragon" }, assessmentResult: 12, carvingResult: 8,
+        sameActor: false, harvestOrderComponentKeys: ["scale"]
+    }, null, fetcher), invalid);
 });

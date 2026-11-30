@@ -2095,7 +2095,7 @@ test("Harvesting totals reach the workflow on input before another control reren
         catalog: { procedure: { helpers: { maximumByCreatureSize: { Medium: 2 } } }, source: { workDisplayName: "Fixture" }, creatureTypes: [{ key: "beast", displayName: "Beast" }] },
         tableStatus: "ready", table: { source: {}, creatureSize: null, components: [
             { key: "antenna", displayName: "Antenna", componentDc: 5, quantity: null }
-        ], competencyDisplayName: "Survival" },
+        ], skillDisplayName: "Survival" },
         creatureType: "beast", tableRequest: { creatureType: "beast" },
         harvestOrder: ["antenna"] };
     const workflow = { close() {}, setMode() {}, setSourceKind() {}, setCreatureSize(value) { state.creatureSize = value; },

@@ -28,6 +28,7 @@ import {
 import { applyInventoryTransaction } from "../../character-state-api.js";
 import { readHarvestAward, storeHarvestAward, clearCompletedHarvestAward, type HarvestAwardRecord } from "./harvesting-award-receipt.js";
 import { loadCharacterPresentation } from "../../character-presentation-api.js";
+import type { CharacterMechanicsView } from "../../ui/character-mechanics.js";
 import { loadHostedCampaignContext } from "../../campaign-context-api.js";
 import type { RoutineStateWorkflow } from "../../core/application/routine-state-workflow.js";
 import type { PresentationWorkflow } from "../../core/application/presentation-workflow.js";
@@ -35,6 +36,35 @@ import {
     normalizeD20RollMode,
     rollD20
 } from "../../dice/roll-selection.js";
+
+// Read the exact resolved native Skill identity and proficiency status. In
+// particular, "not proficient" is not a positive proficiency grant.
+export function resolveHarvestingHelperTraining(
+    mechanics: CharacterMechanicsView | null | undefined,
+    skillKey: string | undefined
+): { proficiencyBonus: number; isProficient: boolean } | null {
+    if (!skillKey?.startsWith("skill.")) return null;
+    const skill = mechanics?.competencies?.entries.find(value => value.key === skillKey);
+    const training = skill?.training?.trim().toLowerCase();
+    if (training !== "proficient" && training !== "not proficient") return null;
+    const proficiency = mechanics?.combatFundamentals?.find(value =>
+        value.key === "proficiency.standard" || value.key === "proficiency-bonus"
+        || value.label.trim().toLowerCase() === "proficiency bonus");
+    const raw = proficiency?.effectiveValue;
+    const normalized = typeof raw === "string" ? raw.trim().replace(/^\+/, "") : raw;
+    const bonus = typeof normalized === "number" ? normalized
+        : typeof normalized === "string" && /^\d+$/.test(normalized) ? Number(normalized) : NaN;
+    if (!Number.isInteger(bonus) || bonus < 0 || bonus > 1000) return null;
+    return { proficiencyBonus: bonus, isProficient: training === "proficient" };
+}
+
+export function isHarvestingHelperCurrent(
+    helper: HarvestingHelperUiState,
+    skillKey: string
+): boolean {
+    return helper.source !== "campaign-character" ||
+        (helper.resolutionStatus === "ready" && helper.resolvedSkillKey === skillKey);
+}
 
 export interface HarvestingCraftingWorkflow {
     open(): void;
@@ -540,8 +570,8 @@ export function createHarvestingCraftingWorkflow(
             source: catalog.source,
             creatureType: definition.key,
             creatureTypeDisplayName: definition.displayName,
-            competencyKey: definition.competencyKey,
-            competencyDisplayName: definition.competencyDisplayName,
+            skillKey: definition.skillKey,
+            skillDisplayName: definition.skillDisplayName,
             components: definition.defaultComponents.map(component => ({ ...component })),
             creatureConceptKey: null,
             creatureDisplayName: null,
@@ -607,9 +637,11 @@ export function createHarvestingCraftingWorkflow(
 
     // Helper identities come from the selected campaign context. Failure to
     // fetch the roster leaves manual helper entry available.
+    // Campaign membership selects the roster, not a campaign-specific rules override.
+    // Native harvesting always uses the authoritative first-party procedure.
     async function ensureCampaignContext(campaignId: string | null): Promise<void> {
         if (campaignId === null) {
-            update(state => ({
+            update(state => state.scopeCampaignId !== campaignId ? state : ({
                 ...state,
                 campaignContextStatus: "idle",
                 campaignCharacters: []
@@ -617,14 +649,14 @@ export function createHarvestingCraftingWorkflow(
             return;
         }
 
-        update(state => ({
+        update(state => state.scopeCampaignId !== campaignId ? state : ({
             ...state,
             campaignContextStatus: "loading",
             campaignCharacters: []
         }));
         try {
             const context = await loadHostedCampaignContext(environment, campaignId);
-            update(state => ({
+            update(state => state.scopeCampaignId !== campaignId ? state : ({
                 ...state,
                 campaignContextStatus: "ready",
                 campaignCharacters: context.characters.map(character => ({
@@ -634,21 +666,13 @@ export function createHarvestingCraftingWorkflow(
                 message: undefined
             }));
         } catch (error) {
-            update(state => ({
+            update(state => state.scopeCampaignId !== campaignId ? state : ({
                 ...state,
                 campaignContextStatus: "error",
                 campaignCharacters: [],
                 message: `Campaign helper roster could not be loaded. Manual helper entry remains available. ${requestErrorMessage(error)}`
             }));
         }
-    }
-
-    function numericMechanicalValue(value: unknown): number | null {
-        if (typeof value === "number" && Number.isFinite(value)) return value;
-        if (typeof value !== "string") return null;
-        const normalized = value.trim().replace(/^\+/, "");
-        if (!/^-?\d+$/.test(normalized)) return null;
-        return Number.parseInt(normalized, 10);
     }
 
     // Resolve the helper's displayed training and proficiency from that
@@ -668,6 +692,9 @@ export function createHarvestingCraftingWorkflow(
                     characterId: null,
                     displayName: null,
                     source: "manual",
+                    resolvedSkillKey: undefined,
+                    proficiencyBonus: 0,
+                    isProficient: false,
                     resolutionStatus: "idle"
                 };
                 return {
@@ -682,8 +709,14 @@ export function createHarvestingCraftingWorkflow(
         }
 
         const normalized = characterId.trim();
+        const skillKey = state.table?.skillKey;
+        const campaignId = state.scopeCampaignId;
         const selected = state.campaignCharacters.find(
             character => character.characterId === normalized);
+        if (!campaignId || !selected || !skillKey) {
+            update(current => ({ ...current, message: "Choose a character from the current campaign roster and resolve the Harvesting table." }));
+            return;
+        }
         update(current => {
             const helpers = [...current.helpers];
             helpers[index] = {
@@ -691,31 +724,25 @@ export function createHarvestingCraftingWorkflow(
                 characterId: normalized,
                 displayName: selected?.name ?? "Campaign Character",
                 source: "campaign-character",
+                resolvedSkillKey: undefined,
+                proficiencyBonus: 0,
+                isProficient: false,
                 resolutionStatus: "loading"
             };
             return { ...current, helpers, outcomeStatus: "idle", outcome: null };
         });
 
+        const pending = application.getState().harvestingCrafting.helpers[index];
+        const matches = (current: HarvestingCraftingUiState) =>
+            current.helpers[index] === pending && current.table?.skillKey === skillKey &&
+            current.scopeCampaignId === campaignId;
+
         try {
             const presentation = await loadCharacterPresentation(environment, normalized);
-            const mechanics = presentation.mechanics;
-            const proficiency = mechanics?.combatFundamentals?.find(value =>
-                value.key === "proficiency.standard"
-                || value.key === "proficiency-bonus"
-                || value.label.trim().toLowerCase() === "proficiency bonus");
-            const proficiencyBonus = numericMechanicalValue(proficiency?.effectiveValue);
-            const competencyKey = application.getState().harvestingCrafting.table?.competencyKey;
-            const competency = competencyKey === undefined
-                ? undefined
-                : mechanics?.competencies?.entries.find(value =>
-                    value.key === competencyKey
-                    || value.identityKey === competencyKey.replace(/^competency\./, ""));
-            const training = competency?.training?.trim().toLowerCase();
-            const isProficient = training !== undefined
-                && (training.includes("proficient") || training.includes("trained"));
-
-            if (proficiencyBonus === null || competency === undefined) {
+            const training = resolveHarvestingHelperTraining(presentation.mechanics, skillKey);
+            if (training === null) {
                 update(current => {
+                    if (!matches(current)) return current;
                     const helpers = [...current.helpers];
                     helpers[index] = {
                         ...helpers[index]!,
@@ -724,18 +751,19 @@ export function createHarvestingCraftingWorkflow(
                     return {
                         ...current,
                         helpers,
-                        message: "The selected campaign Character does not expose enough resolved helper mechanics. Enter the helper values manually."
+                        message: "The selected campaign Character does not expose enough resolved helper mechanics. Select manual helper entry to enter values."
                     };
                 });
                 return;
             }
 
             update(current => {
+                if (!matches(current)) return current;
                 const helpers = [...current.helpers];
                 helpers[index] = {
                     ...helpers[index]!,
-                    proficiencyBonus,
-                    isProficient,
+                    ...training,
+                    resolvedSkillKey: skillKey,
                     resolutionStatus: "ready"
                 };
                 return {
@@ -748,6 +776,7 @@ export function createHarvestingCraftingWorkflow(
             });
         } catch (error) {
             update(current => {
+                if (!matches(current)) return current;
                 const helpers = [...current.helpers];
                 helpers[index] = {
                     ...helpers[index]!,
@@ -826,8 +855,7 @@ export function createHarvestingCraftingWorkflow(
         try {
             const table = await resolveHarvestingTable(
                 environment,
-                request,
-                state.scopeCampaignId);
+                request);
             update(current => ({
                 ...current,
                 tableStatus: "ready",
@@ -868,8 +896,7 @@ export function createHarvestingCraftingWorkflow(
         try {
             const table = await resolveHarvestingTable(
                 environment,
-                request,
-                state.scopeCampaignId);
+                request);
             const availableKeys = new Set(table.components.map(component => component.key));
             const retainedOrder = previousOrder.filter(key => availableKeys.has(key));
             const retainedKeys = new Set(retainedOrder);
@@ -1030,6 +1057,14 @@ export function createHarvestingCraftingWorkflow(
             }));
             return;
         }
+        if (state.helpers.some(helper => !isHarvestingHelperCurrent(helper, state.table!.skillKey))) {
+            update(current => ({
+                ...current,
+                outcomeStatus: "error",
+                message: "Refresh campaign helpers for the current Harvesting Skill or select manual helper entry."
+            }));
+            return;
+        }
         if (state.assessmentResult === null || state.carvingResult === null) {
             update(current => ({
                 ...current,
@@ -1072,9 +1107,13 @@ export function createHarvestingCraftingWorkflow(
                         isAssessmentParticipant: helper.isAssessmentParticipant,
                         isCarvingParticipant: helper.isCarvingParticipant
                     }))
-                },
-                state.scopeCampaignId);
-            update(current => ({
+                });
+            // A changed rules snapshot must not silently apply old helper training.
+            if (outcome.table.skillKey !== state.table.skillKey)
+                throw new Error("The required Harvesting Skill changed. Resolve the table again.");
+            update(current => current.outcomeStatus !== "loading" ||
+                current.tableRequest !== state.tableRequest || current.helpers !== state.helpers
+                ? current : ({
                 ...current,
                 outcomeStatus: "ready",
                 outcome,
@@ -1261,6 +1300,10 @@ export function createHarvestingCraftingWorkflow(
                 ...state,
                 open: true,
                 scopeCampaignId: campaignId,
+                helpers: campaignId === state.scopeCampaignId ? state.helpers :
+                    state.helpers.filter(helper => helper.source !== "campaign-character"),
+                outcomeStatus: campaignId === state.scopeCampaignId ? state.outcomeStatus : "idle",
+                outcome: campaignId === state.scopeCampaignId ? state.outcome : null,
                 message: undefined
             }));
             const screen = application.getState().screen;
@@ -1285,10 +1328,10 @@ export function createHarvestingCraftingWorkflow(
                 const scoped = {
                     ...state,
                     scopeCampaignId: campaignId,
-                    campaignContextStatus: campaignId === null
-                        ? "idle" as const
-                        : state.campaignContextStatus,
-                    campaignCharacters: campaignId === null ? [] : state.campaignCharacters
+                    helpers: campaignId === state.scopeCampaignId ? state.helpers :
+                        state.helpers.filter(helper => helper.source !== "campaign-character"),
+                    campaignContextStatus: campaignId === null ? "idle" as const : "loading" as const,
+                    campaignCharacters: []
                 };
                 const harvesting = state.sourceKind === "creature-type"
                     ? selectCreatureType(scoped, state.creatureType)
