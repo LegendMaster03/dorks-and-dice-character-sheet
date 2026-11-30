@@ -480,9 +480,19 @@ def run_browser():
                 disclosure.locator("summary").first.click()
             level_fact = disclosure.locator(".dd-competency-fact").filter(
                 has=page.get_by_text("Level", exact=True))
-            expect(level_fact.locator("dd")).to_have_text("6 / 6")
-            expect(disclosure.locator('input[type="number"]')).to_have_attribute("max", "6")
+            expect(level_fact.locator("dd")).to_have_text("Grandmaster · 6 / 6")
+            expect(disclosure.locator('input[type="number"]')).to_have_count(0)
             snapshot("functional-e-competency-level-and-cap")
+            page.locator('[data-sheet-mode-control="edit"]').click()
+            editor = page.locator('[data-character-editor-overlay="true"]')
+            expect(editor).to_be_visible()
+            adjustment = editor.locator('[data-competency-level-adjustment="competency.cooking"]')
+            adjustment.locator("summary").click()
+            expect(adjustment.locator('input[type="number"]')).to_have_attribute("max", "6")
+            expect(adjustment.locator('input[type="number"]')).to_have_value("6")
+            snapshot("functional-e-competency-editor-level-and-cap")
+            editor.get_by_role("button", name="Done", exact=True).click()
+            expect(editor).to_have_count(0)
             request(page, "competency-clear-allocation", ranks_url + "/competencyRank?" +
                     urlencode({"key": "competency.cooking"}), "DELETE", expected=200)
             cleared = next(x for x in presentation("competency-cleared")["competencies"]["entries"]

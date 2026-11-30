@@ -1904,13 +1904,17 @@ test("legacy combat placeholder renderer is removed in favor of generalized mech
 
 test("backend-supplied Proficiency Bonus is promoted into the top stat strip without duplication", () => {
     const rendered = render("actions", {
-        combatFundamentals: [mechanical("proficiency-bonus", "Proficiency Bonus", "+3")]
+        combatFundamentals: [mechanical("proficiency-bonus", "Proficiency Bonus", "+3")],
+        training: [mechanical("proficiency.bonus", "Proficiency Bonus", "+3"),
+            mechanical("training.armor.light", "Light Armor", "Proficient")]
     });
     const resolved = byAttribute(rendered, "data-mechanic-key", "proficiency-bonus");
     const card = byClass(rendered, "dd-stat--proficiency")[0];
-    assert.equal(resolved.length, 1);
+    assert.equal(resolved.length, 0);
+    assert.equal(byAttribute(rendered, "data-mechanic-key", "proficiency.bonus").length, 1);
+    assert.equal(byAttribute(rendered, "data-mechanic-key", "training.armor.light").length, 1);
     assert.ok(card);
-    assert.equal(walk(card).includes(resolved[0]), true);
+    assert.equal(walk(card).includes(byAttribute(rendered, "data-mechanic-key", "proficiency.bonus")[0]), true);
     assert.match(visibleText(card), /Proficiency Bonus/);
     assert.match(visibleText(card), /\+3/);
     assert.equal(byAttribute(rendered, "data-unimplemented-mechanic", "proficiency").length, 0);

@@ -400,7 +400,7 @@ function appendCompetencyDetails(
 
     const sources = native ? renderSourceAttributionDisclosure(competency.sourceAttributions) : null;
     if (sources !== null) body.append(sources);
-    appendLevelAdjustment(body, competency, control);
+    if (!native) appendLevelAdjustment(body, competency, control);
 }
 
 // Character editing is separate from the gameplay disclosure and Guided Setup.
@@ -439,7 +439,7 @@ function appendLevelAdjustment(
 ): void {
     const rankEditor = renderRankEditor(competency, control);
     if (rankEditor !== null) {
-        appendSection(body, native ? "Manual level adjustment" : "Ranks", rankEditor);
+        appendSection(body, competency.key.startsWith("competency.") ? "Manual level adjustment" : "Ranks", rankEditor);
     } else if (competency.key.startsWith("competency.") &&
         competency.supportsRanks === true && control.readOnly !== true &&
         competency.rankInputKey && control.onSetRank !== undefined) {

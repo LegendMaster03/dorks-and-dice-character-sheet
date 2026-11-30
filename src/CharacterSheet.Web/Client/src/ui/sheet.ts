@@ -284,7 +284,7 @@ export function renderCharacterWorkspace(
     competenciesColumn.setAttribute("aria-label", "Competencies");
     competenciesColumn.append(renderCompetenciesCard(
         broaderCompetencyPresentation,
-        { readOnly: true }));
+        competencyRankControls));
 
     const stage = createElement("div", "dd-sheet__stage");
     stage.append(renderCombatSummaryBand(
