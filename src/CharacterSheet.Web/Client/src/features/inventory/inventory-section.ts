@@ -169,6 +169,14 @@ export function renderInventorySection(
                 renderOccurrenceStateSummary(occurrence, routine));
             if (occurrence.ruleConceptKey === null)
                 detail.append(createElement("p", "dd-inventory-caption", "Custom item; mechanics require adjudication."));
+            else {
+                const reference = routine.references[occurrence.id];
+                if (reference?.status !== "resolved") {
+                    const display = reference ? toRuleReferenceDisplay(reference) : undefined;
+                    detail.append(createElement("p", "dd-inventory-caption",
+                        display ? display.value + (display.detail ? " — " + display.detail : "") : "Item reference is not resolved."));
+                }
+            }
             const occurrenceMechanics = renderItemOccurrenceMechanics(metadata);
             if (occurrenceMechanics !== null) detail.append(occurrenceMechanics);
             if (editable) {
@@ -570,9 +578,9 @@ function inventoryOccurrenceLabel(
     const reference = routine.references[occurrenceId];
     const base = occurrence.ruleConceptKey === null
         ? (occurrence.customName ?? "Unnamed custom item")
-        : reference === undefined
-            ? occurrence.ruleConceptKey
-            : toRuleReferenceDisplay(reference).value;
+        : reference?.status === "resolved"
+            ? toRuleReferenceDisplay(reference).value
+            : occurrence.ruleConceptKey;
     const matching = occurrences.filter(value =>
         occurrence.ruleConceptKey === null
             ? value.ruleConceptKey === null && value.customName === occurrence.customName
@@ -596,7 +604,11 @@ function appendInventoryMechanicsPresentation(
     mechanics: InventoryMechanicsView | undefined
 ): void {
     const rendered = renderInventoryMechanics(mechanics);
-    if (rendered !== null) target.append(rendered);
+    if (rendered !== null) {
+        const details = createElement("details", "dd-inventory-supplemental");
+        details.append(createElement("summary", undefined, "Inventory mechanics"), rendered);
+        target.append(details);
+    }
 }
 
 function renderInventoryChooser(
