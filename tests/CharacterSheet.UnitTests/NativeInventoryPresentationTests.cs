@@ -38,6 +38,19 @@ public sealed class NativeInventoryPresentationTests
         Assert.Null(NativeInventoryPresentation.Read(node, [Item]));
     }
 
+    [Fact]
+    public void ItemClassificationDoesNotClaimEquipmentQualification()
+    {
+        var node = Result();
+        var projected = node["items"]![0]!.AsObject();
+        projected.Remove("equipmentTypeId");
+        projected.Remove("equipmentCategory");
+        projected["inventoryCategory"] = "weapon";
+        var facts = Assert.Single(NativeInventoryPresentation.Read(node, [Item])!.ItemOccurrences!).Facts!;
+        Assert.Contains(facts, fact => fact.Key == "item-type" && fact.Value == "weapon");
+        Assert.DoesNotContain(facts, fact => fact.Key is "equipment-type" or "equipment-category");
+    }
+
     private static JsonObject Result() => JsonNode.Parse("""
         {"status":"resolved","carriedWeightPounds":6,"items":[
           {"occurrenceId":"00000000-0000-0000-0000-000000000001",

@@ -184,6 +184,21 @@ var unavailable = await NativeCharacterPresentationBridge.ProjectAsync(
     gateway, build, unknown, CancellationToken.None);
 Ensure(unavailable.Mechanics?.Inventory?.Carrying?.Carried?.Value == "Unavailable",
     "Unknown carried item mass was silently treated as zero.");
+var plateId = Guid.NewGuid();
+var expanded = itemState with { InventoryItemOccurrences = [
+    new(plateId, "baseitem.plate-armor", now),
+    new(Guid.NewGuid(), "item.backpack", now),
+    new(Guid.NewGuid(), "baseitem.arrow", now, Quantity: 3)
+] };
+var expandedProjection = await NativeCharacterPresentationBridge.ProjectAsync(
+    gateway, build, expanded, CancellationToken.None);
+Ensure(expandedProjection.Mechanics?.Inventory?.Carrying?.Carried?.Value == "70.15 lb",
+    "Expanded native SRD inventory did not preserve fractional ammunition weight.");
+var plateFacts = expandedProjection.Mechanics?.Inventory?.ItemOccurrences?
+    .Single(item => item.OccurrenceId == plateId).Facts;
+Ensure(plateFacts?.Any(fact => fact.Key == "item-type" && fact.Value == "armor") == true &&
+    plateFacts?.Any(fact => fact.Key == "equipment-type") == false,
+    "Physical armor classification must not assert an unreviewed qualification link.");
 Console.WriteLine("Exact native inventory occurrence and carrying contract passed.");
 #endif
 

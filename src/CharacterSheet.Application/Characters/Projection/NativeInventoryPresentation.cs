@@ -42,12 +42,18 @@ public static class NativeInventoryPresentation
                 facts.Add(new("equipment-category", "Equipment category", Text(item, "equipmentCategory")!));
                 facts.Add(new("equipment-type", "Equipment type", type));
             }
+            // Classification is a physical inventory fact. Only the separate
+            // equipment type link above represents the qualification taxonomy.
+            if (!facts.Any(fact => fact.Key == "equipment-category") &&
+                Text(item, "inventoryCategory") is "weapon" or "armor" or "shield" or "tool" or
+                    "ammunition" or "focus" or "gear" or "trade-good" or "food" or "tack")
+                facts.Add(new("item-type", "Item category", Text(item, "inventoryCategory")!));
             if (item["requiresAttunement"] is JsonValue attunement && attunement.TryGetValue<bool>(out var required))
                 facts.Add(new("requires-attunement", "Requires attunement", required ? "Yes" : "No"));
             if (Text(item, "status") == "partial")
                 facts.Add(new("item-mechanics-status", "Item facts", "Partially resolved"));
             var attribution = occurrence.RuleConceptKey is not null &&
-                facts.Any(fact => fact.Key is "weight" or "equipment-category" or "requires-attunement")
+                facts.Any(fact => fact.Key is "weight" or "equipment-category" or "item-type" or "requires-attunement")
                 ? new SourceAttributionPresentationView[] {
                     new("native-item:" + occurrence.RuleConceptKey, "Native item definition",
                         Detail: occurrence.RuleConceptKey) } : null;
