@@ -1607,9 +1607,10 @@ test("Edit Character notifications route outstanding choices to their editor sec
         openGuidedBuilder(section) { destination = section; },
         rules: { ...handlers.rules, setChoice(key, value) { saved = [key, value]; } }
     };
-    const draw = (choices, guided = guidedBuilder, readOnly = false, mode = "view") =>
+    const draw = (choices, guided = guidedBuilder, readOnly = false, mode = "view", editorSection, advancement = null) =>
         renderCharacterWorkspace(character, configuredBuilder, routine([], {}, readOnly),
-            "actions", readOnly, mode, guided, null, { ruleChoices: choices }, choiceHandlers);
+            "actions", readOnly, mode, guided, advancement, { ruleChoices: choices },
+            { ...choiceHandlers, editorSection, selectEditorSection(section) { destination = section; } });
     const unavailable = { ...pending[0], choiceKey: "unavailable", state: "source-unavailable" };
     const equipment = { ...pending[0], choiceKey: "equipment", kind: "starting-equipment" };
     const choices = [...pending, completed];
@@ -1621,11 +1622,29 @@ test("Edit Character notifications route outstanding choices to their editor sec
     edit.dispatchEvent({ type: "click" });
     assert.equal(destination, "edit");
     assert.equal(byAttribute(ordinary, "data-sheet-mode-control", "outstanding-selections").length, 0);
-    const editor = draw([...choices, unavailable, equipment], guidedBuilder, false, "edit");
+    const editor = draw([...choices, unavailable, equipment], guidedBuilder, false, "edit", "skills");
     const skills = byAttribute(editor, "data-character-editor-section", "skills")[0];
-    const abilities = byAttribute(editor, "data-character-editor-section", "abilities")[0];
     assert.equal(byAttribute(skills, "data-editor-notification-count", "2").length, 1);
-    assert.equal(byAttribute(abilities, "data-editor-notification-count", "1").length, 1);
+    assert.equal(byAttribute(editor, "data-character-editor-section", "abilities").length, 0);
+    const abilitiesNav = byAttribute(editor, "data-character-editor-navigation", "abilities")[0];
+    assert.equal(byAttribute(abilitiesNav, "data-editor-notification-count", "1").length, 1);
+    abilitiesNav.dispatchEvent({ type: "click" });
+    assert.equal(destination, "abilities");
+    const abilityEditor = draw(choices, guidedBuilder, false, "edit", destination);
+    assert.equal(byAttribute(abilityEditor, "data-character-editor-section", "skills").length, 0);
+    assert.equal(byAttribute(abilityEditor, "data-rule-choice-key", pending[2].choiceKey).length, 1);
+    const multiclass = { occurrences: [
+        { occurrenceId: "class-a", conceptKey: "class.a", kind: "class", displayName: "Class A" },
+        { occurrenceId: "class-b", conceptKey: "class.b", kind: "class", displayName: "Class B" }
+    ] };
+    const classChoice = { ...pending[0], choiceKey: "class-option", kind: "single-select", sourceConceptKey: "class.b" };
+    const classEditor = draw([classChoice], guidedBuilder, false, "edit", "class:class-b", multiclass);
+    assert.equal(byAttribute(classEditor, "data-rule-choice-key", classChoice.choiceKey).length, 1);
+    assert.equal(byAttribute(byAttribute(classEditor, "data-character-editor-navigation", "class")[0],
+        "data-editor-notification-count", "1").length, 1);
+    assert.equal(byAttribute(byAttribute(classEditor, "data-character-editor-navigation", "class:class-b")[0],
+        "data-editor-notification-count", "1").length, 1);
+    assert.equal(byAttribute(classEditor, "data-character-editor-section", "class:class-a").length, 0);
     assert.equal(byAttribute(editor, "data-editor-choice-notification", completed.choiceKey).length, 0);
     assert.equal(byAttribute(editor, "data-editor-choice-notification", unavailable.choiceKey).length, 0);
     assert.equal(byAttribute(editor, "data-rule-choice-key", equipment.choiceKey).length, 0);
@@ -1808,9 +1827,10 @@ test("effective Ability projection is separate from Character-owned base Ability
         guidedBuilder,
         null,
         mechanics,
-        handlers
+        { ...handlers, editorSection: "abilities" }
     );
-    const strength = byAttribute(rendered, "data-ability-key", "strength")[0];
+    const strength = byAttribute(byAttribute(rendered, "data-character-editor-section", "abilities")[0],
+        "data-ability-key", "strength")[0];
     assert.equal(strength.getAttribute("data-effective-ability-state"), "resolved");
     assert.match(visibleText(strength), /18/);
     assert.match(visibleText(strength), /Base input: 12/);

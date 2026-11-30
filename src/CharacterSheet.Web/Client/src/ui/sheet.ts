@@ -221,7 +221,7 @@ export function renderCharacterWorkspace(
     const topRow = createElement("div", "dd-sheet__top-row");
     topRow.append(renderCoreStats(
         builder,
-        structuralEditing,
+        false,
         readOnly,
         mechanics,
         {
@@ -540,7 +540,9 @@ function renderCharacterEditorOverlay(
             case "abilities": {
                 const grid = createElement("div", "dd-core-stats__abilities dd-guided-builder__ability-grid");
                 for (const definition of ABILITY_SCORE_DEFINITIONS)
-                    grid.append(renderAbilityScoreCard(definition, builder, true, false, handlers.structural));
+                    grid.append(renderAbilityScoreCard(definition, builder, true, false, handlers.structural,
+                        mechanics?.abilityValues?.find(value => value.key === definition.key),
+                        findAbilitySavingThrow(mechanics?.savingThrows, definition)));
                 content.push(grid);
                 break;
             }

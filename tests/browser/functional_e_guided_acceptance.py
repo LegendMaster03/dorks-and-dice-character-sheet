@@ -489,6 +489,7 @@ def run_browser():
             page.locator('[data-sheet-mode-control="edit"]').click()
             editor = page.locator('[data-character-editor-overlay="true"]')
             expect(editor).to_be_visible()
+            editor.locator('[data-character-editor-navigation="competencies"]').click()
             adjustment = editor.locator('[data-competency-level-adjustment="competency.cooking"]')
             adjustment.locator("summary").click()
             expect(adjustment.locator('input[type="number"]')).to_have_attribute("max", "6")

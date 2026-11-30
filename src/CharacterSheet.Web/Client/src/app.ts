@@ -22,6 +22,7 @@ import { createApplication } from "./render-lifecycle.js";
 import { parseCharacterSheetRoute } from "./routes.js";
 import { createButton, createElement, createInlineState, createStateCard } from "./ui/components.js";
 import { renderCharacterHeader, renderCharacterWorkspace } from "./ui/sheet.js";
+import { buildEditorNavigation, editorChoices, actionableEditorChoice } from "./ui/character-editor-model.js";
 import { GUIDED_BUILDER_SECTIONS, type SheetSection, type GuidedBuilderSection } from "./ui/sheet-model.js";
 import { createGuidedAbilityDrafts } from "./features/abilities/ability-stats.js";
 import { createEstablishmentReviewReader } from "./features/guided/establishment-review.js";
@@ -398,9 +399,15 @@ function renderWorkspace(
                 `[data-sheet-section-tab="${section}"]`),
             editorSection: state.editorSection,
             selectEditorSection: section => application.dispatch({ type: "character-editor-section-selected", section }),
-            enterEditMode: () => dispatchAndFocus(
-                { type: "sheet-edit-entered" },
-                '[data-sheet-mode-control="view"]'),
+            enterEditMode: () => {
+                const current = application.getState();
+                const mechanics = current.presentation.status === "ready" ? current.presentation.mechanics : null;
+                const advancement = current.presentation.status === "ready" ? current.presentation.advancement : null;
+                const pages = buildEditorNavigation(current.builder, advancement, mechanics);
+                const pending = new Set(editorChoices(mechanics).filter(actionableEditorChoice).map(choice => choice.choiceKey));
+                const section = pages.find(page => page.choiceKeys.some(key => pending.has(key)))?.id ?? pages[0]?.id;
+                dispatchAndFocus({ type: "sheet-edit-entered", section }, '[data-character-editor-overlay] button');
+            },
             leaveEditMode: () => dispatchAndFocus(
                 { type: "sheet-edit-exited" },
                 '[data-sheet-mode-control="edit"]'),

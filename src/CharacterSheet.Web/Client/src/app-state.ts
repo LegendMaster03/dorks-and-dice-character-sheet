@@ -373,7 +373,7 @@ export type CharacterSheetAction =
     | { type: "presentation-load-failed"; requestId: number; message: string }
     | { type: "starting-equipment-preview-loaded"; requestId: number; preview: import("./features/inventory/starting-equipment-api.js").NativeStartingEquipmentPreview }
     | { type: "starting-equipment-preview-failed"; requestId: number; message: string }
-    | { type: "sheet-edit-entered" }
+    | { type: "sheet-edit-entered"; section?: string }
     | { type: "sheet-edit-exited" }
     | { type: "character-editor-section-selected"; section: string }
     | { type: "guided-builder-opened" }
@@ -479,7 +479,7 @@ export function reduceAppState(
         case "sheet-edit-entered":
             if (canEditStructuralConfiguration(screen, builder)) {
                 sheetMode = "edit";
-                editorSection = undefined;
+                editorSection = action.section;
                 guidedBuilder = { ...guidedBuilder, open: false, returnSheetMode: "view" };
                 builder = {
                     ...builder,
