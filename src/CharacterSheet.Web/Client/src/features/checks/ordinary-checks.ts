@@ -43,27 +43,26 @@ export function ordinaryCheckTargets(mechanics: CharacterMechanicsView | null): 
     if (numeric(initiative?.effectiveValue))
         result.push({ key: "initiative", label: initiative.label, modifier: initiative.effectiveValue,
             appliesTo: "ability-check", ability: "dexterity" });
-    for (const competency of mechanics?.competencies?.entries ?? []) {
-        // A family is a container, not an individual check. Unresolved native
-        // training and unknown ability values do not become a zero modifier.
-        const isCompetency = competency.key.startsWith("competency.");
-        const modifier = isCompetency ? competency.activityCheckModifier : competency.effectiveValue;
-        if (!competency.isFamily && numeric(modifier))
-            result.push({ key: "training:" + competency.key,
-                label: competency.label + (isCompetency ? " activity check" : "") +
-                    (competency.formattedValue?.endsWith(" (baseline)") ? " (baseline)" : ""),
-                modifier, appliesTo: "ability-check",
-                ability: isCompetency ? competency.activityCheckAbility : competency.governingAbility });
+    for (const skill of mechanics?.competencies?.entries ?? []) {
+        // Competency levels are persistent advancement, not generic checks.
+        // Their activity calculations belong to the applicable procedure.
+        // Families and unresolved Skill modifiers are not roll targets.
+        if (skill.key.startsWith("skill.") && !skill.isFamily && numeric(skill.effectiveValue))
+            result.push({ key: "training:" + skill.key,
+                label: skill.label +
+                    (skill.formattedValue?.endsWith(" (baseline)") ? " (baseline)" : ""),
+                modifier: skill.effectiveValue, appliesTo: "ability-check",
+                ability: skill.governingAbility });
     }
     return result;
 }
 
-/** A task ability is contextual, never a separately saved character statistic. */
+/** A Skill task ability is contextual, never a separately saved character statistic. */
 export function taskCheckEntries(mechanics: CharacterMechanicsView | null): readonly CompetencyView[] {
     return mechanics?.competencies?.entries.filter(entry =>
         !entry.isFamily && !entry.childCompetencyKeys?.length &&
         !mechanics?.competencies?.relationships?.some(relation => relation.parentKey === entry.key) &&
-        (entry.key.startsWith("competency.") || entry.key.startsWith("skill."))) ?? [];
+        entry.key.startsWith("skill.")) ?? [];
 }
 
 export function renderContextualCheck(
@@ -75,7 +74,7 @@ export function renderContextualCheck(
 ): HTMLElement {
     const panel = createElement("section", "dd-contextual-check");
     panel.setAttribute("data-contextual-check", ordinary?.key ?? "training:" + task?.key);
-    const name = ordinary?.label ?? (task!.label + (task!.key.startsWith("competency.") ? " activity check" : ""));
+    const name = ordinary?.label ?? task!.label;
     const heading = createElement("h3", "dd-contextual-check__heading", name);
     const modifier = ordinary === undefined ? undefined :
         createElement("span", "dd-contextual-check__modifier",
@@ -215,7 +214,7 @@ export function attachContextualChecks(
         const target = ordinary.get(key);
         const task = trainingKey === undefined ? undefined : tasks.get(trainingKey);
         if (!target && !task) return;
-        const label = target?.label ?? task!.label + " activity check";
+        const label = target?.label ?? task!.label;
         const button = createButton(value.textContent ?? "", "dd-contextual-roll-trigger", () => {
             if (popover.matches(":popover-open") && invoker === button) {
                 popover.hidePopover();
@@ -261,10 +260,10 @@ export function attachContextualChecks(
     }
     const initiative = shell.querySelector<HTMLElement>(".dd-combat-band__initiative .dd-quick-mechanic .dd-stat__value");
     if (initiative) bind(initiative, "initiative");
-    for (const row of shell.querySelectorAll<HTMLElement>("[data-skill-id], [data-competency-id]")) {
-        const id = row.dataset.skillId ?? row.dataset.competencyId;
-        if (!id) continue;
-        const value = row.querySelector<HTMLElement>(".dd-skill-row__value, .dd-competency-row__state");
+    for (const row of shell.querySelectorAll<HTMLElement>("[data-skill-id]")) {
+        const id = row.dataset.skillId;
+        if (!id?.startsWith("skill.")) continue;
+        const value = row.querySelector<HTMLElement>(".dd-skill-row__value");
         if (value) bind(value, "training:" + id, id);
     }
 }
