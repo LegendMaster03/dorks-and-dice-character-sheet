@@ -4,6 +4,7 @@
  */
 import { formatMechanicalValue, type ActionAttackView } from "../../ui/character-mechanics.js";
 import { createButton, createElement, createInlineState } from "../../ui/components.js";
+import { D20_ROLL_MODES, formatD20Selection, rollD20, rollModeLabel, type D20RollMode } from "../../dice/roll-selection.js";
 import {
     appendSources, joinOptional, renderFacts, renderMechanicalValue
 } from "../../core/mechanics/mechanic-value.js";
@@ -39,7 +40,7 @@ const typeLabels: Readonly<Record<string, string>> = {
 };
 
 function typeLabel(type: string): string {
-    return typeLabels[type] ?? type.replace(/[-_]+/g, " ").replace(/\b\w/g, char => char.toUpperCase());
+    return (Object.hasOwn(typeLabels, type) ? typeLabels[type] : undefined) ?? type.replace(/[-_]+/g, " ").replace(/\b\w/g, char => char.toUpperCase());
 }
 
 function groupLabel(type: string): string {
@@ -76,7 +77,7 @@ export function renderActionsPresentation(
     const root = createElement("div", "dd-action-list");
     root.setAttribute("data-action-state", actions === undefined ? "unavailable" : "resolved");
     if (!actions?.length) {
-        root.append(createInlineState(actions === undefined ? "-" : "No actions available.", "neutral"));
+        root.append(createInlineState(actions === undefined ? "Action projection unavailable." : "No actions available.", "neutral"));
         return root;
     }
 
@@ -162,7 +163,7 @@ export function renderActionsPresentation(
                 row.append(name);
                 const a = entry.action;
                 row.append(cell(a.range ?? a.reach),
-                    cell(a.attackOrCheck ? formatMechanicalValue(a.attackOrCheck) : undefined, "dd-action-row__hit"),
+                    renderHitCell(entry, options),
                     cell(damage(a)));
                 if (critical) row.append(cell(joinOptional(a.criticalRange, a.criticalMultiplier, " / ")));
                 row.append(cell(a.notes?.join(" · "), "dd-action-row__notes"));
@@ -205,18 +206,77 @@ function damage(action: ActionAttackView): string | undefined {
     return joinOptional(action.damage, action.damageType, " ");
 }
 
-function renderActionName(entry: Entry, options: ActionPresentationOptions): HTMLElement {
-    const action = entry.action;
-    const root = createElement("div", "dd-action-name");
+/**
+ * Only an explicitly resolved native attack modifier and matching projection
+ * authorize an attack roll control. A DC, a display string or an unresolved
+ * calculation must never be treated as a modifier.
+ */
+function resolvedAttackRoll(entry: Entry, options: ActionPresentationOptions):
+    { modifier: number; mode: D20RollMode } | undefined {
+    const native = entry.native;
+    const modifier = entry.action.attackOrCheck;
+    if (options.readOnly !== false || native?.state !== "resolved" || !native.attackMechanicKey ||
+        native.attackMechanicKey !== modifier?.key || typeof modifier.effectiveValue !== "number" ||
+        !Number.isSafeInteger(modifier.effectiveValue)) return undefined;
+    const projected = options.projection?.mechanics?.find(value => value.mechanicKey === native.attackMechanicKey);
+    if (projected?.state !== "resolved" ||
+        (projected.kind !== "attack-bonus" && projected.kind !== "spell-attack") ||
+        projected.numericValue !== modifier.effectiveValue) return undefined;
+    const mode = native.attackResolution?.rollMode?.trim().toLowerCase() as D20RollMode | undefined;
+    if (mode === undefined || !D20_ROLL_MODES.includes(mode)) return undefined;
+    return { modifier: modifier.effectiveValue, mode };
+}
+
+function renderHitCell(entry: Entry, options: ActionPresentationOptions): HTMLTableCellElement {
+    const value = entry.action.attackOrCheck;
+    const displayed = value ? formatMechanicalValue(value) : undefined;
+    const roll = resolvedAttackRoll(entry, options);
+    if (roll === undefined) return cell(displayed, "dd-action-row__hit");
+
+    const result = createElement("td", "dd-action-row__hit");
     const detail = createElement("section", "dd-action-detail");
-    detail.id = "dd-action-detail-" + ++detailSequence;
+    detail.id = "dd-action-roll-" + ++detailSequence;
     detail.setAttribute("popover", "auto");
     detail.setAttribute("role", "group");
-    detail.setAttribute("aria-label", action.name + " details");
-    // Keep the contextual rule decorator's stable hook inside the top-layer card.
-    detail.setAttribute("data-action-key", action.key);
-    const trigger = createButton(action.name, "dd-action-name__button", () => {});
+    detail.setAttribute("aria-label", entry.action.name + " attack roll");
+    const trigger = createButton(displayed ?? String(roll.modifier), "dd-contextual-roll-trigger dd-action-roll-trigger", () => {});
+    trigger.setAttribute("data-action-roll", entry.action.key);
+    trigger.setAttribute("aria-label", "Roll " + entry.action.name);
+    bindActionPopover(trigger, detail);
+    const heading = createElement("div", "dd-action-detail__heading");
+    heading.append(createElement("h4", undefined, entry.action.name + " Attack Roll"), closeActionPopover(detail));
+    const outcome = createElement("p", "dd-contextual-check__result");
+    outcome.setAttribute("role", "status");
+    outcome.setAttribute("data-action-roll-result", entry.action.key);
+    const controls = createElement("div", "dd-contextual-check__actions");
+    const addRoll = (label: string, mode: D20RollMode, declared: boolean): void => {
+        const button = createButton(label, "dd-button " + (declared ? "dd-button--secondary" : "dd-button--primary"), () => {
+            try {
+                const selection = rollD20(mode);
+                const total = selection.selected + roll.modifier;
+                if (!Number.isSafeInteger(total)) throw new Error("Attack total is outside the supported range.");
+                outcome.textContent = formatD20Selection(selection) +
+                    (roll.modifier >= 0 ? " + " : " − ") + Math.abs(roll.modifier) + " = " + total +
+                    (declared ? " (player-declared roll mode)" : "");
+            } catch (error) {
+                outcome.textContent = error instanceof Error ? error.message : "The attack roll could not be completed.";
+            }
+        });
+        button.setAttribute("data-action-roll-mode", declared ? mode : "automatic");
+        controls.append(button);
+    };
+    addRoll("Roll (" + rollModeLabel(roll.mode) + ")", roll.mode, false);
+    for (const mode of D20_ROLL_MODES) addRoll(rollModeLabel(mode), mode, true);
+    detail.append(heading, createElement("p", "dd-contextual-check__hint",
+        "Roll uses the projected roll mode. Other modes are player-declared. Compare the result with the target's defense separately."),
+        controls, outcome);
+    result.append(trigger, detail);
+    return result;
+}
+
+function bindActionPopover(trigger: HTMLButtonElement, detail: HTMLElement): void {
     trigger.setAttribute("popovertarget", detail.id);
+    trigger.setAttribute("aria-controls", detail.id);
     trigger.setAttribute("aria-haspopup", "true");
     trigger.setAttribute("aria-expanded", "false");
     detail.addEventListener("toggle", () => {
@@ -228,14 +288,34 @@ function renderActionName(entry: Entry, options: ActionPresentationOptions): HTM
         detail.style.right = "auto";
         detail.style.bottom = "auto";
         detail.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - detail.offsetWidth - 8)) + "px";
-        detail.style.top = Math.max(8, rect.bottom + detail.offsetHeight + 8 <= window.innerHeight
-            ? rect.bottom + 4 : rect.top - detail.offsetHeight - 4) + "px";
+        detail.style.top = Math.max(8, Math.min(
+            rect.bottom + detail.offsetHeight + 8 <= window.innerHeight
+                ? rect.bottom + 4 : rect.top - detail.offsetHeight - 4,
+            window.innerHeight - detail.offsetHeight - 8)) + "px";
     });
-    const heading = createElement("div", "dd-action-detail__heading");
+}
+
+function closeActionPopover(detail: HTMLElement): HTMLButtonElement {
     const close = createButton("Close", "dd-button dd-button--ghost", () => {});
     close.setAttribute("popovertarget", detail.id);
     close.setAttribute("popovertargetaction", "hide");
-    heading.append(createElement("h4", undefined, action.name), close);
+    return close;
+}
+
+function renderActionName(entry: Entry, options: ActionPresentationOptions): HTMLElement {
+    const action = entry.action;
+    const root = createElement("div", "dd-action-name");
+    const detail = createElement("section", "dd-action-detail");
+    detail.id = "dd-action-detail-" + ++detailSequence;
+    detail.setAttribute("popover", "auto");
+    detail.setAttribute("role", "group");
+    detail.setAttribute("aria-label", action.name + " details");
+    // Keep the contextual rule decorator's stable hook inside the top-layer card.
+    detail.setAttribute("data-action-key", action.key);
+    const trigger = createButton(action.name, "dd-action-name__button", () => {});
+    bindActionPopover(trigger, detail);
+    const heading = createElement("div", "dd-action-detail__heading");
+    heading.append(createElement("h4", undefined, action.name), closeActionPopover(detail));
     detail.append(heading);
     if (action.actionType) detail.append(createElement("span", "dd-action-card__type", typeLabel(entry.type)));
     if (action.attackOrCheck) detail.append(renderMechanicalValue(action.attackOrCheck, true));
@@ -261,9 +341,13 @@ function renderActionName(entry: Entry, options: ActionPresentationOptions): HTM
         const current = resource.currentValue;
         const spend = createButton("Spend " + cost + " " + resource.displayName,
             "dd-button dd-button--secondary",
-            () => options.onSpendResource!(resource.resourceKey, cost),
+            () => {
+                if (spend.disabled) return;
+                spend.disabled = true;
+                options.onSpendResource!(resource.resourceKey, cost);
+            },
             options.resourceMutationPending === true || current == null || current < cost
-                || entry.native?.state !== "resolved");
+                || entry.native?.state !== "resolved" || resource.state !== "resolved");
         detail.append(spend);
     }
     appendSources(detail, action.sourceAttributions);

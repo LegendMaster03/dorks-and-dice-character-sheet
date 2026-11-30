@@ -586,3 +586,48 @@ test("limited-use actions delegate explicit resource expenditure to the existing
         ...projection, resources: [{ ...projection.resources[0], currentValue: 0 }]
     }})).disabled, true);
 });
+
+test("unavailable action projection is distinct from a resolved empty action list", () => {
+    const unavailable = renderActionsPresentation(undefined);
+    const empty = renderActionsPresentation([]);
+    assert.equal(unavailable.getAttribute("data-action-state"), "unavailable");
+    assert.match(visibleText(unavailable), /Action projection unavailable/);
+    assert.equal(empty.getAttribute("data-action-state"), "resolved");
+    assert.match(visibleText(empty), /No actions available/);
+});
+
+test("attack roll controls consume the matching native modifier and explicit mode, not a DC or unresolved value", () => {
+    const actions = [{ key: "sword", name: "Longsword", actionType: "action",
+        attackOrCheck: mechanical("attack.sword", "Attack", "+8", { effectiveValue: 8 }) }];
+    const projection = {
+        actions: [{ actionKey: "sword", attackMechanicKey: "attack.sword", state: "resolved",
+            attackResolution: { rollMode: "advantage", targetStateKeys: [] } }],
+        mechanics: [{ mechanicKey: "attack.sword", displayName: "Attack", kind: "attack-bonus", state: "resolved", numericValue: 8 }]
+    };
+    const options = { projection, readOnly: false };
+    const rendered = renderActionsPresentation(actions, options);
+    const trigger = byAttribute(rendered, "data-action-roll", "sword")[0];
+    const automatic = byAttribute(rendered, "data-action-roll-mode", "automatic")[0];
+    assert.ok(trigger);
+    assert.equal(trigger.getAttribute("aria-controls"), trigger.getAttribute("popovertarget"));
+    assert.equal(automatic.textContent, "Roll (Advantage)");
+    assert.equal(byAttribute(rendered, "data-action-roll-mode", "emphasis").length, 1);
+    automatic.dispatchEvent({ type: "click" });
+    assert.match(visibleText(byAttribute(rendered, "data-action-roll-result", "sword")[0]), /Advantage.*\+ 8 = \d+/);
+    const noRoll = (input, control) => assert.equal(byAttribute(renderActionsPresentation(input, control),
+        "data-action-roll", "sword").length, 0);
+    noRoll(actions, { ...options, readOnly: true });
+    noRoll(actions, { ...options, projection: { ...projection, mechanics: [
+        { ...projection.mechanics[0], kind: "spell-save-dc" }
+    ] } });
+    noRoll(actions, { ...options, projection: { ...projection, mechanics: [
+        { ...projection.mechanics[0], state: "unresolved" }
+    ] } });
+    noRoll(actions, { ...options, projection: { ...projection, mechanics: [
+        { ...projection.mechanics[0], numericValue: 7 }
+    ] } });
+    noRoll(actions, { ...options, projection: { ...projection, actions: [
+        { ...projection.actions[0], attackResolution: { rollMode: "unknown", targetStateKeys: [] } }
+    ] } });
+    noRoll([{ ...actions[0], attackOrCheck: mechanical("attack.sword", "Attack", "+8") }], options);
+});

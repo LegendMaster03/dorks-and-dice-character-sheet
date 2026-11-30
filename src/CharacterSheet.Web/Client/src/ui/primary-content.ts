@@ -206,10 +206,13 @@ function sectionOverviewSummary(
 ): string {
     switch (section) {
         case "actions": {
-            const actions = mechanics?.actions?.length ?? 0;
-            const workflows = (mechanics?.checks?.length ?? 0)
-                + (mechanics?.procedures?.length ?? 0);
-            return `${formatOverviewCount(actions, "action")} · ${formatOverviewCount(workflows, "workflow")}`;
+            const actions = mechanics?.actions;
+            const checks = mechanics?.checks;
+            const procedures = mechanics?.procedures;
+            const workflows = checks === undefined && procedures === undefined
+                ? "Workflows unavailable" : formatOverviewCount((checks?.length ?? 0) + (procedures?.length ?? 0), "workflow");
+            const actionSummary = actions === undefined ? "Actions unavailable" : formatOverviewCount(actions.length, "action");
+            return `${actionSummary} · ${workflows}`;
         }
         case "spells": {
             const knownSpells = routine.state?.rulesInputs
