@@ -138,7 +138,18 @@ function render(): void {
             }
         }
     }
+    const previousInventory = appRoot.querySelector<HTMLElement>("[data-inventory-character]");
+    const nextInventory = content.querySelector<HTMLElement>("[data-inventory-character]");
+    const sameInventory = previousInventory && nextInventory &&
+        previousInventory.dataset.inventoryCharacter === nextInventory.dataset.inventoryCharacter && !nextEditor;
+    const previousSearch = sameInventory ? previousInventory.querySelector<HTMLInputElement>("[data-inventory-search]") : null;
+    const inventoryPopover = sameInventory
+        ? previousInventory.querySelector<HTMLElement>("[data-inventory-popover]:popover-open")?.dataset.inventoryPopover : undefined;
+    const inventoryFilter = sameInventory ? previousInventory.dataset.inventoryFilter : undefined;
+    const closedGroups = sameInventory ? Array.from(previousInventory.querySelectorAll<HTMLDetailsElement>(
+        "details[data-inventory-group]:not([open])")).map(group => group.dataset.inventoryGroup) : [];
     const focused = document.activeElement;
+    const restoreInventorySearchFocus = focused === previousSearch && previousSearch !== null;
     const wasEditorFocused = focused instanceof HTMLElement && previousEditor?.contains(focused);
     const returningFromAdvancement = !!previousEditor &&
         !!appRoot.querySelector("[data-player-advancement]") &&
@@ -148,6 +159,29 @@ function render(): void {
     const navScroll = previousEditor?.querySelector<HTMLElement>(".dd-character-editor-nav");
     const navPosition = navScroll ? { top: navScroll.scrollTop, left: navScroll.scrollLeft } : undefined;
     appRoot.replaceChildren(content);
+    if (sameInventory && nextInventory) {
+        const search = nextInventory.querySelector<HTMLInputElement>("[data-inventory-search]");
+        if (search && previousSearch) {
+            search.value = previousSearch.value;
+            search.dispatchEvent(new Event("input"));
+            if (restoreInventorySearchFocus) search.focus({ preventScroll: true });
+        }
+        if (inventoryFilter) nextInventory.querySelector<HTMLButtonElement>(
+            '[data-inventory-filter-option="' + CSS.escape(inventoryFilter) + '"]')?.click();
+        for (const group of closedGroups) {
+            if (group) {
+                const replacement = nextInventory.querySelector<HTMLDetailsElement>(
+                    '[data-inventory-group="' + CSS.escape(group) + '"]');
+                if (replacement) replacement.open = false;
+            }
+        }
+        if (inventoryPopover) {
+            const replacement = nextInventory.querySelector<HTMLElement>(
+                '[data-inventory-popover="' + CSS.escape(inventoryPopover) + '"]');
+            if (replacement && !replacement.closest("[hidden], details[data-inventory-group]:not([open])"))
+                replacement.showPopover();
+        }
+    }
     if (scrollTop !== undefined) {
         const body = nextEditor?.querySelector<HTMLElement>(".dd-character-editor-surface__body");
         if (body) body.scrollTop = scrollTop;

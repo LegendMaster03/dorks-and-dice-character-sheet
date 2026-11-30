@@ -580,10 +580,15 @@ public static class NativeCharacterPresentationBridge
         var suppressedSkillProficiencies = (state?.RulesInputs ?? [])
             .Where(input => input.Kind == CharacterRulesInputKinds.Training && input.BooleanValue == false &&
                 skillIds.Contains(input.Key)).Select(input => input.Key).ToArray();
+        var inventoryInput = !routineStateUnavailable && state is not null &&
+            ReadText(metadata["capabilities"], "inventoryProjection") == "occurrence-mass-v1"
+                ? NativeInventoryPresentation.CreateInput(state.InventoryItemOccurrences)
+                : null;
         var request = JsonSerializer.SerializeToElement(new
         {
             rulesetId,
             fingerprint,
+            inventoryOccurrences = inventoryInput,
             abilityScores = effectiveScores ?? abilities,
             abilityScoresAreBaseInputs = effectiveScores is null,
             includeProvisionalAbilityValues = true,
@@ -962,7 +967,10 @@ public static class NativeCharacterPresentationBridge
         var lifeFeatures = ReadLifeFeatures(savedSourceResult);
         var establishedFeatures = classFeatures is null && lifeFeatures is null
             ? null : (classFeatures ?? []).Concat(lifeFeatures ?? []).ToArray();
+        var inventory = inventoryInput is null || state is null ? null :
+            NativeInventoryPresentation.Read(projection["inventory"], state.InventoryItemOccurrences);
         var mechanics = new CharacterMechanicsPresentationView(
+            Inventory: inventory,
             Defenses: defenses.Count == 0 ? null : new DefenseGroupPresentationView(defenses,
                 defenses.Any(d => d.Key == "ac.normal") ? "ac.normal" : null),
             AbilityValues: abilityValues.Count == 0 ? null : abilityValues,
@@ -999,6 +1007,8 @@ public static class NativeCharacterPresentationBridge
             diagnosticCodes.Add("construct:operating-movement-unresolved");
         if (routineStateUnavailable) diagnosticCodes.Add("missing-input:routine-state");
         if (manualEquipment) diagnosticCodes.Add("manual-adjudication:equipment");
+        if (inventoryInput is not null && inventory is null)
+            diagnosticCodes.Add("native-inventory:projection-unavailable");
         if (manualConditions) diagnosticCodes.Add("manual-adjudication:conditions");
         if (manualRulesInputs) diagnosticCodes.Add("manual-adjudication:unmapped-rules-inputs");
         if (nativeChoices.HasUnmappedChoices) diagnosticCodes.Add("native-option:invalid-saved-choice");

@@ -68,7 +68,8 @@ public sealed class CharacterStartingEquipmentService(
                     return new CharacterStateResult(CharacterStateAccessStatus.ProjectionUnavailable);
                 switch (kind)
                 {
-                    case "item" when target.StartsWith("item.", StringComparison.Ordinal):
+                    case "item" when target.StartsWith("item.", StringComparison.Ordinal) ||
+                        target.StartsWith("baseitem.", StringComparison.Ordinal):
                         items.Add(new(key, target, null, quantity.Value));
                         break;
                     case "custom" when !string.IsNullOrWhiteSpace(name):

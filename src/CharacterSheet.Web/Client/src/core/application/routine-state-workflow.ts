@@ -52,10 +52,11 @@ export function createRoutineStateWorkflow(
 
         // Old saved source-specific IDs are never silently rewritten into native
         // IDs. Unsupported identities remain visible with unavailable status.
-        const nativeEntries = entries.filter(entry =>
-            entry.key.startsWith(entry.category + "."));
-        for (const entry of entries.filter(entry =>
-            !entry.key.startsWith(entry.category + "."))) {
+        const nativeIdentity = (entry: typeof entries[number]): boolean =>
+            entry.key.startsWith(entry.category + ".") ||
+            (entry.category === "item" && entry.key.startsWith("baseitem."));
+        const nativeEntries = entries.filter(nativeIdentity);
+        for (const entry of entries.filter(entry => !nativeIdentity(entry))) {
             application.dispatch({
                 type: "routine-reference-resolved",
                 occurrenceId: entry.id,

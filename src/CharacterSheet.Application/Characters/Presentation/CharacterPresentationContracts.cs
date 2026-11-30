@@ -332,9 +332,21 @@ public sealed record ItemOccurrenceMechanicsPresentationView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyList<SourceAttributionPresentationView>? SourceAttributions = null);
 
+public sealed record InventoryCarryingPresentationView(
+    DisplayFieldPresentationView? Carried = null,
+    DisplayFieldPresentationView? Load = null);
+
+public sealed record InventoryOccurrenceSnapshotView(
+    Guid Id, string? RuleConceptKey, int Quantity, bool IsCarried,
+    bool IsEquipped, bool IsAttuned, Guid? ContainerOccurrenceId);
+
 public sealed record InventoryMechanicsPresentationView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<ItemOccurrenceMechanicsPresentationView>? ItemOccurrences = null);
+    IReadOnlyList<ItemOccurrenceMechanicsPresentationView>? ItemOccurrences = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    InventoryCarryingPresentationView? Carrying = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<InventoryOccurrenceSnapshotView>? Snapshot = null);
 
 public sealed record CharacterFeaturePresentationView(
     string Key,

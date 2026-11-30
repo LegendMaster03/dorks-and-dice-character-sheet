@@ -179,12 +179,16 @@ test("custom inventory additions use the existing inventory and validate quantit
             addCustomInventoryItem(name, quantity) { submitted.push({ name, quantity }); }
         }
     };
+    const ordinary = routine([], {}, false);
+    const closed = renderCharacterWorkspace(character, builder, ordinary,
+        "inventory", false, "view", guidedBuilder, null, null, customHandlers);
+    assert.equal(byAttribute(closed, "data-custom-inventory-form", "true").length, 0);
     const display = renderCharacterWorkspace(
-        character, builder, routine([], {}, false),
+        character, builder, { ...ordinary, inventoryChooser: { kind: "open", status: "ready", query: "", results: [] } },
         "inventory", false, "view", guidedBuilder, null, null, customHandlers
     );
     const form = byAttribute(display, "data-custom-inventory-form", "true")[0];
-    assert.ok(form, "Custom item form belongs to ordinary Inventory.");
+    assert.ok(form, "Custom item form belongs to Inventory management.");
     const itemName = byAttribute(form, "aria-label", "Custom item name")[0];
     const quantity = byAttribute(form, "aria-label", "Custom item quantity")[0];
     assert.ok(itemName && quantity);
@@ -2379,4 +2383,79 @@ test("Warlock configuration obligations count categories, not unspent invocation
         const next = { nativeClassConfiguration: { ...mechanics.nativeClassConfiguration, status } };
         assert.equal(editorPendingCount(buildEditorNavigation(builder, advancement, next), next), 0);
     }
+});
+
+
+test("compact inventory groups occurrences, filters known equipment, and preserves occurrence state on quick equip", () => {
+    const occurrence = (id, name, extra = {}) => ({
+        id, ruleConceptKey: null, customName: name, quantity: 1, isCarried: true,
+        isEquipped: false, isAttuned: false, containerOccurrenceId: null, ...extra
+    });
+    const items = [
+        occurrence("armor", "Armor"),
+        occurrence("stack", "Stack of swords", { quantity: 2 }),
+        occurrence("bag", "Bag"),
+        occurrence("rope", "Rope", { containerOccurrenceId: "bag" }),
+        occurrence("gem", "Gem", { isAttuned: true }),
+        occurrence("stored", "Stored", { isCarried: false })
+    ];
+    const saved = [];
+    const data = { inventory: { itemOccurrences: [
+        { occurrenceId: "armor", facts: [{ key: "armor-role", label: "Armor Role", value: "armor" },
+            { key: "weight", label: "Weight", value: "10 lb." }] },
+        { occurrenceId: "stack", facts: [{ key: "equipment-category", label: "Equipment category", value: "weapon" }] }
+    ] } };
+    const rendered = renderCharacterWorkspace(character, builder, routine(items, {}, false),
+        "inventory", false, "view", guidedBuilder, null, data,
+        { ...handlers, routine: { ...handlers.routine, updateInventoryItem(id, input) { saved.push([id, input]); } } });
+    const row = id => byAttribute(rendered, "data-inventory-occurrence-id", id)[0];
+    assert.equal(byClass(rendered, "dd-inventory-item--compact").length, items.length);
+    assert.equal(byAttribute(byAttribute(rendered, "data-inventory-group", "container:bag")[0],
+        "data-inventory-occurrence-id", "rope").length, 1);
+    assert.equal(byAttribute(byAttribute(rendered, "data-inventory-group", "stored")[0],
+        "data-inventory-occurrence-id", "stored").length, 1);
+    assert.match(visibleText(row("armor")), /10 lb/);
+    assert.equal(byAttribute(row("armor"), "popover", "auto").length, 1);
+    assert.equal(byAttribute(row("armor"), "popovertarget", "inventory-item-armor").length, 2);
+    const toggle = byClass(row("armor"), "dd-inventory-equip-toggle")[0];
+    toggle.checked = true;
+    toggle.dispatchEvent({ type: "change" });
+    assert.deepEqual(saved, [["armor", { quantity: 1, isCarried: true, isEquipped: true, isAttuned: false, containerOccurrenceId: null }]]);
+    const stackToggle = byClass(row("stack"), "dd-inventory-equip-toggle")[0];
+    assert.equal(stackToggle.disabled, true);
+    stackToggle.checked = true;
+    stackToggle.dispatchEvent({ type: "change" });
+    assert.equal(saved.length, 1);
+    const filter = name => byAttribute(rendered, "data-inventory-filter-option", name)[0].dispatchEvent({ type: "click" });
+    filter("equipment");
+    assert.equal(row("armor").hidden, false);
+    assert.equal(row("rope").hidden, true);
+    filter("attunement");
+    assert.equal(row("gem").hidden, false);
+    assert.equal(row("armor").hidden, true);
+    filter("all");
+    const search = byAttribute(rendered, "data-inventory-search", "true")[0];
+    search.value = "rope";
+    search.dispatchEvent({ type: "input" });
+    assert.equal(row("rope").hidden, false);
+    assert.equal(row("bag").hidden, true);
+    assert.match(visibleText(rendered), /Weight carried\s+Unavailable/);
+    const currency = byClass(rendered, "dd-inventory-currency")[0];
+    assert.equal(currency.getAttribute("popover"), "auto");
+});
+
+ test("native inventory does not display a previous carrying total after saved quantity changes", () => {
+    const item = { id: "sword", ruleConceptKey: "baseitem.longsword", customName: null,
+        quantity: 2, isCarried: true, isEquipped: false, isAttuned: false, containerOccurrenceId: null };
+    const mechanics = { inventory: { snapshot: [{ ...item, quantity: 1 }],
+        carrying: { carried: { key: "carried-weight", label: "Weight carried", value: "3 lb" } },
+        itemOccurrences: [{ occurrenceId: "sword", facts: [{ key: "weight", label: "Weight", value: "3 lb" }] }] } };
+    const stale = render("inventory", mechanics, routine([item], {}, false));
+    assert.match(visibleText(stale), /Weight carried\s+Unavailable/);
+    assert.doesNotMatch(visibleText(stale), /3 lb/);
+    const current = render("inventory", { inventory: { ...mechanics.inventory,
+        snapshot: [item], carrying: { carried: { key: "carried-weight", label: "Weight carried", value: "6 lb" } } } },
+        routine([item], {}, false));
+    assert.match(visibleText(current), /Weight carried\s+6 lb/);
+    assert.match(visibleText(current), /Currency weight excluded/);
 });

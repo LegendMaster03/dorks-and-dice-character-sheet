@@ -1,0 +1,81 @@
+using System.Text.Json.Nodes;
+using CharacterSheet.Application.Characters;
+
+namespace CharacterSheet.UnitTests;
+
+public sealed class NativeInventoryPresentationTests
+{
+    private static readonly Guid Id = Guid.Parse("00000000-0000-0000-0000-000000000001");
+    private static readonly CharacterInventoryItemOccurrenceView Item =
+        new(Id, "baseitem.longsword", DateTimeOffset.UnixEpoch, Quantity: 2);
+
+    [Fact]
+    public void NativeWeightAndTypeAreDisplayedWithoutSheetArithmetic()
+    {
+        var result = NativeInventoryPresentation.Read(Result(), [Item]);
+        Assert.NotNull(result);
+        Assert.Equal("6 lb", result.Carrying!.Carried!.Value);
+        var facts = Assert.Single(result.ItemOccurrences!).Facts!;
+        Assert.Contains(facts, fact => fact.Key == "weight" && fact.Value == "3 lb");
+        Assert.Contains(facts, fact => fact.Key == "equipment-category" && fact.Value == "weapon");
+        Assert.Equal(2, Assert.Single(result.Snapshot!).Quantity);
+        var input = Assert.Single(NativeInventoryPresentation.CreateInput([Item]));
+        Assert.Equal("baseitem.longsword", input.DefinitionId);
+        Assert.Equal(Id.ToString("D"), input.OccurrenceId);
+        Assert.Equal(2, input.Quantity);
+    }
+
+    [Fact]
+    public void UnavailableMassAndMismatchedIdentityStayUnavailable()
+    {
+        var node = Result();
+        node["carriedWeightPounds"] = null;
+        var result = NativeInventoryPresentation.Read(node, [Item]);
+        Assert.Equal("Unavailable", result!.Carrying!.Carried!.Value);
+        Assert.Null(NativeInventoryPresentation.Read(node, [Item with { RuleConceptKey = "item.other" }]));
+        Assert.Null(NativeInventoryPresentation.Read(node, []));
+        node["status"] = "invalid";
+        Assert.Null(NativeInventoryPresentation.Read(node, [Item]));
+    }
+
+    [Fact]
+    public void ItemClassificationDoesNotClaimEquipmentQualification()
+    {
+        var node = Result();
+        var projected = node["items"]![0]!.AsObject();
+        projected.Remove("equipmentTypeId");
+        projected.Remove("equipmentCategory");
+        projected["inventoryCategory"] = "weapon";
+        var facts = Assert.Single(NativeInventoryPresentation.Read(node, [Item])!.ItemOccurrences!).Facts!;
+        Assert.Contains(facts, fact => fact.Key == "item-type" && fact.Value == "weapon");
+        Assert.DoesNotContain(facts, fact => fact.Key is "equipment-type" or "equipment-category");
+    }
+
+    [Theory]
+    [InlineData("harvest-component")]
+    [InlineData("essence")]
+    [InlineData("material")]
+    public void CraftingInventoryCategoryDoesNotImplyEquipmentQualification(string category)
+    {
+        var node = Result();
+        var projected = node["items"]![0]!.AsObject();
+        projected.Remove("equipmentTypeId");
+        projected.Remove("equipmentCategory");
+        projected.Remove("unitWeightPounds");
+        projected["inventoryCategory"] = category;
+        node["carriedWeightPounds"] = null;
+        var result = NativeInventoryPresentation.Read(node, [Item])!;
+        var facts = Assert.Single(result.ItemOccurrences!).Facts!;
+        Assert.Contains(facts, fact => fact.Key == "item-type" && fact.Value == category);
+        Assert.DoesNotContain(facts, fact => fact.Key is "equipment-type" or "equipment-category" or "weight");
+        Assert.Equal("Unavailable", result.Carrying!.Carried!.Value);
+    }
+
+    private static JsonObject Result() => JsonNode.Parse("""
+        {"status":"resolved","carriedWeightPounds":6,"items":[
+          {"occurrenceId":"00000000-0000-0000-0000-000000000001",
+           "definitionId":"baseitem.longsword","equipmentTypeId":"equipment.weapon.longsword",
+           "equipmentCategory":"weapon","unitWeightPounds":3,"requiresAttunement":false,
+           "effectiveCarried":true,"status":"resolved"}],"issues":[]}
+        """)!.AsObject();
+}
