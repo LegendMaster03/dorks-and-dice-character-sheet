@@ -1607,10 +1607,13 @@ test("Edit Character notifications route outstanding choices to their editor sec
         openGuidedBuilder(section) { destination = section; },
         rules: { ...handlers.rules, setChoice(key, value) { saved = [key, value]; } }
     };
-    const draw = (choices, guided = guidedBuilder, readOnly = false, mode = "view", editorSection, advancement = null) =>
+    const draw = (choices, guided = guidedBuilder, readOnly = false, mode = "view", editorSection, advancement = null, refreshing = false) =>
         renderCharacterWorkspace(character, configuredBuilder, routine([], {}, readOnly),
-            "actions", readOnly, mode, guided, advancement, { ruleChoices: choices },
-            { ...choiceHandlers, editorSection, selectEditorSection(section) { destination = section; } });
+            "actions", readOnly, mode, guided, refreshing ? null : advancement,
+            refreshing ? null : { ruleChoices: choices },
+            { ...choiceHandlers, editorSection, selectEditorSection(section) { destination = section; },
+                editorRefresh: refreshing ? { mechanics: { ruleChoices: choices }, advancement } : undefined },
+            undefined, refreshing ? { status: "loading" } : undefined);
     const unavailable = { ...pending[0], choiceKey: "unavailable", state: "source-unavailable" };
     const equipment = { ...pending[0], choiceKey: "equipment", kind: "starting-equipment" };
     const choices = [...pending, completed];
@@ -1647,6 +1650,12 @@ test("Edit Character notifications route outstanding choices to their editor sec
     assert.equal(byAttribute(byAttribute(classEditor, "data-character-editor-navigation", "class:class-b")[0],
         "data-editor-notification-count", "1").length, 1);
     assert.equal(byAttribute(classEditor, "data-character-editor-section", "class:class-a").length, 0);
+    const refreshing = draw(choices, guidedBuilder, false, "edit", "skills", null, true);
+    const retainedPage = byAttribute(refreshing, "data-character-editor-section", "skills")[0];
+    assert.equal(retainedPage.getAttribute("aria-busy"), "true");
+    assert.equal(retainedPage.getAttribute("inert"), "");
+    assert.match(visibleText(refreshing), /Refreshing character choices/);
+    assert.equal(byAttribute(retainedPage, "data-rule-choice-key", pending[0].choiceKey).length, 1);
     assert.equal(byAttribute(editor, "data-editor-choice-notification", completed.choiceKey).length, 0);
     assert.equal(byAttribute(editor, "data-editor-choice-notification", unavailable.choiceKey).length, 0);
     assert.equal(byAttribute(editor, "data-editor-choice-notification", exhausted.choiceKey).length, 0);

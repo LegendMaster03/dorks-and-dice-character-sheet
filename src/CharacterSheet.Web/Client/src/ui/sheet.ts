@@ -349,12 +349,13 @@ export function renderCharacterWorkspace(
             character.characterId,
             builder,
             routine,
-            mechanics,
+            handlers.editorRefresh?.mechanics ?? mechanics,
             handlers,
             origin,
             originHandlers,
             competencyRankControls,
-            advancement));
+            handlers.editorRefresh?.advancement ?? advancement,
+            mechanicsAvailability?.status));
     }
     if (harvestingCrafting.open && handlers.harvestingCrafting !== undefined) {
         shell.append(renderHarvestingCraftingOverlay(
@@ -453,7 +454,8 @@ function renderCharacterEditorOverlay(
     origin: OriginUiState | undefined,
     originHandlers: OriginBuilderHandlers | undefined,
     competencyRankControls: import("./skills.js").CompetencyRankControlOptions,
-    advancement: CharacterAdvancementView | null
+    advancement: CharacterAdvancementView | null,
+    availability?: "resolved" | "partial" | "unconfigured" | "unavailable" | "loading"
 ): HTMLElement {
     const overlay = createElement("div", "dd-character-editor-overlay");
     overlay.setAttribute("data-character-editor-overlay", "true");
@@ -498,9 +500,12 @@ function renderCharacterEditorOverlay(
         body.append(createInlineState(routine.mutationError, "error"));
     const canResolve = routine.status === "ready" && routine.state !== null;
     const pending = canResolve ? pendingEditorChoices(mechanics) : [];
-    if (pending.length > 0) {
+    const refreshing = availability === "loading";
+    if (refreshing || availability === "unavailable" || pending.length > 0) {
         const status = createElement("p", "dd-character-editor-surface__status",
-            `${pending.length} outstanding ${pending.length === 1 ? "selection" : "selections"}`);
+            refreshing ? "Refreshing character choices…" : availability === "unavailable"
+                ? "Current rules projection is unavailable."
+                : `${pending.length} outstanding ${pending.length === 1 ? "selection" : "selections"}`);
         status.setAttribute("role", "status");
         header.append(status);
     }
@@ -536,6 +541,10 @@ function renderCharacterEditorOverlay(
         const target = createElement("section", "dd-character-editor-section");
         target.id = "dd-character-editor-active";
         target.setAttribute("data-character-editor-section", active.id);
+        if (refreshing) {
+            target.setAttribute("aria-busy", "true");
+            target.setAttribute("inert", "");
+        }
         const heading = createElement("h3", "dd-character-editor-section__heading", active.label);
         if (count(active)) heading.append(renderEditorNotification(count(active)));
         target.append(heading);

@@ -429,6 +429,13 @@ function renderWorkspace(
                 { type: "sheet-section-selected", section },
                 `[data-sheet-section-tab="${section}"]`),
             editorSection: state.editorSection,
+            // Retain only the editor's prior configuration view while the
+            // authoritative projection reloads. The gameplay sheet still
+            // follows the ordinary current-projection availability policy.
+            editorRefresh: state.presentation.status === "loading" ? {
+                mechanics: state.presentation.mechanics,
+                advancement: state.presentation.advancement
+            } : undefined,
             selectEditorSection: section => dispatchAndFocus(
                 { type: "character-editor-section-selected", section },
                 '[data-character-editor-navigation="' + CSS.escape(section) + '"]'),

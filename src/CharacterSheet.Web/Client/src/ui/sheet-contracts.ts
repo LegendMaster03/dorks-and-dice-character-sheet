@@ -133,6 +133,10 @@ export interface CharacterSheetHandlers {
     harvestingCrafting?: HarvestingCraftingWorkflow;
     selectSection(section: SheetSection): void;
     editorSection?: string;
+    editorRefresh?: {
+        mechanics: import("./character-mechanics.js").CharacterMechanicsView | null;
+        advancement: import("./character-advancement.js").CharacterAdvancementView | null;
+    };
     selectEditorSection?(section: string): void;
     enterEditMode(): void;
     leaveEditMode(): void;
