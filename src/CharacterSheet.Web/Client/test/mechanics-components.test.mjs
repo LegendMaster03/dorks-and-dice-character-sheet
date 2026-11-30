@@ -638,3 +638,26 @@ test("attack roll controls consume the matching native modifier and explicit mod
     ] } });
     noRoll([{ ...actions[0], attackOrCheck: mechanical("attack.sword", "Attack", "+8") }], options);
 });
+
+test("native partial candidates use attack and limited-use filters without claiming executable mechanics", () => {
+    const actions = [
+        { key: "weapon:a", name: "Longsword", actionKind: "attack", actionStatus: "partial",
+            unresolvedReason: "Weapon mechanics unavailable", sourceOccurrenceId: "a" },
+        { key: "feature:rite", name: "Rite", actionKind: "activity", actionType: "other",
+            actionStatus: "partial", limitedUse: true, description: "One minute",
+            unresolvedReason: "Ledger unavailable" }
+    ];
+    const root = renderActionsPresentation(actions, { coverageStatus: "partial", readOnly: false });
+    assert.equal(root.getAttribute("data-action-state"), "partial");
+    assert.match(visibleText(root), /Action coverage is incomplete/);
+    assert.match(visibleText(root), /Weapon mechanics unavailable/);
+    assert.match(visibleText(root), /Ledger unavailable/);
+    assert.equal(byAttribute(root, "data-action-roll", "weapon:a").length, 0);
+    assert.equal(byTag(root, "button").some(button => button.textContent.startsWith("Spend")), false);
+    byAttribute(root, "data-action-filter", "attack")[0].dispatchEvent({ type: "click" });
+    assert.equal(byAttribute(root, "data-action-row-key", "feature:rite")[0].hidden, true);
+    byAttribute(root, "data-action-filter", "limited-use")[0].dispatchEvent({ type: "click" });
+    assert.equal(byAttribute(root, "data-action-row-key", "weapon:a")[0].hidden, true);
+    const empty = renderActionsPresentation([], { coverageStatus: "partial" });
+    assert.match(visibleText(empty), /No supported action entries/);
+});

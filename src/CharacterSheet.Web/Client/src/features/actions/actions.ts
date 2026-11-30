@@ -16,6 +16,7 @@ import type {
 
 interface ActionPresentationOptions {
     projection?: RulesCoreCharacterProjectionContextView;
+    coverageStatus?: string;
     readOnly?: boolean;
     resourceMutationPending?: boolean;
     onSpendResource?: (key: string, amount: number) => void;
@@ -75,9 +76,14 @@ export function renderActionsPresentation(
     options: ActionPresentationOptions = {}
 ): HTMLElement {
     const root = createElement("div", "dd-action-list");
-    root.setAttribute("data-action-state", actions === undefined ? "unavailable" : "resolved");
+    const status = actions === undefined ? "unavailable" : options.coverageStatus ?? "resolved";
+    root.setAttribute("data-action-state", status);
+    if (status === "partial") {
+        root.append(createInlineState("Action coverage is incomplete. Unresolved entries are reference only.", "neutral"));
+    }
     if (!actions?.length) {
-        root.append(createInlineState(actions === undefined ? "Action projection unavailable." : "No actions available.", "neutral"));
+        root.append(createInlineState(actions === undefined ? "Action projection unavailable." :
+            status === "partial" ? "No supported action entries have been projected." : "No actions available.", "neutral"));
         return root;
     }
 
@@ -86,13 +92,14 @@ export function renderActionsPresentation(
     const mechanics = new Map(options.projection?.mechanics?.map(value => [value.mechanicKey, value]));
     const entries: Entry[] = actions.map(action => {
         const native = nativeByKey.get(action.key);
-        const type = action.actionType?.trim().toLowerCase().replace(/[_ ]+/g, "-") ?? "";
+        const type = action.actionType?.trim().toLowerCase().replace(/[_ ]+/g, "-") ??
+            (action.actionKind === "attack" ? "attack" : "");
         const mechanic = native?.attackMechanicKey ? mechanics.get(native.attackMechanicKey) : undefined;
         return {
             action, native, type,
-            attack: type === "attack" || native?.attackResolution != null ||
+            attack: action.actionKind === "attack" || type === "attack" || native?.attackResolution != null ||
                 mechanic?.kind === "attack-bonus" || mechanic?.kind === "spell-attack",
-            limited: !!native?.resourceKey,
+            limited: action.limitedUse === true || !!native?.resourceKey,
             resource: native?.resourceKey ? resources.get(native.resourceKey) : undefined
         };
     });
@@ -218,7 +225,8 @@ function resolvedAttackRoll(entry: Entry, options: ActionPresentationOptions):
     { modifier: number; mode: D20RollMode } | undefined {
     const native = entry.native;
     const modifier = entry.action.attackOrCheck;
-    if (options.readOnly !== false || native?.state !== "resolved" || !native.attackMechanicKey ||
+    if (options.readOnly !== false || (entry.action.actionStatus !== undefined && entry.action.actionStatus !== "resolved") ||
+        native?.state !== "resolved" || !native.attackMechanicKey ||
         native.attackMechanicKey !== modifier?.key || typeof modifier.effectiveValue !== "number" ||
         !Number.isSafeInteger(modifier.effectiveValue)) return undefined;
     const projected = options.projection?.mechanics?.find(value => value.mechanicKey === native.attackMechanicKey);
@@ -321,6 +329,8 @@ function renderActionName(entry: Entry, options: ActionPresentationOptions): HTM
     heading.append(createElement("h4", undefined, action.name), closeActionPopover(detail));
     detail.append(heading);
     if (action.actionType) detail.append(createElement("span", "dd-action-card__type", typeLabel(entry.type)));
+    if (action.description) detail.append(createElement("p", "dd-contextual-check__hint", action.description));
+    if (action.unresolvedReason) detail.append(createInlineState(action.unresolvedReason, "neutral"));
     if (action.attackOrCheck) detail.append(renderMechanicalValue(action.attackOrCheck, true));
     const facts = renderFacts([
         ["Damage", damage(action)],
@@ -339,7 +349,8 @@ function renderActionName(entry: Entry, options: ActionPresentationOptions): HTM
     }
     const resource = entry.resource;
     const cost = entry.native?.resourceCost;
-    if (resource && typeof cost === "number" && Number.isSafeInteger(cost) && cost > 0
+    if ((!action.actionStatus || action.actionStatus === "resolved") &&
+        resource && typeof cost === "number" && Number.isSafeInteger(cost) && cost > 0
         && options.readOnly === false && options.onSpendResource) {
         const current = resource.currentValue;
         const spend = createButton("Spend " + cost + " " + resource.displayName,
@@ -355,6 +366,9 @@ function renderActionName(entry: Entry, options: ActionPresentationOptions): HTM
     }
     appendSources(detail, action.sourceAttributions);
     root.append(trigger);
+    if (action.actionStatus && action.actionStatus !== "resolved") {
+        root.append(createElement("span", "dd-action-name__resource", "Unresolved"));
+    }
     const summary = resourceSummary(entry);
     if (summary) root.append(createElement("span", "dd-action-name__resource", summary));
     root.append(detail);

@@ -969,7 +969,10 @@ public static class NativeCharacterPresentationBridge
             ? null : (classFeatures ?? []).Concat(lifeFeatures ?? []).ToArray();
         var inventory = inventoryInput is null || state is null ? null :
             NativeInventoryPresentation.Read(projection["inventory"], state.InventoryItemOccurrences);
+        var actions = NativeActionPresentation.Read(projection["actionProjection"], classFeatures, inventory);
         var mechanics = new CharacterMechanicsPresentationView(
+            Actions: actions?.Actions,
+            ActionProjectionStatus: actions?.Status,
             Inventory: inventory,
             Defenses: defenses.Count == 0 ? null : new DefenseGroupPresentationView(defenses,
                 defenses.Any(d => d.Key == "ac.normal") ? "ac.normal" : null),

@@ -170,6 +170,12 @@ export interface ActionAttackView {
     key: string;
     name: string;
     actionType?: string;
+    actionKind?: string;
+    actionStatus?: string;
+    limitedUse?: boolean;
+    description?: string;
+    unresolvedReason?: string;
+    sourceOccurrenceId?: string;
     attackOrCheck?: CalculatedMechanicalValueView;
     damage?: string;
     damageType?: string;
@@ -367,6 +373,7 @@ export interface CharacterMechanicsView {
     healthTracks?: readonly HealthTrackView[];
     competencies?: CompetencyCollectionView;
     actions?: readonly ActionAttackView[];
+    actionProjectionStatus?: string;
     movement?: readonly CalculatedMechanicalValueView[];
     inventory?: InventoryMechanicsView;
     checks?: readonly CharacterCheckView[];

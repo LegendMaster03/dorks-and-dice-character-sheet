@@ -142,6 +142,7 @@ export function renderPrimaryContent(
             presentation.append(
                 renderActionsPresentation(mechanics?.actions, {
                     projection: getRulesCoreContext(mechanics),
+                    coverageStatus: mechanics?.actionProjectionStatus,
                     readOnly: readOnly || structuralEditing || routine.status !== "ready" || routine.state === null,
                     resourceMutationPending: routine.mutation !== undefined && routine.mutation !== null,
                     onSpendResource: handlers.rules.spendResource
@@ -211,7 +212,8 @@ function sectionOverviewSummary(
             const procedures = mechanics?.procedures;
             const workflows = checks === undefined && procedures === undefined
                 ? "Workflows unavailable" : formatOverviewCount((checks?.length ?? 0) + (procedures?.length ?? 0), "workflow");
-            const actionSummary = actions === undefined ? "Actions unavailable" : formatOverviewCount(actions.length, "action");
+            const actionSummary = actions === undefined ? "Actions unavailable" :
+                mechanics?.actionProjectionStatus === "partial" ? "Partial action coverage" : formatOverviewCount(actions.length, "action");
             return `${actionSummary} · ${workflows}`;
         }
         case "spells": {
