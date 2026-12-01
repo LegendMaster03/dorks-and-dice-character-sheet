@@ -100,7 +100,7 @@ export function renderInnateLedger(
                 const row = target ?? createElement("div");
                 if (!target) row.append(createElement("strong", undefined, profile.label));
                 if (typeof current === "number") {
-                    row.append(createElement("span", "dd-innate-row-usage__balance", "Free casts: " + current));
+                    row.append(createElement("span", "dd-innate-row-usage__balance", "Free casts remaining: " + current));
                     if (!readOnly) {
                         const spend = createButton("Record free cast", "dd-button dd-button--secondary",
                             () => void load("spend", rev, grant), current <= 0);

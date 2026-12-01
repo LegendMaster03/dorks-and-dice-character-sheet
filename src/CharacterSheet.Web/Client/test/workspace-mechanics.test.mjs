@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { renderCharacterWorkspace } from "../.test-dist/ui/sheet.js";
 import { createKnownSpellWorkflow } from "../.test-dist/features/spells/known-spell-workflow.js";
+import { renderInnateLedger } from "../.test-dist/features/spells/innate-ledger.js";
 import { ordinaryCheckTargets, renderContextualCheck, taskCheckEntries } from "../.test-dist/features/checks/ordinary-checks.js";
 
 class FakeStyle {
@@ -36,6 +37,8 @@ class FakeElement {
     setAttribute(name, value) { this.attributes.set(name, String(value)); }
     getAttribute(name) { return this.attributes.get(name) ?? null; }
     append(...children) { this.children.push(...children); }
+    replaceChildren(...children) { this.children = [...children]; }
+    removeAttribute(name) { this.attributes.delete(name); }
     addEventListener(type, listener) {
         const listeners = this.listeners.get(type) ?? [];
         listeners.push(listener);
@@ -2598,4 +2601,45 @@ test("Innate usage controls are assigned to the corresponding unique spell row",
     const row = byAttribute(rendered, "data-innate-spell-key", profile.key)[0];
     assert.equal(byAttribute(row, "data-innate-usage-key", profile.key)[0], target);
     assert.equal(byAttribute(rendered, "data-innate-usage-key", profile.key).length, 1);
+});
+
+
+test("Innate ledger renders saved free-cast balances and delegates expenditure by grant and revision", async () => {
+    const originalFetch = globalThis.fetch;
+    const requests = [];
+    let balance = 1;
+    let revision = 7;
+    globalThis.fetch = async (url, options) => {
+        requests.push({ url, options });
+        if (options.method === "POST") {
+            const action = JSON.parse(options.body);
+            assert.deepEqual(action, { action: "spend", expectedRevision: 7, grantId: "grant-1" });
+            balance = 0;
+            revision = 8;
+        }
+        return { ok: true, json: async () => ({
+            status: "Ready", revision,
+            ledger: { characterLevel: 3, remainingFreeCasts: { "grant-1": balance } }
+        }) };
+    };
+    try {
+        const target = document.createElement("div");
+        const ledger = renderInnateLedger({ embedded: false }, characterId,
+            [{ key: "innate.grant-1", label: "Innate — Darkness" }], false,
+            new Map([["innate.grant-1", target]]));
+        byTag(ledger, "button").find(b => b.textContent === "Load innate usage").dispatchEvent({ type: "click" });
+        await new Promise(resolve => setImmediate(resolve));
+        assert.match(visibleText(target), /Free casts remaining: 1/);
+        assert.doesNotMatch(visibleText(ledger), /Innate — Darkness|Free casts remaining:/);
+        const spend = byTag(target, "button").find(b => b.textContent === "Record free cast");
+        assert.ok(spend);
+        assert.equal(spend.disabled, false);
+        spend.dispatchEvent({ type: "click" });
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(requests.length, 3);
+        assert.match(visibleText(target), /Free casts remaining: 0/);
+        assert.equal(byTag(target, "button")[0].disabled, true);
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
 });

@@ -186,6 +186,7 @@ def run_browser():
                 guided_close.click()
             page.locator('[data-sheet-section-tab="spells"]').click()
             usage = page.locator('[data-innate-ledger="true"]')
+            spell_usage = page.locator('[data-spell-group="innate"] [data-innate-usage-key]')
             expect(usage).to_be_visible(timeout=45000)
             if spells_ui:
                 expect(page.locator('[data-sheet-section="spells"] [data-innate-ledger="true"]')).to_be_visible()
@@ -199,9 +200,9 @@ def run_browser():
             if level == 3:
                 assert list(pools.values()) == [1], pools
                 spent_grant = next(iter(pools))
-                usage.get_by_role("button", name="Record free cast", exact=True).click()
-                expect(usage.get_by_text("Free casts remaining: 0", exact=True)).to_be_visible()
-                expect(usage.get_by_role("button", name="Record free cast", exact=True)).to_be_disabled()
+                spell_usage.get_by_role("button", name="Record free cast", exact=False).click()
+                expect(spell_usage.get_by_text("Free casts remaining: 0", exact=True)).to_be_visible()
+                expect(spell_usage.get_by_role("button", name="Record free cast", exact=False)).to_be_disabled()
                 spent = read_ledger("infernal-l3-spent")
                 assert spent["remainingFreeCasts"][spent_grant] == 0
                 rejected = request(page, "infernal-exhausted-use", ledger_url, "POST",
@@ -210,18 +211,18 @@ def run_browser():
                 assert rejected["reason"] == "insufficient-free-casts", rejected
                 assert read_ledger("infernal-l3-rejected-state") == spent
                 usage.get_by_role("button", name="Record innate Short Rest", exact=True).click()
-                expect(usage.get_by_text("Free casts remaining: 0", exact=True)).to_be_visible()
+                expect(spell_usage.get_by_text("Free casts remaining: 0", exact=True)).to_be_visible()
                 assert read_ledger("infernal-l3-rested")["remainingFreeCasts"][spent_grant] == 0
             elif level == 5:
                 assert len(pools) == 2 and pools[spent_grant] == 0, pools
                 assert list(v for k, v in pools.items() if k != spent_grant) == [1], pools
-                enabled = usage.locator("button:not([disabled])").filter(has_text="Record free cast")
+                enabled = spell_usage.locator("button:not([disabled])").filter(has_text="Record free cast")
                 expect(enabled).to_have_count(1)
                 enabled.click()
-                expect(usage.get_by_text("Free casts remaining: 0", exact=True)).to_have_count(2)
+                expect(spell_usage.get_by_text("Free casts remaining: 0", exact=True)).to_have_count(2)
                 assert set(read_ledger("infernal-l5-depleted")["remainingFreeCasts"].values()) == {0}
                 usage.get_by_role("button", name="Record innate Long Rest", exact=True).click()
-                expect(usage.get_by_text("Free casts remaining: 1", exact=True)).to_have_count(2)
+                expect(spell_usage.get_by_text("Free casts remaining: 1", exact=True)).to_have_count(2)
                 recovered = read_ledger("infernal-l5-recovered")
                 assert set(recovered["remainingFreeCasts"].values()) == {1}
                 state = request(page, "infernal-pact-independent", infernal_api + "/state")

@@ -191,7 +191,7 @@ export function renderPrimaryContent(
                     levelResources,
                     innateUsageTargets));
             if (innate.length > 0 && handlers.renderInnateLedger && !structuralEditing)
-                presentation.append(handlers.renderInnateLedger(innate, readOnly || routine.state?.readOnly === true, innateUsageTargets));
+                presentation.append(handlers.renderInnateLedger(innate, readOnly || routine.status !== "ready" || routine.state === null || routine.state.readOnly, innateUsageTargets));
             panel.append(presentation);
             break;
         }
