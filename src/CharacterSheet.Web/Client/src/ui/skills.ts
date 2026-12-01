@@ -9,6 +9,7 @@ import {
 } from "./character-mechanics.js";
 import { createButton, createElement, createSectionCard } from "./components.js";
 import { renderSourceAttributionDisclosure } from "./source-attribution.js";
+import { attachFloatingDisclosure } from "./floating-card.js";
 
 export interface CompetencyRankControlOptions {
     readOnly?: boolean;
@@ -56,6 +57,7 @@ function appendCompetencyContent(
                 : renderCompositeCompetency(item, index, control);
         if (element.tagName === "DETAILS") {
             element.setAttribute("name", "dd-training-detail");
+            attachFloatingDisclosure(element, item.kind === "standalone" ? item.competency.label : item.parent.label);
         }
         list.append(element);
         return {

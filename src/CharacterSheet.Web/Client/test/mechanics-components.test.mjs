@@ -42,8 +42,8 @@ class FakeElement {
     append(...children) { this.children.push(...children); }
     listeners = new Map();
     querySelectorAll(selector) {
-        if (selector === ".dd-action-detail:popover-open") {
-            return walk(this).filter(node => node.className.split(/\s+/).includes("dd-action-detail") && node.popoverOpen);
+        if (selector === ".dd-floating-card[popover]:popover-open") {
+            return walk(this).filter(node => node.className.split(/\s+/).includes("dd-floating-card") && node.popoverOpen);
         }
         return [];
     }
@@ -627,6 +627,7 @@ test("attack roll controls consume the matching native modifier and explicit mod
     const automatic = byAttribute(rendered, "data-action-roll-mode", "automatic")[0];
     assert.ok(trigger);
     assert.equal(trigger.getAttribute("aria-controls"), trigger.getAttribute("popovertarget"));
+    assert.ok(byClass(rendered, "dd-floating-card").every(card => card.getAttribute("popover") === "auto"));
     assert.equal(automatic.textContent, "Roll (Advantage)");
     assert.equal(byAttribute(rendered, "data-action-roll-mode", "emphasis").length, 1);
     automatic.dispatchEvent({ type: "click" });
