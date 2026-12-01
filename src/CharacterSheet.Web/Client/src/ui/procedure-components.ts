@@ -10,7 +10,9 @@ import type {
     ItemOccurrenceMechanicsView,
     SpellcastingProfileView
 } from "./character-mechanics.js";
-import { createElement, createInlineState } from "./components.js";
+import { createButton, createElement, createInlineState } from "./components.js";
+import { bindFloatingCard, prepareFloatingCard } from "./floating-card.js";
+import { formatMechanicalValue } from "./character-mechanics.js";
 import { renderDisplayFields, renderFacts, renderMechanicalValue } from "./mechanics-components.js";
 import { renderSourceAttributions } from "./source-attribution.js";
 
@@ -178,9 +180,9 @@ export function renderSpellcastingPresentation(
     control: SpellcastingResourceControlOptions = {}
 ): HTMLElement {
     const root = createElement("div", "dd-spellcasting-profiles");
-    root.setAttribute("data-spellcasting-state", profiles === undefined ? "unavailable" : "resolved");
+    root.setAttribute("data-spellcasting-state", profiles == null ? "unavailable" : "resolved");
     if (!Array.isArray(profiles) || profiles.length === 0) {
-        root.append(createInlineState("-", "neutral"));
+        root.append(createInlineState(profiles == null ? "Casting profiles unavailable." : "No casting resource profiles projected.", "neutral"));
         return root;
     }
     for (const profile of profiles) root.append(renderSpellcastingProfile(profile, control));
@@ -193,23 +195,41 @@ function renderSpellcastingProfile(
 ): HTMLElement {
     const root = createElement("article", "dd-spellcasting-profile");
     root.setAttribute("data-spellcasting-profile-key", profile.key);
-    root.append(createElement("h3", "dd-spellcasting-profile__name", profile.label));
+    const header = createElement("div", "dd-spell-profile__heading");
+    const trigger = createButton(profile.label, "dd-action-name__button dd-spellcasting-profile__name", () => {});
+    const detail = createElement("section", "dd-spell-profile__detail");
+    prepareFloatingCard(detail, profile.label + " casting details");
+    bindFloatingCard(trigger, detail);
+    detail.append(createElement("h4", undefined, profile.label));
+    header.append(trigger, detail);
+    root.append(header);
+    const stats = createElement("div", "dd-spell-profile__stats");
+    for (const [label, value] of [
+        ["Casting ability", profile.castingAbility],
+        ["Spell attack", profile.spellAttack ? formatMechanicalValue(profile.spellAttack) : undefined],
+        ["Save DC", profile.saveDc ? formatMechanicalValue(profile.saveDc) : undefined]
+    ] as const) {
+        const item = createElement("div", "dd-spell-profile__stat");
+        item.append(createElement("strong", undefined, value ?? "—"), createElement("span", undefined, label));
+        stats.append(item);
+    }
+    // A resource-only profile is not a confirmed casting calculation.
+    if (profile.castingAbility || profile.spellAttack || profile.saveDc) root.append(stats);
     const facts = renderFacts([
         ["Source", profile.castingSource], ["Casting ability", profile.castingAbility], fieldTuple(profile.resourceSystem),
         ["Domains", profile.domains?.join(", ")], ["Specialty school", profile.specialtySchool],
         ["Prohibited schools", profile.prohibitedSchools?.join(", ")], fieldTuple(profile.arcaneSpellFailure)
     ]);
-    if (facts !== null) root.append(facts);
-    if (Array.isArray(profile.resources) && profile.resources.length > 0) {
+    if (facts !== null) detail.append(facts);
+    if (Array.isArray(profile.resources) && profile.resources.length > 0)
         root.append(renderSpellcastingResources(profile.resources, control));
-    }
-    if (profile.saveDc) root.append(renderMechanicalValue(profile.saveDc, true));
-    if (profile.spellAttack) root.append(renderMechanicalValue(profile.spellAttack, true));
+    if (profile.saveDc) detail.append(renderMechanicalValue(profile.saveDc, true));
+    if (profile.spellAttack) detail.append(renderMechanicalValue(profile.spellAttack, true));
     for (const [label, fields] of [["Bonus spells", profile.bonusSpells], [undefined, profile.metadata]] as const) {
         const rendered = renderDisplayFields(fields, label);
-        if (rendered !== null) root.append(rendered);
+        if (rendered !== null) detail.append(rendered);
     }
-    appendSources(root, profile.sourceAttributions);
+    appendSources(detail, profile.sourceAttributions);
     return root;
 }
 
@@ -233,14 +253,23 @@ function renderSpellcastingResources(
                     ? `Max ${resource.maximum}`
                     : "-";
         const valueElement = createElement("span", "dd-definition-row__value", value);
+        row.className += " dd-spell-resource";
+        if (resource.spellLevel != null) row.setAttribute("data-spell-resource-level", String(resource.spellLevel));
         row.append(label, valueElement);
+        if (resource.spellLevel != null) row.append(createElement("span", "dd-routine-meta", "Spell level " + resource.spellLevel));
+        const detail = createElement("section", "dd-spell-resource__detail");
+        const trigger = createButton("Manage", "dd-action-name__button", () => {});
+        trigger.setAttribute("aria-label", "Manage " + resource.label);
+        prepareFloatingCard(detail, resource.label + " resource details");
+        bindFloatingCard(trigger, detail);
+        detail.append(createElement("h4", undefined, resource.label));
         if (!configured && resource.maximum !== undefined) {
-            row.append(createElement("span", "dd-routine-meta",
+            detail.append(createElement("span", "dd-routine-meta",
                 "Balance not initialized. Set a starting balance or initialize to the displayed capacity."));
         }
 
         if (resource.recoveryProcedureKey !== undefined) {
-            row.append(createElement(
+            detail.append(createElement(
                 "span",
                 "dd-routine-meta",
                 `Recovery: ${resource.recoveryProcedureKey}`));
@@ -326,9 +355,13 @@ function renderSpellcastingResources(
                     editor.append(recover);
                 }
             }
-            row.append(editor, feedback);
+            detail.append(editor, feedback);
+        } else {
+            trigger.textContent = "Details";
+            trigger.setAttribute("aria-label", resource.label + " details");
         }
-
+        appendSources(detail, resource.sourceAttributions);
+        row.append(trigger, detail);
         section.append(row);
     }
     return section;

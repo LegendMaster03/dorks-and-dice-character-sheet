@@ -9,93 +9,215 @@ import {
     createInlineState
 } from "../../ui/components.js";
 import { toRuleReferenceDisplay } from "../../ui/sheet-model.js";
+import { bindFloatingCard, closeFloatingCards, prepareFloatingCard } from "../../ui/floating-card.js";
+import type { NativeSpellPresentation } from "../../rules-core-native-api.js";
+import type { SpellcastingProfileView } from "../../ui/character-mechanics.js";
 import type { KnownSpellCharacterHandlers } from "../../ui/sheet-contracts.js";
+
+interface SpellEntry {
+    key: string;
+    name: string;
+    source: string;
+    status: string;
+    facts?: NativeSpellPresentation;
+    innate?: SpellcastingProfileView;
+    remove?: () => void;
+    pending?: boolean;
+}
+
+function levelLabel(level: number): string {
+    return level === 0 ? "Cantrips" : "Level " + level;
+}
+
+function spellGroup(entry: SpellEntry): string {
+    return entry.innate ? "innate" : entry.facts?.level === undefined ? "unclassified" : String(entry.facts.level);
+}
+
+function groupLabel(group: string): string {
+    return group === "innate" ? "Innate spells" : group === "unclassified" ? "Level unavailable" : levelLabel(Number(group));
+}
+
+function textCell(value: string | undefined, className?: string): HTMLTableCellElement {
+    return createElement("td", className, value || "—");
+}
+
+function metadata(entry: SpellEntry): string[] {
+    const facts = entry.facts;
+    return [facts?.components, facts?.ritual === true ? "Ritual" : undefined,
+        facts?.concentration === true ? "Concentration" : undefined].filter((value): value is string => !!value);
+}
+
+function renderSpellRow(entry: SpellEntry): HTMLTableRowElement {
+    const row = createElement("tr", "dd-spell-row");
+    row.setAttribute(entry.innate ? "data-innate-spell-key" : "data-known-spell-key", entry.key);
+    const nameCell = createElement("th", "dd-spell-row__name");
+    nameCell.scope = "row";
+    const trigger = createButton(entry.name, "dd-action-name__button dd-spell-name__button", () => {});
+    const detail = createElement("section", "dd-spell-detail");
+    prepareFloatingCard(detail, entry.name + " details");
+    bindFloatingCard(trigger, detail);
+    detail.append(createElement("h4", "dd-spell-detail__title", entry.name),
+        createElement("p", "dd-routine-meta", entry.status));
+    const facts = entry.facts;
+    const list = createElement("dl", "dd-spell-detail__facts");
+    const addFact = (label: string, value: string | undefined): void => {
+        if (!value) return;
+        const pair = createElement("div", "dd-definition-row");
+        pair.append(createElement("dt", undefined, label), createElement("dd", undefined, value));
+        list.append(pair);
+    };
+    addFact("Source", entry.source);
+    addFact("Level", facts?.level === undefined ? undefined : levelLabel(facts.level));
+    addFact("School", facts?.school);
+    addFact("Casting time", facts?.castingTime);
+    addFact("Range", facts?.range);
+    addFact("Components", facts?.components);
+    addFact("Duration", facts?.duration);
+    addFact("Ritual", facts?.ritual === undefined ? undefined : facts.ritual ? "Yes" : "No");
+    addFact("Concentration", facts?.concentration === undefined ? undefined : facts.concentration ? "Yes" : "No");
+    if (entry.innate) {
+        addFact("Casting ability", entry.innate.castingAbility);
+        for (const field of entry.innate.metadata ?? []) addFact(field.label, field.value);
+    }
+    detail.append(list);
+    if (entry.remove) detail.append(createButton("Remove",
+        "dd-button dd-button--ghost", entry.remove, entry.pending));
+    nameCell.append(trigger, createElement("span", "dd-spell-row__source", entry.source), detail);
+    const access = entry.innate
+        ? entry.innate.metadata?.find(field => field.key === "availability")?.value ?? "Entitlement"
+        : "Recorded";
+    row.append(textCell(access, "dd-spell-row__access"), nameCell,
+        textCell(facts?.castingTime), textCell(facts?.range),
+        textCell(undefined), textCell(undefined), textCell(metadata(entry).join(" · "), "dd-spell-row__notes"));
+    return row;
+}
 
 export function renderKnownSpellsSection(
     routine: CharacterRoutineUiState,
     readOnly: boolean,
-    handlers: KnownSpellCharacterHandlers
+    handlers: KnownSpellCharacterHandlers,
+    innateProfiles: readonly SpellcastingProfileView[] = []
 ): HTMLElement {
-    const section = createElement("section", "dd-known-spells");
-    section.append(createElement("h3", "dd-known-spells__title", "Known Spells"));
+    const section = createElement("section", "dd-known-spells dd-spell-list");
+    section.append(createElement("h3", "dd-known-spells__title", "Spells"));
 
     if (routine.status === "idle" || routine.status === "loading") {
-        section.append(createInlineState("Loading known spells…", "loading"));
+        section.append(createInlineState("Loading recorded spells…", "loading"));
         return section;
     }
     if (routine.status === "error" || routine.state === null) {
-        section.append(createInlineState(
-            routine.message ?? "Known spells are unavailable.",
-            "error"));
+        section.append(createInlineState(routine.message ?? "Recorded spells are unavailable.", "error"));
         return section;
     }
-
     const editable = !readOnly && !routine.state.readOnly;
     const pending = routine.mutation !== null;
-    const known = (routine.state.rulesInputs ?? [])
-        .filter(input => input.kind === "knownSpell");
-
+    const known = (routine.state.rulesInputs ?? []).filter(input => input.kind === "knownSpell");
     if (routine.mutationError !== undefined &&
-        (routine.mutationErrorKind === "rules-input-update" ||
-            routine.mutationErrorKind === "rules-input-delete")) {
+        (routine.mutationErrorKind === "rules-input-update" || routine.mutationErrorKind === "rules-input-delete")) {
         section.append(createInlineState(routine.mutationError, "error"));
     }
 
+    const toolbar = createElement("div", "dd-spell-toolbar");
     if (editable) {
-        section.append(createButton(
-            "Add Known Spell",
-            "dd-button dd-button--primary",
-            handlers.openChooser,
-            pending));
+        const manage = createButton(routine.spellChooser.kind === "open" ? "Close management" : "Manage Spells",
+            "dd-button dd-button--secondary", routine.spellChooser.kind === "open" ? handlers.closeChooser : handlers.openChooser,
+            pending);
+        manage.setAttribute("data-spell-manage", "true");
+        toolbar.append(manage);
     }
-
-    if (routine.spellChooser.kind === "open" && editable) {
-        section.append(renderSpellChooser(routine, handlers));
+    section.append(toolbar);
+    if (routine.spellChooser.kind === "open" && editable) section.append(renderSpellChooser(routine, handlers));
+    const entries: SpellEntry[] = known.map(input => {
+        const reference = routine.references[input.id] ?? { status: "loading" as const, conceptKey: input.key };
+        const display = toRuleReferenceDisplay(reference);
+        const facts = reference.status === "resolved" && reference.rule.kind === "spell" &&
+            reference.rule.id === input.key ? reference.rule.spellPresentation : undefined;
+        return {
+            key: input.key, name: display.value, source: facts?.sourceRelease ?? input.key,
+            status: reference.status === "resolved" ? "Recorded spell · casting not resolved" :
+                "Recorded spell · reference " + reference.status,
+            facts, remove: editable ? () => handlers.remove(input.key) : undefined, pending
+        };
+    });
+    for (const profile of innateProfiles) {
+        entries.push({ key: profile.key, name: profile.label, source: profile.castingSource ?? "Innate grant",
+            status: "Innate entitlement · executable casting unavailable", innate: profile });
     }
-
-    if (known.length === 0) {
-        section.append(createElement(
-            "p",
-            "dd-routine-empty",
-            editable
-                ? "No known spells yet. Add one from the rule catalog."
-                : "No known spells have been added."));
+    if (!entries.length) {
+        section.append(createElement("p", "dd-routine-empty",
+            "No recorded spells or projected innate entitlements. Spell access and casting coverage may be incomplete."));
         return section;
     }
-
-    const list = createElement("div", "dd-known-spells__list");
-    for (const input of known) {
-        const item = createElement("article", "dd-known-spell");
-        item.setAttribute("data-known-spell-key", input.key);
-        const reference = routine.references[input.id] ?? {
-            status: "loading" as const,
-            conceptKey: input.key
-        };
-        const display = toRuleReferenceDisplay(reference);
-        item.append(
-            createElement(
-                "h4",
-                "dd-known-spell__name",
-                display.tone === "unavailable"
-                    ? "Unavailable spell reference"
-                    : display.value),
-            createElement(
-                "p",
-                "dd-routine-meta",
-                display.detail ?? input.key));
-
-        if (editable) {
-            const removing = routine.mutation?.kind === "rules-input-delete"
-                && routine.mutation.entryId === `knownSpell:${input.key}`;
-            item.append(createButton(
-                removing ? "Removing…" : "Remove",
-                "dd-button dd-button--ghost",
-                () => handlers.remove(input.key),
-                pending));
+    const groups = Array.from(new Set(entries.map(spellGroup))).sort((a, b) =>
+        (a === "innate" ? 101 : a === "unclassified" ? 102 : Number(a)) -
+        (b === "innate" ? 101 : b === "unclassified" ? 102 : Number(b)));
+    const filters = createElement("div", "dd-action-filters dd-spell-filters");
+    filters.setAttribute("role", "group");
+    filters.setAttribute("aria-label", "Filter spells by level");
+    const search = createElement("input", "dd-sheet-screen__input dd-spell-search");
+    search.type = "search";
+    search.placeholder = "Search spells";
+    search.setAttribute("aria-label", "Search recorded spells");
+    toolbar.append(search);
+    const content = createElement("div", "dd-spell-groups");
+    const views: { group: string; block: HTMLElement; rows: { row: HTMLElement; entry: SpellEntry }[] }[] = [];
+    const buttons = new Map<string, HTMLButtonElement>();
+    let selected = "all";
+    const empty = createElement("p", "dd-routine-empty", "No spells match these filters.");
+    empty.hidden = true;
+    function apply(): void {
+        closeFloatingCards(content);
+        const query = search.value.trim().toLowerCase();
+        let shown = 0;
+        for (const view of views) {
+            let count = 0;
+            for (const { row, entry } of view.rows) {
+                const match = (selected === "all" || selected === view.group) &&
+                    (entry.name + " " + entry.source + " " + entry.key).toLowerCase().includes(query);
+                row.hidden = !match;
+                if (match) count++;
+            }
+            view.block.hidden = count === 0;
+            shown += count;
         }
-        list.append(item);
+        empty.hidden = shown !== 0;
+        for (const [group, button] of buttons) button.setAttribute("aria-pressed", String(group === selected));
     }
-    section.append(list);
+    for (const group of ["all", ...groups]) {
+        const button = createButton(group === "all" ? "All" : groupLabel(group), "dd-action-filter", () => { selected = group; apply(); });
+        button.setAttribute("data-spell-filter", group);
+        button.setAttribute("aria-pressed", String(group === "all"));
+        buttons.set(group, button);
+        filters.append(button);
+    }
+    search.addEventListener("input", apply);
+    for (const group of groups) {
+        const block = createElement("section", "dd-spell-group");
+        block.setAttribute("data-spell-group", group);
+        block.append(createElement("h4", "dd-action-group__heading", groupLabel(group)));
+        const scroll = createElement("div", "dd-action-table-scroll");
+        const table = createElement("table", "dd-action-table dd-spell-table");
+        table.setAttribute("aria-label", groupLabel(group));
+        const head = createElement("thead");
+        const headings = createElement("tr");
+        for (const label of ["Access", "Name", "Time", "Range", "Hit / DC", "Effect", "Notes"]) {
+            const cell = createElement("th", undefined, label);
+            cell.scope = "col";
+            headings.append(cell);
+        }
+        head.append(headings);
+        const body = createElement("tbody");
+        const rows = entries.filter(entry => spellGroup(entry) === group)
+            .sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key))
+            .map(entry => { const row = renderSpellRow(entry); body.append(row); return { row, entry }; });
+        table.append(head, body);
+        scroll.append(table);
+        block.append(scroll);
+        content.append(block);
+        views.push({ group, block, rows });
+    }
+    section.append(filters, content, empty,
+        createElement("p", "dd-routine-meta", "Recorded spells and innate entitlements are references. Casting costs, hit/DC and effects require resolved casting mechanics."));
     return section;
 }
 
@@ -150,7 +272,9 @@ function renderSpellChooser(
         result.append(
             createElement("strong", "dd-rule-chooser__result-name", rule.name),
 
-            createElement("span", "dd-rule-chooser__result-key", rule.id),
+            createElement("span", "dd-rule-chooser__result-key",
+                [rule.spellPresentation?.level === undefined ? undefined : levelLabel(rule.spellPresentation.level),
+                    rule.spellPresentation?.school, rule.spellPresentation?.sourceRelease ?? rule.id].filter(Boolean).join(" · ")),
             createButton(
                 "Add",
                 "dd-button dd-button--primary",

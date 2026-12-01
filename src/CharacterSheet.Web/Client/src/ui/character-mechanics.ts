@@ -277,6 +277,7 @@ export interface SpellcastingResourceView {
     key: string;
     label: string;
     state: string;
+    spellLevel?: number;
     current?: number;
     maximum?: number;
     recoveryProcedureKey?: string;

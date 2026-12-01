@@ -160,11 +160,13 @@ export function renderPrimaryContent(
         }
         case "spells": {
             const presentation = createElement("div", "dd-spell-workflows");
+            const profiles = mechanics?.spellcastingProfiles;
+            const innate = profiles?.filter(profile => profile.key.startsWith("innate.")) ?? [];
             presentation.append(
                 renderSpellcastingPresentation(
-                    mechanics?.spellcastingProfiles,
+                    profiles?.filter(profile => !profile.key.startsWith("innate.")),
                     {
-                        readOnly: readOnly || routine.status !== "ready" || routine.state === null,
+                        readOnly: readOnly || structuralEditing || routine.status !== "ready" || routine.state === null,
                         savingResourceKey: (routine.mutation?.kind === "rules-input-update" ||
                             routine.mutation?.kind === "native-resource-action")
                             && routine.mutation.entryId?.startsWith("resource:")
@@ -176,8 +178,11 @@ export function renderPrimaryContent(
                     }),
                 renderKnownSpellsSection(
                     routine,
-                    readOnly,
-                    handlers.spells));
+                    readOnly || structuralEditing,
+                    handlers.spells,
+                    innate));
+            if (innate.length > 0 && handlers.renderInnateLedger && !structuralEditing)
+                presentation.append(handlers.renderInnateLedger(innate, readOnly));
             panel.append(presentation);
             break;
         }
@@ -218,9 +223,9 @@ function sectionOverviewSummary(
         }
         case "spells": {
             const knownSpells = routine.state?.rulesInputs
-                ?.filter(input => input.kind === "knownSpell").length ?? 0;
-            const profiles = mechanics?.spellcastingProfiles?.length ?? 0;
-            return `${formatOverviewCount(knownSpells, "known spell")} · ${formatOverviewCount(profiles, "casting profile")}`;
+                ?.filter(input => input.kind === "knownSpell").length;
+            const profiles = mechanics?.spellcastingProfiles?.length;
+            return `${knownSpells === undefined ? "Recorded spells unavailable" : formatOverviewCount(knownSpells, "known spell")} · ${profiles === undefined ? "Casting profiles unavailable" : formatOverviewCount(profiles, "casting profile")}`;
         }
         case "inventory": {
             const entries = routine.state?.inventoryItemOccurrences.length ?? 0;
