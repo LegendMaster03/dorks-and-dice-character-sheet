@@ -36,12 +36,22 @@ public sealed class NativeActionPresentationTests
         node["actions"]![0]!["actionKey"] = "weapon:" + id.ToString("D");
         node["actions"]![0]!["sourceOccurrenceId"] = id.ToString("D");
         var inventory = new InventoryMechanicsPresentationView(
-            ItemOccurrences: [new(id, Facts: [new("equipment-category", "Equipment category", "weapon")])],
+            ItemOccurrences: [new(id, Facts: [new("equipment-category", "Equipment category", "weapon"),
+                new("requires-attunement", "Requires attunement", "No")])],
             Snapshot: [new(id, "item.sword", 1, true, true, false, null)]);
         var result = NativeActionPresentation.Read(node, null, inventory);
         Assert.Equal(id.ToString("D"), Assert.Single(result!.Actions).SourceOccurrenceId);
         Assert.Null(NativeActionPresentation.Read(node, null, inventory with { Snapshot = [] }));
         Assert.Null(NativeActionPresentation.Read(node, null, inventory with { ItemOccurrences = [] }));
+        Assert.Null(NativeActionPresentation.Read(node, null, inventory with {
+            Snapshot = [inventory.Snapshot![0] with { IsAttuned = true }]
+        }));
+        Assert.Null(NativeActionPresentation.Read(node, null, inventory with {
+            ItemOccurrences = [new(id, Facts: [new("equipment-category", "Equipment category", "weapon")])]
+        }));
+        Assert.Null(NativeActionPresentation.Read(node, null, inventory with {
+            Snapshot = [inventory.Snapshot![0], inventory.Snapshot[0]]
+        }));
         Assert.Null(NativeActionPresentation.Read(node, null, null));
     }
 

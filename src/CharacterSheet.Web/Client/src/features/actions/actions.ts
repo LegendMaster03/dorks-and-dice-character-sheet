@@ -63,7 +63,8 @@ function hasTableFields(entry: Entry): boolean {
 function resourceSummary(entry: Entry): string | undefined {
     if (!entry.limited) return undefined;
     const resource = entry.resource;
-    if (!resource) return "Limited use";
+    if (!resource) return "Limited use · balance unavailable";
+    if (resource.state !== "resolved") return resource.displayName + ": unavailable";
     const current = resource.currentValue;
     const max = resource.maximumValue;
     const balance = current == null ? (max == null ? "—" : "Max " + max)
@@ -92,7 +93,7 @@ export function renderActionsPresentation(
     const mechanics = new Map(options.projection?.mechanics?.map(value => [value.mechanicKey, value]));
     const entries: Entry[] = actions.map(action => {
         const native = nativeByKey.get(action.key);
-        const type = action.actionType?.trim().toLowerCase().replace(/[_ ]+/g, "-") ??
+        const type = action.actionType?.trim().toLowerCase().replace(/[_ ]+/g, "-") ||
             (action.actionKind === "attack" ? "attack" : "");
         const mechanic = native?.attackMechanicKey ? mechanics.get(native.attackMechanicKey) : undefined;
         return {
@@ -125,6 +126,10 @@ export function renderActionsPresentation(
     const controls: Array<{ button: HTMLButtonElement; filter: Filter }> = [];
 
     function select(filter: Filter): void {
+        // Explicitly close the top-layer details before changing visible rows,
+        // including keyboard-initiated filter changes.
+        const openDetails = root.querySelectorAll?.<HTMLElement>(".dd-action-detail:popover-open");
+        openDetails?.forEach(detail => detail.hidePopover());
         for (const { button, filter: candidate } of controls) {
             button.setAttribute("aria-pressed", String(candidate.key === filter.key));
         }
@@ -172,7 +177,7 @@ export function renderActionsPresentation(
                 name.append(renderActionName(entry, options));
                 row.append(name);
                 const a = entry.action;
-                row.append(cell(a.range ?? a.reach),
+                row.append(cell(joinOptional(a.range, a.reach, " / ")),
                     renderHitCell(entry, options),
                     cell(damage(a)));
                 if (critical) row.append(cell(joinOptional(a.criticalRange, a.criticalMultiplier, " / ")));
@@ -329,7 +334,7 @@ function renderActionName(entry: Entry, options: ActionPresentationOptions): HTM
     heading.append(createElement("h4", undefined, action.name), closeActionPopover(detail));
     detail.append(heading);
     if (action.actionType) detail.append(createElement("span", "dd-action-card__type", typeLabel(entry.type)));
-    if (action.description) detail.append(createElement("p", "dd-contextual-check__hint", action.description));
+    if (action.description) detail.append(createElement("p", "dd-action-description", action.description));
     if (action.unresolvedReason) detail.append(createInlineState(action.unresolvedReason, "neutral"));
     if (action.attackOrCheck) detail.append(renderMechanicalValue(action.attackOrCheck, true));
     const facts = renderFacts([

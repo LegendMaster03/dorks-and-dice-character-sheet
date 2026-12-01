@@ -13,9 +13,15 @@ public static class NativeActionPresentation
         InventoryMechanicsPresentationView? inventory)
     {
         if (node is not JsonObject projection || Text(projection, "status") != "partial" ||
-            projection["actions"] is not JsonArray actions || actions.Count > 4096)
+            projection["actions"] is not JsonArray actions ||
+            actions.Count > 4096 + (classFeatures?.Count ?? 0))
             return null;
 
+        // The native inventory is bounded independently of feature grants.
+        // Index validated snapshots once instead of scanning for every row.
+        var owned = inventory?.Snapshot?.ToLookup(item => item.Id);
+        var factsByOccurrence = inventory?.ItemOccurrences?.ToLookup(item => item.OccurrenceId);
+        var grants = classFeatures?.ToLookup(feature => feature.Key, StringComparer.Ordinal);
         var result = new List<ActionAttackPresentationView>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in actions)
@@ -36,21 +42,30 @@ public static class NativeActionPresentation
             {
                 // Preserve the occurrence boundary. An item definition alone
                 // is not proof of ownership or effective equipped state.
-                if (!Guid.TryParseExact(occurrence, "D", out var id) || key != "weapon:" + occurrence ||
-                    Text(action, "kind") != "attack" || limited ||
-                    inventory?.Snapshot?.Any(item => item.Id == id &&
-                        item.RuleConceptKey == source && item.IsEquipped &&
-                        item.IsCarried && item.Quantity == 1 && item.ContainerOccurrenceId is null) != true ||
-                    inventory.ItemOccurrences?.Any(item => item.OccurrenceId == id &&
-                        item.Facts?.Any(fact => fact.Key == "equipment-category" && fact.Value == "weapon") == true) != true)
+                if (!Guid.TryParseExact(occurrence, "D", out var id) ||
+                    occurrence != id.ToString("D") || key != "weapon:" + occurrence ||
+                    Text(action, "kind") != "attack" || limited || owned is null || factsByOccurrence is null)
+                    return null;
+                var snapshots = owned[id].ToArray();
+                var occurrences = factsByOccurrence[id].ToArray();
+                if (snapshots.Length != 1 || occurrences.Length != 1)
+                    return null;
+                var item = snapshots[0];
+                var facts = occurrences[0].Facts;
+                if (item.RuleConceptKey != source || !item.IsEquipped || !item.IsCarried ||
+                    item.Quantity != 1 || item.ContainerOccurrenceId is not null ||
+                    facts?.Any(fact => fact.Key == "equipment-category" && fact.Value == "weapon") != true ||
+                    facts.Any(fact => fact.Key == "requires-attunement" &&
+                        fact.Value == (item.IsAttuned ? "Yes" : "No")) != true)
                     return null;
                 sourceLabel = "Native equipped weapon";
             }
             else
             {
                 if (key != "feature:" + source ||
-                    classFeatures?.Any(feature => feature.Key == source && feature.Label == name &&
-                        feature.State == "established") != true)
+                    grants?[source].Any(feature => feature.Label == name &&
+                        feature.State == "established" &&
+                        feature.Kind is ("classFeature" or "subclassFeature")) != true)
                     return null;
                 sourceLabel = "Native Class feature";
             }

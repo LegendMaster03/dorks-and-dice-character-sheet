@@ -268,7 +268,9 @@
 }
 .dd-action-detail:popover-open { display: grid; gap: 0.6rem; }
 .dd-action-detail__heading { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-.dd-action-detail__heading h4 { margin: 0; font-size: 1rem; }
+.dd-action-detail__heading h4 { margin: 0; font-size: 1rem; min-width: 0; overflow-wrap: anywhere; }
+.dd-action-description { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.dd-action-detail { overflow-wrap: anywhere; }
 
 .dd-action-card,
 .dd-check-card,

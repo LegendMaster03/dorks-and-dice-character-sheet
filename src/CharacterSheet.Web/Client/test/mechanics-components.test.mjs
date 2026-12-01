@@ -41,6 +41,13 @@ class FakeElement {
     getAttribute(name) { return this.attributes.get(name) ?? null; }
     append(...children) { this.children.push(...children); }
     listeners = new Map();
+    querySelectorAll(selector) {
+        if (selector === ".dd-action-detail:popover-open") {
+            return walk(this).filter(node => node.className.split(/\s+/).includes("dd-action-detail") && node.popoverOpen);
+        }
+        return [];
+    }
+    hidePopover() { this.popoverOpen = false; }
     addEventListener(type, callback) {
         this.listeners.set(type, [...(this.listeners.get(type) ?? []), callback]);
     }
@@ -559,7 +566,10 @@ test("action filters follow native metadata and preserve unknown activation cate
     assert.equal(byTag(rendered, "table").length, 1);
     assert.equal(byAttribute(rendered, "data-action-key", "sword").length, 1);
     assert.match(visibleText(row("ward")), /Ward Uses: 0 \/ 2/);
+    const wardDetail = byAttribute(rendered, "data-action-key", "ward")[0];
+    wardDetail.popoverOpen = true;
     click("attack");
+    assert.equal(wardDetail.popoverOpen, false);
     assert.equal(row("sword").hidden, false);
     assert.equal(row("ward").hidden, true);
     assert.equal(row("save").hidden, true);
@@ -652,6 +662,7 @@ test("native partial candidates use attack and limited-use filters without claim
     assert.match(visibleText(root), /Action coverage is incomplete/);
     assert.match(visibleText(root), /Weapon mechanics unavailable/);
     assert.match(visibleText(root), /Ledger unavailable/);
+    assert.match(visibleText(root), /Limited use · balance unavailable/);
     assert.equal(byAttribute(root, "data-action-roll", "weapon:a").length, 0);
     assert.equal(byTag(root, "button").some(button => button.textContent.startsWith("Spend")), false);
     byAttribute(root, "data-action-filter", "attack")[0].dispatchEvent({ type: "click" });
