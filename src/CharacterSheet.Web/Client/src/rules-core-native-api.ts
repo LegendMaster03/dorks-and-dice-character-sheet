@@ -44,6 +44,9 @@ export interface NativeSpellPresentation {
     sourceLicense?: string;
     ritual?: boolean;
     concentration?: boolean;
+    attackKinds?: string[];
+    savingThrowAbilities?: string[];
+    damageTypes?: string[];
 }
 
 export interface NativeOptionSummary {
@@ -76,6 +79,15 @@ function readSpellPresentation(value: unknown): NativeSpellPresentation | undefi
     }
     for (const key of ["ritual", "concentration"] as const) {
         if (typeof value[key] === "boolean") result[key] = value[key];
+    }
+    for (const key of ["attackKinds", "savingThrowAbilities", "damageTypes"] as const) {
+        const tags = value[key];
+        if (!Array.isArray(tags) || tags.length < 1 || tags.length > 12 ||
+            !tags.every((tag: unknown): tag is string => typeof tag === "string" && tag.length <= 64 &&
+                (key === "attackKinds" ? ["melee", "ranged"].includes(tag) :
+                    key === "savingThrowAbilities" ? ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"].includes(tag) :
+                    /[a-z]/.test(tag) && /^[a-z0-9 -]+$/.test(tag) && tag.trim() === tag))) continue;
+        result[key] = [...new Set(tags)];
     }
     return Object.keys(result).length > 0 ? result : undefined;
 }

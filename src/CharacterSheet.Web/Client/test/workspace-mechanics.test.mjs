@@ -2468,8 +2468,8 @@ test("compact inventory groups occurrences, filters known equipment, and preserv
 test("Spells tab groups known references and innate entitlements with native detail cards", () => {
     const current = routine([], {}, false);
     const spells = [
-        ["spell.acid-splash", "Acid Splash", { level: 0, castingTime: "Action", range: "60 feet", components: "V, S", sourceRelease: "srd-5.2.1" }],
-        ["spell.magic-missile", "Magic Missile", { level: 1, castingTime: "Action", range: "120 feet", components: "V, S", sourceRelease: "srd-5.2.1" }],
+        ["spell.acid-splash", "Acid Splash", { level: 0, castingTime: "Action", range: "60 feet", components: "V, S", sourceRelease: "srd-5.2.1", savingThrowAbilities: ["dexterity"], damageTypes: ["acid"] }],
+        ["spell.magic-missile", "Magic Missile", { level: 1, castingTime: "Action", range: "120 feet", components: "V, S", sourceRelease: "srd-5.2.1", damageTypes: ["force"] }],
         ["spell.unknown", "Unknown Spell", undefined]
     ];
     current.state.rulesInputs = spells.map(([key, name, spellPresentation], index) => {
@@ -2491,6 +2491,10 @@ test("Spells tab groups known references and innate entitlements with native det
     const missile = byAttribute(rendered, "data-known-spell-key", "spell.magic-missile")[0];
     const innate = byAttribute(rendered, "data-innate-spell-key", "innate.grant-1")[0];
     assert.match(visibleText(acid), /Acid Splash.*60 feet/);
+    assert.equal(byClass(acid, "dd-spell-row__hit")[0].textContent, "DEX save");
+    assert.equal(byClass(acid, "dd-spell-row__effect")[0].textContent, "Acid");
+    assert.equal(byClass(missile, "dd-spell-row__effect")[0].textContent, "Force");
+    assert.equal(byClass(missile, "dd-spell-row__hit")[0].textContent, "—");
     assert.match(visibleText(innate), /Unlocks at character level 5/);
     assert.equal(byClass(acid, "dd-floating-card").length, 1);
     assert.equal(byAttribute(acid, "data-spell-card", "recorded:spell.acid-splash").length, 1);
@@ -2514,6 +2518,14 @@ test("Spells tab groups known references and innate entitlements with native det
     search.dispatchEvent({ type: "input" });
     assert.equal(acid.hidden, false);
     assert.equal(missile.hidden, true);
+    search.value = "dexterity saving throw acid";
+    search.dispatchEvent({ type: "input" });
+    assert.equal(acid.hidden, false);
+    assert.equal(missile.hidden, true);
+    search.value = "force";
+    search.dispatchEvent({ type: "input" });
+    assert.equal(acid.hidden, true);
+    assert.equal(missile.hidden, false);
     search.value = "character level 5";
     search.dispatchEvent({ type: "input" });
     assert.equal(innate.hidden, false);

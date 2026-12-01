@@ -48,13 +48,27 @@ function metadata(entry: SpellEntry): string[] {
         facts?.concentration === true ? "Concentration" : undefined].filter((value): value is string => !!value);
 }
 
+function referenceAttack(facts: NativeSpellPresentation | undefined, compact = true): string {
+    return [
+        ...(facts?.attackKinds ?? []).map(kind => compact ? (kind === "melee" ? "Melee attack" : "Ranged attack") :
+            (kind === "melee" ? "Melee spell attack" : "Ranged spell attack")),
+        ...(facts?.savingThrowAbilities ?? []).map(ability => compact ?
+            ability.slice(0, 3).toUpperCase() + " save" : ability[0].toUpperCase() + ability.slice(1) + " saving throw")
+    ].join(" · ");
+}
+
+function referenceDamage(facts: NativeSpellPresentation | undefined): string {
+    return (facts?.damageTypes ?? []).map(type => type[0].toUpperCase() + type.slice(1)).join(" / ");
+}
+
 function matchesSpell(entry: SpellEntry, query: string): boolean {
     const facts = entry.facts;
     const fields = [
         entry.name, entry.source, entry.key, entry.status,
         facts?.level === undefined ? undefined : levelLabel(facts.level),
         facts?.school, facts?.castingTime, facts?.range, facts?.duration,
-        ...metadata(entry), entry.innate?.castingAbility,
+        ...metadata(entry), referenceAttack(facts), referenceAttack(facts, false), referenceDamage(facts),
+        entry.innate?.castingAbility,
         ...(entry.innate?.metadata ?? []).flatMap(field => [field.label, field.value])
     ].filter(Boolean).join(" ").toLowerCase();
     return query.split(/\s+/).every(term => fields.includes(term));
@@ -87,6 +101,8 @@ function renderSpellRow(entry: SpellEntry, innateUsageTargets?: Map<string, HTML
     addFact("Range", facts?.range);
     addFact("Components", facts?.components);
     addFact("Duration", facts?.duration);
+    addFact("Attack / save (reference)", referenceAttack(facts, false));
+    addFact("Damage types (reference)", referenceDamage(facts));
     addFact("Ritual", facts?.ritual === undefined ? undefined : facts.ritual ? "Yes" : "No");
     addFact("Concentration", facts?.concentration === undefined ? undefined : facts.concentration ? "Yes" : "No");
     if (entry.innate) {
@@ -126,9 +142,13 @@ function renderSpellRow(entry: SpellEntry, innateUsageTargets?: Map<string, HTML
     } else {
         accessCell.append(createElement("span", "dd-spell-access-label", "Recorded"));
     }
+    const hit = textCell(referenceAttack(facts), "dd-spell-row__hit");
+    const effect = textCell(referenceDamage(facts), "dd-spell-row__effect");
+    hit.setAttribute("title", "Authored attack/save type; character-specific hit modifier and DC are unresolved.");
+    effect.setAttribute("title", "Authored damage types only; executable effects and damage values are unresolved.");
     row.append(accessCell, nameCell,
         textCell(facts?.castingTime), textCell(facts?.range),
-        textCell(undefined), textCell(undefined), textCell(metadata(entry).join(" · "), "dd-spell-row__notes"));
+        hit, effect, textCell(metadata(entry).join(" · "), "dd-spell-row__notes"));
     return row;
 }
 
@@ -201,7 +221,7 @@ export function renderKnownSpellsSection(
     filters.setAttribute("aria-label", "Filter spells by level");
     const search = createElement("input", "dd-sheet-screen__input dd-spell-search");
     search.type = "search";
-    search.placeholder = "Search names, time, school, range or notes";
+    search.placeholder = "Search names, time, range, damage or notes";
     search.setAttribute("aria-label", "Search recorded spells");
     toolbar.prepend(search);
     const content = createElement("div", "dd-spell-groups");
@@ -273,7 +293,7 @@ export function renderKnownSpellsSection(
         views.push({ group, block, hasResources: resources.length > 0, rows });
     }
     section.append(filters, content, empty,
-        createElement("p", "dd-routine-meta", "Recorded spells and innate entitlements are references. Casting costs, hit/DC and effects require resolved casting mechanics."));
+        createElement("p", "dd-routine-meta", "Attack, save, and damage types are reference facts. Character-specific values and casting execution require resolved mechanics."));
     return section;
 }
 
