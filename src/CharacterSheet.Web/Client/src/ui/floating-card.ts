@@ -8,7 +8,6 @@ import { createButton } from "./components.js";
 let sequence = 0;
 interface CardState {
     trigger?: HTMLElement;
-    label: string;
 }
 const states = new WeakMap<HTMLElement, CardState>();
 
@@ -37,7 +36,7 @@ export function prepareFloatingCard(
     panel: HTMLElement, label: string, id?: string, native = true
 ): void {
     if (states.has(panel)) return;
-    const state: CardState = { label };
+    const state: CardState = {};
     states.set(panel, state);
     panel.className += " dd-floating-card";
     panel.id = id ?? "dd-floating-card-" + ++sequence;

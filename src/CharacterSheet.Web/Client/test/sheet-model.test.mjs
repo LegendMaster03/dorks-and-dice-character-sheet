@@ -404,11 +404,13 @@ test("open floating breakouts can escape the Character Sheet clipping boundary",
         /\.dd-sheet:has\(\.dd-skill-disclosure\[open\]\)[\s\S]*?\.dd-sheet:has\(\.dd-competency-disclosure\[open\]\)[\s\S]*?\.dd-sheet:has\(\.dd-health-quick__details\[open\]\)\s*\{[^}]*overflow:\s*visible;/s);
 });
 
-test("desktop Skill disclosures float without reflow while constrained layouts remain inline", () => {
+test("desktop Skill disclosures use the shared card with a non-native fallback; constrained layouts remain inline", () => {
+    assert.match(mechanicsCssSource, /@container character-sheet \(min-width:\s*62rem\)[\s\S]*?\.dd-skill-list > \.dd-skill-disclosure\s*\{[^}]*--dd-floating-disclosure:\s*1;/s);
+    assert.match(css, /\.dd-floating-card\[popover\]\s*\{[^}]*position:\s*fixed;[^}]*max-height:\s*calc\(100dvh - 16px\);[^}]*overflow:\s*auto;/s);
     assert.match(mechanicsCssSource, /@container character-sheet \(min-width:\s*62rem\)[\s\S]*?\.dd-skill-list > \.dd-skill-disclosure\s*\{[^}]*position:\s*relative;/s);
-    assert.match(mechanicsCssSource, /@container character-sheet \(min-width:\s*62rem\)[\s\S]*?\.dd-skill-list > \.dd-skill-disclosure > \.dd-skill-disclosure__body\s*\{[^}]*position:\s*absolute;[^}]*inset-block-start:\s*calc\(100% \+ 0\.18rem\);[^}]*max-height:\s*min\(70vh,\s*36rem\);[^}]*overflow:\s*auto;/s);
-    assert.match(mechanicsCssSource, /\.dd-skill-disclosure__body\s*\{[^}]*display:\s*grid;[^}]*margin-top:\s*var\(--dd-sheet-space-1\);/s);
-    assert.doesNotMatch(mechanicsCssSource, /@container character-sheet \(max-width:[\s\S]*?\.dd-skill-disclosure__body\s*\{[^}]*position:\s*absolute;/s);
+    assert.match(mechanicsCssSource, /@container character-sheet \(min-width:\s*62rem\)[\s\S]*?\.dd-skill-list > \.dd-skill-disclosure > \.dd-skill-disclosure__body:not\(\[popover\]\)\s*\{[^}]*position:\s*absolute;[^}]*inset-block-start:\s*calc\(100% \+ 0\.18rem\);[^}]*max-height:\s*min\(70vh,\s*36rem\);[^}]*overflow:\s*auto;/s);
+    assert.match(mechanicsCssSource, /\.dd-skill-disclosure__body:not\(\[popover\]\)\s*\{[^}]*display:\s*grid;[^}]*margin-top:\s*var\(--dd-sheet-space-1\);/s);
+    assert.doesNotMatch(mechanicsCssSource, /@container character-sheet \(max-width:[\s\S]*?\.dd-skill-disclosure__body:not\(\[popover\]\)\s*\{[^}]*position:\s*absolute;/s);
 });
 
 test("Competency rows use one stable wrapper and spacing token", () => {
@@ -426,7 +428,8 @@ test("Competency rows use one stable wrapper and spacing token", () => {
         /\.dd-competency-list,[\s\S]*?gap:\s*0\.18rem;/s);
 });
 
-test("desktop Competency disclosures float without reflow while constrained layouts remain inline", () => {
+test("desktop Competency disclosures use the shared card with a non-native fallback; constrained layouts remain inline", () => {
+    assert.match(mechanicsCssSource, /@container character-sheet \(min-width:\s*62rem\)[\s\S]*?\.dd-competency-list-item > \.dd-competency-disclosure\s*\{[^}]*--dd-floating-disclosure:\s*1;/s);
     assert.match(
         mechanicsCssSource,
         /\.dd-competency-row__name\s*\{[^}]*overflow-wrap:\s*anywhere;/s);
@@ -435,13 +438,13 @@ test("desktop Competency disclosures float without reflow while constrained layo
         /@container character-sheet \(min-width:\s*62rem\)[\s\S]*?\.dd-competency-list-item > \.dd-competency-disclosure\s*\{[^}]*position:\s*relative;/s);
     assert.match(
         mechanicsCssSource,
-        /@container character-sheet \(min-width:\s*62rem\)[\s\S]*?\.dd-competency-list-item > \.dd-competency-disclosure > \.dd-competency-disclosure__body\s*\{[^}]*position:\s*absolute;[^}]*inset-block-start:\s*calc\(100% \+ var\(--dd-sheet-space-1\)\);[^}]*max-height:\s*min\(70vh,\s*36rem\);[^}]*overflow:\s*auto;/s);
+        /@container character-sheet \(min-width:\s*62rem\)[\s\S]*?\.dd-competency-list-item > \.dd-competency-disclosure > \.dd-competency-disclosure__body:not\(\[popover\]\)\s*\{[^}]*position:\s*absolute;[^}]*inset-block-start:\s*calc\(100% \+ var\(--dd-sheet-space-1\)\);[^}]*max-height:\s*min\(70vh,\s*36rem\);[^}]*overflow:\s*auto;/s);
     assert.match(
         mechanicsCssSource,
-        /\.dd-competency-disclosure__body\s*\{[^}]*display:\s*grid;[^}]*max-width:\s*100%;/s);
+        /\.dd-competency-disclosure__body:not\(\[popover\]\)\s*\{[^}]*display:\s*grid;[^}]*max-width:\s*100%;/s);
     assert.doesNotMatch(
         mechanicsCssSource,
-        /@container character-sheet \(max-width:[\s\S]*?\.dd-competency-disclosure__body\s*\{[^}]*position:\s*absolute;/s);
+        /@container character-sheet \(max-width:[\s\S]*?\.dd-competency-disclosure__body:not\(\[popover\]\)\s*\{[^}]*position:\s*absolute;/s);
     assert.match(
         mechanicsCssSource,
         /\.dd-competency-fact\s*,[\s\S]*?grid[^}]*gap:/s);
