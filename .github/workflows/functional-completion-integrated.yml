@@ -149,7 +149,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: LegendMaster03/dorks-and-dice-rules-core
-          ref: ${{ github.head_ref == 'feature/spells-tab-redesign-20261130' && '91f5537847a84cd9a8945623e1ea4b20f75db50b' || github.head_ref == 'fix/shared-sheet-floating-card-20261130' && '493e40d67c18ba62ed8a57c1a5241cab3b35f25e' || github.head_ref == 'feature/actions-tab-redesign-20261130' && '7bb564b0d355630b4696a87596d4c5585a7768f6' || github.head_ref == 'feature/inventory-workspace-20261130' && 'c88d0a04b00c5f529cb98ccf95228c5e82499e29' || 'c6d02533311c09d1e3504a520db3ec817b77d846' }}
+          ref: ${{ github.head_ref == 'feature/spells-tab-redesign-20261130' && 'e48be836099a339e824d4fb42d05d4198a3babe3' || github.head_ref == 'fix/shared-sheet-floating-card-20261130' && '493e40d67c18ba62ed8a57c1a5241cab3b35f25e' || github.head_ref == 'feature/actions-tab-redesign-20261130' && '7bb564b0d355630b4696a87596d4c5585a7768f6' || github.head_ref == 'feature/inventory-workspace-20261130' && 'c88d0a04b00c5f529cb98ccf95228c5e82499e29' || 'c6d02533311c09d1e3504a520db3ec817b77d846' }}
           path: rules-core
           persist-credentials: false
       - name: Check out compatible Site main for Tool Host authentication
@@ -166,7 +166,7 @@ jobs:
           echo "SHEET_SOURCE_SHA=$(git rev-parse HEAD)"
           echo "CORE_SOURCE_SHA=$(git -C rules-core rev-parse HEAD)"
           echo "SITE_SOURCE_SHA=$(git -C site rev-parse HEAD)"
-          test "$(git -C rules-core rev-parse HEAD)" = "${{ github.head_ref == 'feature/spells-tab-redesign-20261130' && '91f5537847a84cd9a8945623e1ea4b20f75db50b' || github.head_ref == 'fix/shared-sheet-floating-card-20261130' && '493e40d67c18ba62ed8a57c1a5241cab3b35f25e' || github.head_ref == 'feature/actions-tab-redesign-20261130' && '7bb564b0d355630b4696a87596d4c5585a7768f6' || github.head_ref == 'feature/inventory-workspace-20261130' && 'c88d0a04b00c5f529cb98ccf95228c5e82499e29' || 'c6d02533311c09d1e3504a520db3ec817b77d846' }}"
+          test "$(git -C rules-core rev-parse HEAD)" = "${{ github.head_ref == 'feature/spells-tab-redesign-20261130' && 'e48be836099a339e824d4fb42d05d4198a3babe3' || github.head_ref == 'fix/shared-sheet-floating-card-20261130' && '493e40d67c18ba62ed8a57c1a5241cab3b35f25e' || github.head_ref == 'feature/actions-tab-redesign-20261130' && '7bb564b0d355630b4696a87596d4c5585a7768f6' || github.head_ref == 'feature/inventory-workspace-20261130' && 'c88d0a04b00c5f529cb98ccf95228c5e82499e29' || 'c6d02533311c09d1e3504a520db3ec817b77d846' }}"
           test "$(git -C site rev-parse HEAD)" = "aa15e85c5edf032275320b20442fe6c09501be5f"
       - uses: actions/setup-dotnet@v4
         with:

@@ -2,8 +2,6 @@
 Only disposable owner records are mutated. No fixture declares readiness or grants.
 """
 import os
-import json
-import shutil
 from urllib.parse import urlencode
 from playwright.sync_api import expect, sync_playwright
 import pillar2_acceptance as fixture
@@ -12,41 +10,9 @@ BASE, API, OUT = fixture.BASE, fixture.API, fixture.OUT
 event, request = fixture.expect_event, fixture.request_on_page
 
 
-def isolated_spell_corpus():
-    # Test-only copy, separate from the checked-out rulesets and all deployments.
-    # Reuse actual attributed SRD 5.2.1 records, never rewrite their identities.
-    source = fixture.ROOT / "rules-core/data/rulesets"
-    target = OUT / "spell-test-rulesets"
-    if target.exists():
-        shutil.rmtree(target)
-    for package in source.iterdir():
-        if not package.is_dir() or not (package / "manifest.json").is_file() or not (package / "native").is_dir():
-            continue
-        dest = target / package.name
-        dest.mkdir(parents=True)
-        shutil.copy2(package / "manifest.json", dest / "manifest.json")
-        shutil.copytree(package / "native", dest / "native")
-    wanted = {"spell.acid-splash", "spell.magic-missile", "spell.misty-step",
-              "spell.thaumaturgy", "spell.fire-bolt", "spell.hellish-rebuke", "spell.darkness"}
-    selected = []
-    for path in sorted((source / "dnd-5-5e/native/spells").glob("spells-*.json")):
-        selected.extend(entry for entry in json.loads(path.read_text(encoding="utf-8")) if entry.get("id") in wanted)
-    assert {entry["id"] for entry in selected} == wanted
-    assert all(entry["source"]["release"] == "srd-5.2.1" and
-               entry["source"]["license"] == "CC-BY-4.0" for entry in selected)
-    # Catalog references are package-local. A foreign page ID is not a native
-    # first-party entity. Keep original SRD source URL, pages, release and
-    # license on each test record; omit only the foreign catalog links.
-    for entry in selected:
-        entry.pop("catalogReferences", None)
-    (target / "first-party-001/native/synthetic-spells-ui-fixture.json").write_text(
-        json.dumps(selected, ensure_ascii=False), encoding="utf-8")
-    return target
-
-
 def run_browser():
     spells_ui = os.environ.get("SPELLS_UI") == "1"
-    fixture.start_services(isolated_spell_corpus() if spells_ui else None)
+    fixture.start_services()
     with sync_playwright() as p:
         executable = os.environ.get("PILLAR2_CHROMIUM_PATH")
         browser = p.chromium.launch(executable_path=executable,
