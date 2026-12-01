@@ -4,6 +4,7 @@
  */
 import { formatMechanicalValue, type ActionAttackView } from "../../ui/character-mechanics.js";
 import { createButton, createElement, createInlineState } from "../../ui/components.js";
+import { bindFloatingCard, closeFloatingCards, createFloatingCardClose, prepareFloatingCard } from "../../ui/floating-card.js";
 import { D20_ROLL_MODES, formatD20Selection, rollD20, rollModeLabel, type D20RollMode } from "../../dice/roll-selection.js";
 import {
     appendSources, joinOptional, renderFacts, renderMechanicalValue
@@ -33,7 +34,6 @@ interface Entry {
 
 type Filter = { key: string; label: string; matches: (entry: Entry) => boolean };
 type Row = { element: HTMLElement; entry: Entry };
-let detailSequence = 0;
 
 const typeLabels: Readonly<Record<string, string>> = {
     attack: "Attack", action: "Action", "bonus-action": "Bonus Action",
@@ -128,8 +128,7 @@ export function renderActionsPresentation(
     function select(filter: Filter): void {
         // Explicitly close the top-layer details before changing visible rows,
         // including keyboard-initiated filter changes.
-        const openDetails = root.querySelectorAll?.<HTMLElement>(".dd-action-detail:popover-open");
-        openDetails?.forEach(detail => detail.hidePopover());
+        closeFloatingCards(root);
         for (const { button, filter: candidate } of controls) {
             button.setAttribute("aria-pressed", String(candidate.key === filter.key));
         }
@@ -251,16 +250,13 @@ function renderHitCell(entry: Entry, options: ActionPresentationOptions): HTMLTa
 
     const result = createElement("td", "dd-action-row__hit");
     const detail = createElement("section", "dd-action-detail");
-    detail.id = "dd-action-roll-" + ++detailSequence;
-    detail.setAttribute("popover", "auto");
-    detail.setAttribute("role", "group");
-    detail.setAttribute("aria-label", entry.action.name + " attack roll");
+    prepareFloatingCard(detail, entry.action.name + " attack roll");
     const trigger = createButton(displayed ?? String(roll.modifier), "dd-contextual-roll-trigger dd-action-roll-trigger", () => {});
     trigger.setAttribute("data-action-roll", entry.action.key);
     trigger.setAttribute("aria-label", "Roll " + entry.action.name);
-    bindActionPopover(trigger, detail);
-    const heading = createElement("div", "dd-action-detail__heading");
-    heading.append(createElement("h4", undefined, entry.action.name + " Attack Roll"), closeActionPopover(detail));
+    bindFloatingCard(trigger, detail);
+    const heading = createElement("div", "dd-floating-card__heading");
+    heading.append(createElement("h4", undefined, entry.action.name + " Attack Roll"), createFloatingCardClose(detail));
     const outcome = createElement("p", "dd-contextual-check__result");
     outcome.setAttribute("role", "status");
     outcome.setAttribute("data-action-roll-result", entry.action.key);
@@ -290,58 +286,17 @@ function renderHitCell(entry: Entry, options: ActionPresentationOptions): HTMLTa
     return result;
 }
 
-function bindActionPopover(trigger: HTMLButtonElement, detail: HTMLElement): void {
-    trigger.setAttribute("popovertarget", detail.id);
-    trigger.setAttribute("aria-controls", detail.id);
-    trigger.setAttribute("aria-haspopup", "true");
-    trigger.setAttribute("aria-expanded", "false");
-    // Reset stale anchored coordinates synchronously before the browser
-    // opens the top-layer element. The toggle event is queued and may run
-    // after the first painted frame, especially after a viewport resize.
-    detail.addEventListener("beforetoggle", () => {
-        detail.style.margin = "";
-        detail.style.left = "";
-        detail.style.top = "";
-        detail.style.right = "";
-        detail.style.bottom = "";
-    });
-    detail.addEventListener("toggle", () => {
-        const open = detail.matches(":popover-open");
-        trigger.setAttribute("aria-expanded", String(open));
-        if (!open) return;
-        const rect = trigger.getBoundingClientRect();
-        detail.style.margin = "0";
-        detail.style.right = "auto";
-        detail.style.bottom = "auto";
-        detail.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - detail.offsetWidth - 8)) + "px";
-        detail.style.top = Math.max(8, Math.min(
-            rect.bottom + detail.offsetHeight + 8 <= window.innerHeight
-                ? rect.bottom + 4 : rect.top - detail.offsetHeight - 4,
-            window.innerHeight - detail.offsetHeight - 8)) + "px";
-    });
-}
-
-function closeActionPopover(detail: HTMLElement): HTMLButtonElement {
-    const close = createButton("Close", "dd-button dd-button--ghost", () => {});
-    close.setAttribute("popovertarget", detail.id);
-    close.setAttribute("popovertargetaction", "hide");
-    return close;
-}
-
 function renderActionName(entry: Entry, options: ActionPresentationOptions): HTMLElement {
     const action = entry.action;
     const root = createElement("div", "dd-action-name");
     const detail = createElement("section", "dd-action-detail");
-    detail.id = "dd-action-detail-" + ++detailSequence;
-    detail.setAttribute("popover", "auto");
-    detail.setAttribute("role", "group");
-    detail.setAttribute("aria-label", action.name + " details");
+    prepareFloatingCard(detail, action.name + " details");
     // Keep the contextual rule decorator's stable hook inside the top-layer card.
     detail.setAttribute("data-action-key", action.key);
     const trigger = createButton(action.name, "dd-action-name__button", () => {});
-    bindActionPopover(trigger, detail);
-    const heading = createElement("div", "dd-action-detail__heading");
-    heading.append(createElement("h4", undefined, action.name), closeActionPopover(detail));
+    bindFloatingCard(trigger, detail);
+    const heading = createElement("div", "dd-floating-card__heading");
+    heading.append(createElement("h4", undefined, action.name), createFloatingCardClose(detail));
     detail.append(heading);
     if (action.actionType) detail.append(createElement("span", "dd-action-card__type", typeLabel(entry.type)));
     if (action.description) detail.append(createElement("p", "dd-action-description", action.description));

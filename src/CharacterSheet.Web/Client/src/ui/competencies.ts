@@ -1,3 +1,4 @@
+import { attachFloatingDisclosure, closeFloatingDisclosures } from "./floating-card.js";
 /**
  * Adapts competency collections, families, and relationships from authoritative projections into
  * the sheet's display structure.
@@ -41,6 +42,7 @@ export function renderCompetenciesCard(
         const presentation = renderPresentationItem(item, index, control);
         if (presentation.tagName === "DETAILS") {
             presentation.setAttribute("name", "dd-training-detail");
+            attachFloatingDisclosure(presentation, item.kind === "standalone" ? item.competency.label : item.parent.label);
         }
         wrapper.append(presentation);
         list.append(wrapper);
@@ -75,6 +77,7 @@ export function renderCompetenciesCard(
         let visible = 0;
         for (const item of rendered) {
             const matches = query.length === 0 || item.searchText.includes(query);
+            if (!matches) closeFloatingDisclosures(item.element);
             item.element.hidden = !matches;
             if (matches) visible++;
         }

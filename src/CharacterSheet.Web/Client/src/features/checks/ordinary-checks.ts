@@ -5,6 +5,7 @@
  */
 import { formatD20Selection, rollD20, type D20RollMode } from "../../dice/roll-selection.js";
 import { createButton, createElement } from "../../ui/components.js";
+import { createFloatingCardClose, prepareFloatingCard, showFloatingCard, toggleFloatingCard } from "../../ui/floating-card.js";
 import type { CharacterMechanicsView, CompetencyView, MechanicalScalar } from "../../ui/character-mechanics.js";
 
 export interface OrdinaryCheckTarget {
@@ -198,17 +199,8 @@ export function attachContextualChecks(
     const ordinary = new Map(ordinaryCheckTargets(mechanics).map(target => [target.key, target]));
     const tasks = new Map((resolveTaskCheck ? taskCheckEntries(mechanics) : []).map(entry => [entry.key, entry]));
     const popover = createElement("div", "dd-contextual-check-popover");
-    popover.setAttribute("popover", "auto");
-    popover.setAttribute("role", "group");
-    popover.setAttribute("aria-label", "Contextual roll");
     if (typeof popover.showPopover !== "function") return;
-    let invoker: HTMLButtonElement | null = null;
-    popover.addEventListener("toggle", () => {
-        if (!popover.matches(":popover-open")) {
-            invoker?.setAttribute("aria-expanded", "false");
-            invoker = null;
-        }
-    });
+    prepareFloatingCard(popover, "Contextual roll");
     shell.append(popover);
     function bind(value: HTMLElement, key: string, trainingKey?: string): void {
         const target = ordinary.get(key);
@@ -216,32 +208,17 @@ export function attachContextualChecks(
         if (!target && !task) return;
         const label = target?.label ?? task!.label;
         const button = createButton(value.textContent ?? "", "dd-contextual-roll-trigger", () => {
-            if (popover.matches(":popover-open") && invoker === button) {
-                popover.hidePopover();
-                return;
-            }
-            invoker?.setAttribute("aria-expanded", "false");
-            invoker = button;
-            popover.replaceChildren(renderContextualCheck(target, task, resolveMode, resolveTaskCheck, fearRelevant));
-            const close = createButton("Close", "dd-button dd-button--ghost", () => {
-                popover.hidePopover();
-                button.focus();
-            });
-            popover.append(close);
-            if (!popover.matches(":popover-open")) popover.showPopover();
-            button.setAttribute("aria-expanded", "true");
-            const rect = button.getBoundingClientRect();
-            const width = popover.offsetWidth;
-            const height = popover.offsetHeight;
-            popover.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)) + "px";
-            popover.style.top = Math.max(8, rect.bottom + height + 8 <= window.innerHeight
-                ? rect.bottom + 4 : Math.min(rect.top - height - 4, window.innerHeight - height - 8)) + "px";
+            if (!toggleFloatingCard(popover, button)) return;
+            popover.replaceChildren(renderContextualCheck(target, task, resolveMode, resolveTaskCheck, fearRelevant),
+                createFloatingCardClose(popover));
+            showFloatingCard(popover, button);
             popover.querySelector<HTMLElement>('[data-check-roll-mode="automatic"]')?.focus();
         });
         button.setAttribute("data-contextual-roll", key);
         button.setAttribute("aria-label", "Roll " + label);
         button.setAttribute("aria-expanded", "false");
         button.setAttribute("aria-haspopup", "true");
+        button.setAttribute("aria-controls", popover.id);
         // A roll button inside a Skill summary must not toggle its details.
         button.addEventListener("click", event => { event.stopPropagation(); });
         value.replaceChildren(button);

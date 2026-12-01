@@ -1,10 +1,16 @@
 /**
- * A single group of top-level native training disclosures spans both lanes.
- * Document delegation is installed once, survives sheet rerenders and never
- * captures a stale sheet or editor. Nested family details keep native behavior.
+ * A single group of top-level training disclosures spans both lanes.
+ * Only inline/fallback disclosures need document dismissal. Native floating
+ * cards use the browser top layer, including nested popover Escape ordering.
+ * Delegation is installed once and never captures a stale sheet.
  */
 const installed = new WeakSet<Document>();
 const openSelector = '.dd-sheet details[name="dd-training-detail"][open]';
+
+function inlineDisclosures(doc: Document): HTMLDetailsElement[] {
+    return [...doc.querySelectorAll<HTMLDetailsElement>(openSelector)].filter(panel =>
+        !panel.querySelector(":scope > .dd-floating-card[popover]:popover-open"));
+}
 
 export function installTrainingDisclosureDismissal(doc: Document): void {
     if (typeof doc.addEventListener !== "function" || installed.has(doc)) return;
@@ -12,7 +18,7 @@ export function installTrainingDisclosureDismissal(doc: Document): void {
     doc.addEventListener("pointerdown", event => {
         const target = event.target;
         if (!(target instanceof Node)) return;
-        for (const panel of doc.querySelectorAll<HTMLDetailsElement>(openSelector)) {
+        for (const panel of inlineDisclosures(doc)) {
             if (!panel.contains(target)) panel.open = false;
         }
     }, true);
@@ -20,7 +26,10 @@ export function installTrainingDisclosureDismissal(doc: Document): void {
         if (event.key !== "Escape" || event.defaultPrevented) return;
         const target = event.target;
         if (target instanceof Element && target.closest('[role="dialog"]')) return;
-        const panels = [...doc.querySelectorAll<HTMLDetailsElement>(openSelector)];
+        // A nested or unrelated native card gets the first Escape. Do not
+        // consume the browser's native close request for an inline disclosure.
+        if (doc.querySelector(".dd-floating-card[popover]:popover-open")) return;
+        const panels = inlineDisclosures(doc);
         if (panels.length === 0) return;
         for (const panel of panels) {
             panel.open = false;

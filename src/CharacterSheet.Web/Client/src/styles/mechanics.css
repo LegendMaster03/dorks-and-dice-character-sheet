@@ -218,7 +218,6 @@
 .dd-action-table td { overflow-wrap: anywhere; }
 .dd-action-row__name { width: 26%; font-weight: 600; }
 .dd-action-row__hit { font-weight: 750; white-space: nowrap; }
-.dd-action-row__hit .dd-action-detail { white-space: normal; }
 .dd-action-row__hit .dd-action-roll-trigger {
     border: 1px solid var(--dd-sheet-border-strong);
     border-radius: var(--dd-sheet-radius-sm);
@@ -248,29 +247,7 @@
     padding: 0.3rem 0.35rem;
     border-bottom: 1px solid var(--dd-sheet-border);
 }
-.dd-action-detail {
-    position: fixed;
-    inset: 0;
-    margin: auto;
-    box-sizing: border-box;
-    width: min(25rem, calc(100vw - 16px));
-    max-height: calc(100dvh - 16px);
-    overflow: auto;
-    padding: 0.85rem;
-    color: var(--dd-sheet-ink);
-    background: var(--dd-sheet-surface);
-    border: 1px solid var(--dd-sheet-border-strong);
-    border-radius: var(--dd-sheet-radius);
-    box-shadow: var(--dd-sheet-shadow);
-    text-align: left;
-    font-weight: 400;
-    font-size: 0.82rem;
-}
-.dd-action-detail:popover-open { display: grid; gap: 0.6rem; }
-.dd-action-detail__heading { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-.dd-action-detail__heading h4 { margin: 0; font-size: 1rem; min-width: 0; overflow-wrap: anywhere; }
 .dd-action-description { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
-.dd-action-detail { overflow-wrap: anywhere; }
 
 .dd-action-card,
 .dd-check-card,
@@ -586,7 +563,7 @@
     text-align: right;
 }
 
-.dd-competency-disclosure__body {
+.dd-competency-disclosure__body:not([popover]) {
     display: grid;
     gap: var(--dd-sheet-space-3);
     min-width: 0;
@@ -607,6 +584,7 @@
  */
 @container character-sheet (min-width: 62rem) {
     .dd-competency-list-item > .dd-competency-disclosure {
+        --dd-floating-disclosure: 1;
         position: relative;
     }
 
@@ -622,7 +600,7 @@
         z-index: 40;
     }
 
-    .dd-competency-list-item > .dd-competency-disclosure > .dd-competency-disclosure__body {
+    .dd-competency-list-item > .dd-competency-disclosure > .dd-competency-disclosure__body:not([popover]) {
         position: absolute;
         z-index: 40;
         inset-block-start: calc(100% + var(--dd-sheet-space-1));
@@ -744,7 +722,7 @@
     content: "";
 }
 
-.dd-skill-disclosure__body {
+.dd-skill-disclosure__body:not([popover]) {
     display: grid;
     gap: var(--dd-sheet-space-3);
     min-width: 0;
@@ -765,6 +743,7 @@
  */
 @container character-sheet (min-width: 62rem) {
     .dd-skill-list > .dd-skill-disclosure {
+        --dd-floating-disclosure: 1;
         position: relative;
     }
 
@@ -772,7 +751,7 @@
         z-index: 40;
     }
 
-    .dd-skill-list > .dd-skill-disclosure > .dd-skill-disclosure__body {
+    .dd-skill-list > .dd-skill-disclosure > .dd-skill-disclosure__body:not([popover]) {
         position: absolute;
         z-index: 40;
         inset-block-start: calc(100% + 0.18rem);
@@ -960,20 +939,6 @@
     background: var(--dd-sheet-surface-muted);
     outline: 2px solid var(--dd-sheet-focus);
 }
-.dd-contextual-check-popover {
-    position: fixed;
-    inset: auto;
-    margin: 0;
-    width: min(23rem, calc(100vw - 16px));
-    max-height: calc(100dvh - 16px);
-    overflow: auto;
-    padding: 0.85rem;
-    color: var(--dd-sheet-ink);
-    background: var(--dd-sheet-surface);
-    border: 1px solid var(--dd-sheet-border-strong);
-    border-radius: var(--dd-sheet-radius);
-    box-shadow: var(--dd-sheet-shadow);
-}
 .dd-contextual-check {
     display: grid;
     gap: 0.6rem;
@@ -1019,3 +984,6 @@
 .dd-training-use-description { display: grid; gap: 0.25rem; min-width: 0; }
 .dd-training-use-description__label { font-size: 0.78rem; color: var(--dd-sheet-ink); }
 .dd-training-use-description__text { margin: 0; line-height: 1.45; font-size: 0.78rem; color: var(--dd-sheet-ink); overflow-wrap: break-word; }
+
+/* Wide training content may need additional space for composite rows. */
+.dd-skill-disclosure__body[popover], .dd-competency-disclosure__body[popover] { --dd-floating-width: 34rem; }

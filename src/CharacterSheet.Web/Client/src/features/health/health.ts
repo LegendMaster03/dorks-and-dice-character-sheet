@@ -12,6 +12,7 @@ import {
 } from "../../ui/character-mechanics.js";
 import { createButton, createElement, createInlineState, createSectionCard } from "../../ui/components.js";
 import { renderSourceAttributionDisclosure } from "../../ui/source-attribution.js";
+import { attachFloatingDisclosure } from "../../ui/floating-card.js";
 import { appendSources, normalizeMechanicalLabel } from "../../core/mechanics/mechanic-value.js";
 import {
     D20_ROLL_MODES,
@@ -126,6 +127,7 @@ export function renderHealthQuickCard(
         const sourceDisclosure = renderSourceAttributionDisclosure(sources);
         if (sourceDisclosure !== null) popover.append(sourceDisclosure);
         details.append(popover);
+        attachFloatingDisclosure(details, "Health details", true);
         header.append(details);
     }
 
@@ -923,6 +925,7 @@ function renderHitPointEditor(
     adjust.append(amountField, subtract, add);
     body.append(direct, adjust);
     details.append(body);
+    attachFloatingDisclosure(details, "Adjust hit points", true);
     return details;
 }
 

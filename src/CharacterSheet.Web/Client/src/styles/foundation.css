@@ -1117,7 +1117,7 @@ button.dd-inspiration__indicator[aria-pressed="true"] {
     display: none;
 }
 
-.dd-health-quick__details-popover {
+.dd-health-quick__details-popover:not([popover]) {
     position: absolute;
     z-index: 20;
     top: calc(100% + 0.3rem);
@@ -1337,7 +1337,7 @@ button.dd-inspiration__indicator[aria-pressed="true"] {
     display: none;
 }
 
-.dd-health-editor__popover {
+.dd-health-editor__popover:not([popover]) {
     position: absolute;
     z-index: 20;
     top: calc(100% + 0.3rem);
@@ -2516,3 +2516,49 @@ button.dd-inspiration__indicator[aria-pressed="true"] {
     margin: 0 0 0.2rem;
     font-size: 0.68rem;
 }
+
+
+/* Shared Character Sheet floating surface. Top-layer placement is independent
+ * of grid stacking and scroll containers. Narrow viewports use the centered
+ * fallback; clamped desktop coordinates can never escape horizontal bounds. */
+.dd-floating-card[popover] {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    box-sizing: border-box;
+    width: min(var(--dd-floating-width, 27rem), calc(100vw - 16px));
+    min-width: 0;
+    max-width: calc(100vw - 16px);
+    max-height: calc(100dvh - 16px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: var(--dd-sheet-space-3);
+    color: var(--dd-sheet-ink);
+    background: var(--dd-sheet-surface-raised);
+    border: 1px solid var(--dd-sheet-border-strong);
+    border-radius: var(--dd-sheet-radius);
+    box-shadow: var(--dd-sheet-shadow);
+    text-align: left;
+    font-weight: 400;
+    font-size: 0.82rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.dd-floating-card[popover]:popover-open { display: grid; gap: var(--dd-sheet-space-2); }
+.dd-floating-card[popover]:not(:popover-open) { display: none; }
+@media (min-width: 40rem) {
+    .dd-floating-card[popover][data-floating-positioned="true"] {
+        inset: auto;
+        margin: 0;
+        left: clamp(8px, var(--dd-floating-left), calc(100vw - min(var(--dd-floating-width, 27rem), calc(100vw - 16px)) - 8px));
+        top: clamp(8px, var(--dd-floating-top), max(8px, calc(100dvh - var(--dd-floating-height) - 8px)));
+        /* Content can grow after opening (nested editors, validation, rolls).
+         * Limit the scrollable surface to the remaining viewport even before
+         * a reposition is possible. */
+        max-height: min(calc(100dvh - 16px), calc(100dvh - clamp(8px, var(--dd-floating-top), max(8px, calc(100dvh - var(--dd-floating-height) - 8px))) - 8px));
+    }
+}
+.dd-floating-card__heading { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.dd-floating-card__heading h4 { margin: 0; font-size: 1rem; min-width: 0; overflow-wrap: anywhere; }
+.dd-floating-card__close { justify-self: end; }
+.dd-floating-card:not([popover]) > .dd-floating-card__close { display: none; }

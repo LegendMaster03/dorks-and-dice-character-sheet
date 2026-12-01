@@ -14,6 +14,7 @@ import {
     renderRecoveryControls,
     renderSavingThrowsCard
 } from "../.test-dist/ui/mechanics-components.js";
+import { prepareFloatingCard, bindFloatingCard, showFloatingCard, restoreFloatingCard } from "../.test-dist/ui/floating-card.js";
 import { ordinaryCheckTargets } from "../.test-dist/features/checks/ordinary-checks.js";
 import { renderChecksAndProceduresPresentation, renderProcedure } from "../.test-dist/ui/procedure-components.js";
 import { getSafeExternalSourceUrl, renderSourceAttributions } from "../.test-dist/ui/source-attribution.js";
@@ -42,8 +43,8 @@ class FakeElement {
     append(...children) { this.children.push(...children); }
     listeners = new Map();
     querySelectorAll(selector) {
-        if (selector === ".dd-action-detail:popover-open") {
-            return walk(this).filter(node => node.className.split(/\s+/).includes("dd-action-detail") && node.popoverOpen);
+        if (selector === ".dd-floating-card[popover]:popover-open") {
+            return walk(this).filter(node => node.className.split(/\s+/).includes("dd-floating-card") && node.popoverOpen);
         }
         return [];
     }
@@ -627,6 +628,7 @@ test("attack roll controls consume the matching native modifier and explicit mod
     const automatic = byAttribute(rendered, "data-action-roll-mode", "automatic")[0];
     assert.ok(trigger);
     assert.equal(trigger.getAttribute("aria-controls"), trigger.getAttribute("popovertarget"));
+    assert.ok(byClass(rendered, "dd-floating-card").every(card => card.getAttribute("popover") === "auto"));
     assert.equal(automatic.textContent, "Roll (Advantage)");
     assert.equal(byAttribute(rendered, "data-action-roll-mode", "emphasis").length, 1);
     automatic.dispatchEvent({ type: "click" });
@@ -671,4 +673,39 @@ test("native partial candidates use attack and limited-use filters without claim
     assert.equal(byAttribute(root, "data-action-row-key", "weapon:a")[0].hidden, true);
     const empty = renderActionsPresentation([], { coverageStatus: "partial" });
     assert.match(visibleText(empty), /No supported action entries/);
+});
+
+
+test("shared card restoration and contextual invoker switching use the native source", () => {
+    const panel = new FakeElement("section");
+    panel.ownerDocument = { documentElement: { clientWidth: 1000, clientHeight: 800 } };
+    panel.isConnected = true;
+    panel.offsetWidth = 300;
+    panel.offsetHeight = 200;
+    panel.matches = selector => selector === ":popover-open" && !!panel.popoverOpen;
+    panel.closest = () => null;
+    const calls = [];
+    panel.showPopover = ({ source }) => { calls.push(["show", source]); panel.popoverOpen = true; };
+    panel.hidePopover = () => { calls.push(["hide"]); panel.popoverOpen = false; };
+    function trigger() {
+        const result = new FakeElement("button");
+        result.isConnected = true;
+        result.closest = () => null;
+        result.getBoundingClientRect = () => ({ left: 50, top: 50, bottom: 80 });
+        return result;
+    }
+    const first = trigger(), second = trigger();
+    prepareFloatingCard(panel, "Test");
+    bindFloatingCard(first, panel);
+    restoreFloatingCard(panel);
+    assert.deepEqual(calls, [["show", first]]);
+    assert.equal(first.getAttribute("aria-expanded"), "true");
+    showFloatingCard(panel, second);
+    assert.deepEqual(calls, [["show", first], ["hide"], ["show", second]]);
+    assert.equal(first.getAttribute("aria-expanded"), "false");
+    assert.equal(second.getAttribute("aria-expanded"), "true");
+    panel.hidePopover();
+    panel.closest = () => ({ hidden: true });
+    restoreFloatingCard(panel);
+    assert.equal(panel.popoverOpen, false);
 });

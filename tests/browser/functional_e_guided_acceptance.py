@@ -335,14 +335,29 @@ def run_browser():
         workspace.get_by_role("button", name="Close", exact=True).click()
         expect(workspace).to_have_count(0)
         # Top-level training details form one group across both lanes.
+        shared_cards = os.environ.get("SHARED_FLOATING_CARDS") == "1"
+        if shared_cards:
+            page.set_viewport_size({"width": 1800, "height": 1000})
         skill = page.locator('.dd-sheet__skills details[name="dd-training-detail"]').first
         competency = page.locator('.dd-sheet__competencies details[name="dd-training-detail"]').first
         skill.locator("summary").first.click()
         expect(skill).to_have_attribute("open", "")
+        if shared_cards:
+            expect(skill.locator(":scope > .dd-floating-card")).to_have_attribute("popover", "auto")
+            expect(skill.locator(":scope > .dd-floating-card:popover-open")).to_be_visible()
+            page.set_viewport_size({"width": 420, "height": 900})
+            expect(skill).to_have_attribute("open", "")
+            expect(skill.locator(":scope > .dd-floating-card")).not_to_have_attribute("popover", "auto")
+            page.set_viewport_size({"width": 1800, "height": 1000})
+            expect(skill.locator(":scope > .dd-floating-card:popover-open")).to_be_visible()
+            event("shared-training-layout-transitions-while-open", True)
         competency.locator("summary").first.focus()
         page.keyboard.press("Enter")
         expect(competency).to_have_attribute("open", "")
         expect(skill).not_to_have_attribute("open", "")
+        if shared_cards:
+            expect(competency.locator(":scope > .dd-floating-card:popover-open")).to_be_visible()
+            expect(skill.locator(":scope > .dd-floating-card:popover-open")).to_have_count(0)
         assert competency.locator(".dd-competency-disclosure__body").evaluate(
             """el => { const r = el.getBoundingClientRect();
                 const x = r.left + Math.min(8, r.width / 2);
@@ -355,6 +370,15 @@ def run_browser():
         page.locator('.dd-sheet-header__name').click()
         expect(skill).not_to_have_attribute("open", "")
         event("compact-advancement-and-exclusive-training-disclosures", True)
+        if shared_cards:
+            page.set_viewport_size({"width": 420, "height": 900})
+            skill.locator("summary").first.click()
+            expect(skill).to_have_attribute("open", "")
+            expect(skill.locator(":scope > .dd-floating-card")).not_to_have_attribute("popover", "auto")
+            skill.locator("summary").first.click()
+            expect(skill).not_to_have_attribute("open", "")
+            page.set_viewport_size({"width": 1440, "height": 900})
+            event("shared-wide-training-card-narrow-inline-disclosure", True)
         expect(page.locator('[data-ordinary-checks="true"]')).to_have_count(0)
         panel = page.locator(".dd-contextual-check-popover")
         result = panel.locator('[data-ordinary-check-result="true"]')
@@ -368,6 +392,8 @@ def run_browser():
                 panel.get_by_role("button", name="Close", exact=True).click()
             page.locator('[data-contextual-roll="' + key + '"]').first.click(timeout=45000)
             expect(panel).to_be_visible(timeout=45000)
+            if shared_cards:
+                expect(panel).to_have_attribute("data-floating-card", "true")
             expect(panel.locator('[data-contextual-check="' + key + '"]')).to_be_visible()
 
         def roll_mode(mode):
@@ -574,6 +600,8 @@ def run_browser():
         expect(item_card).not_to_be_visible()
         row.locator(".dd-inventory-row__name").click()
         expect(item_card).to_be_visible()
+        if shared_cards:
+            expect(item_card).to_have_attribute("data-floating-card", "true")
         page.keyboard.press("Escape")
         expect(item_card).not_to_be_visible()
         inventory.locator('[popovertarget="inventory-currency"]').first.click()
@@ -581,6 +609,15 @@ def run_browser():
         page.keyboard.press("Escape")
         expect(inventory.locator('[data-inventory-popover="inventory-currency"]')).not_to_be_visible()
         search = inventory.locator("[data-inventory-search]")
+        if shared_cards:
+            row.locator(".dd-inventory-row__name").click()
+            expect(item_card).to_be_visible()
+            # Change search without a pointer click that would light-dismiss.
+            search.evaluate("""el => { el.value = 'does-not-match-the-qa-item';
+                el.dispatchEvent(new Event('input')); }""")
+            expect(item_card).not_to_be_visible()
+            expect(row).not_to_be_visible()
+            event("shared-inventory-filter-dismisses-hidden-card", True)
         search.fill("does-not-match-the-qa-item")
         expect(row).not_to_be_visible()
         search.fill("QA manual item")
@@ -645,6 +682,14 @@ def run_browser():
                 card = weapon.locator(".dd-action-detail")
                 expect(card).to_be_visible()
                 expect(card).to_contain_text("Effective weapon attack")
+                if shared_cards:
+                    expect(card).to_have_attribute("data-floating-card", "true")
+                    page.set_viewport_size({"width": 420, "height": 900})
+                    expect(card).to_be_visible()
+                    bounds = card.bounding_box()
+                    assert bounds is not None and bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= 421, bounds
+                    page.set_viewport_size({"width": 1440, "height": 900})
+                    event("shared-card-resizes-while-open", True)
                 page.keyboard.press("Escape")
                 expect(card).not_to_be_visible()
                 weapon.locator(".dd-action-name__button").click()
@@ -683,6 +728,13 @@ def run_browser():
             card.get_by_role("button", name="Save item state").click()
             expect(inventory.locator(".dd-inventory-overview__weight")).to_have_text("6 lb")
             expect(sword_row.locator(".dd-inventory-equip-toggle")).to_be_disabled()
+            if shared_cards:
+                expect(card).to_be_visible()
+                expect(sword_row.locator(".dd-inventory-row__name")).to_have_attribute("aria-expanded", "true")
+                card.get_by_role("button", name="Close", exact=True).click()
+                expect(card).not_to_be_visible()
+                expect(sword_row.locator(".dd-inventory-row__name")).to_be_focused()
+                event("shared-inventory-card-restores-source-after-save", True)
             page.keyboard.press("Escape")
             page.reload()
             page.locator('[data-sheet-section-tab="inventory"]').click(timeout=45000)
