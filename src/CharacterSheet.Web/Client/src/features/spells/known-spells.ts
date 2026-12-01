@@ -81,8 +81,8 @@ function renderSpellRow(entry: SpellEntry): HTMLTableRowElement {
         for (const field of entry.innate.metadata ?? []) addFact(field.label, field.value);
     }
     detail.append(list);
-    if (entry.innate?.sourceAttributions?.length)
-        detail.append(renderSourceAttributions(entry.innate.sourceAttributions));
+    const sources = renderSourceAttributions(entry.innate?.sourceAttributions ?? []);
+    if (sources) detail.append(sources);
     if (entry.remove) detail.append(createButton("Remove",
         "dd-button dd-button--ghost", entry.remove, entry.pending));
     nameCell.append(trigger, createElement("span", "dd-spell-row__source", entry.source), detail);
