@@ -39,6 +39,9 @@ export interface NativeSpellPresentation {
     components?: string;
     duration?: string;
     sourceRelease?: string;
+    sourceUrl?: string;
+    sourceAttribution?: string;
+    sourceLicense?: string;
     ritual?: boolean;
     concentration?: boolean;
 }
@@ -58,6 +61,18 @@ function readSpellPresentation(value: unknown): NativeSpellPresentation | undefi
     for (const key of ["school", "castingTime", "range", "components", "duration", "sourceRelease"] as const) {
         const field = value[key];
         if (typeof field === "string" && field.trim() && field.length <= 240) result[key] = field.trim();
+    }
+    for (const key of ["sourceUrl", "sourceAttribution", "sourceLicense"] as const) {
+        const field = value[key];
+        if (typeof field === "string" && field.trim() && field.length <= (key === "sourceLicense" ? 80 : 1000)) {
+            if (key === "sourceUrl") {
+                try {
+                    const url = new URL(field);
+                    if (url.protocol !== "https:" || url.username || url.password) continue;
+                } catch { continue; }
+            }
+            result[key] = field.trim();
+        }
     }
     for (const key of ["ritual", "concentration"] as const) {
         if (typeof value[key] === "boolean") result[key] = value[key];

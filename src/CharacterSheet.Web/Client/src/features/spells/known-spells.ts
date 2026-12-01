@@ -82,7 +82,12 @@ function renderSpellRow(entry: SpellEntry): HTMLTableRowElement {
         for (const field of entry.innate.metadata ?? []) addFact(field.label, field.value);
     }
     detail.append(list);
-    const sources = renderSourceAttributions(entry.innate?.sourceAttributions ?? []);
+    const sources = renderSourceAttributions(entry.innate?.sourceAttributions ??
+        (facts?.sourceAttribution || facts?.sourceUrl || facts?.sourceLicense ? [{
+            key: entry.key, label: facts.sourceRelease ?? "Spell source",
+            detail: [facts.sourceAttribution, facts.sourceLicense].filter(Boolean).join(" · "),
+            officialUrl: facts.sourceUrl
+        }] : []));
     if (sources) detail.append(sources);
     if (entry.remove) detail.append(createButton("Remove",
         "dd-button dd-button--ghost", entry.remove, entry.pending));

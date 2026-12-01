@@ -193,13 +193,16 @@ test("spell discovery retains only bounded authored facts and never executable i
                 spellPresentation: { level: 0, castingTime: "1 action", range: "60 feet",
                     duration: "Instantaneous", components: "V, S", ritual: false,
                     concentration: false, sourceRelease: "srd-5.2.1",
+                    sourceUrl: "https://example.org/srd", sourceAttribution: "Fixture attribution", sourceLicense: "CC-BY-4.0",
                     execution: { spend: 1 }, definition: { private: true } } },
             { id: "spell.unknown", name: "Unknown", kind: "spell",
-                spellPresentation: { level: -1, range: { unsafe: true }, school: "x".repeat(241) } }
+                spellPresentation: { level: -1, range: { unsafe: true }, school: "x".repeat(241),
+                    sourceUrl: "javascript:alert(1)", sourceAttribution: "x".repeat(1001) } }
         ]
     }));
     assert.deepEqual(page.options[0].spellPresentation, { level: 0, castingTime: "1 action",
         range: "60 feet", duration: "Instantaneous", components: "V, S",
-        ritual: false, concentration: false, sourceRelease: "srd-5.2.1" });
+        ritual: false, concentration: false, sourceRelease: "srd-5.2.1",
+        sourceUrl: "https://example.org/srd", sourceAttribution: "Fixture attribution", sourceLicense: "CC-BY-4.0" });
     assert.equal(page.options[1].spellPresentation, undefined);
 });
