@@ -2552,6 +2552,10 @@ button.dd-inspiration__indicator[aria-pressed="true"] {
         margin: 0;
         left: clamp(8px, var(--dd-floating-left), calc(100vw - min(var(--dd-floating-width, 27rem), calc(100vw - 16px)) - 8px));
         top: clamp(8px, var(--dd-floating-top), max(8px, calc(100dvh - var(--dd-floating-height) - 8px)));
+        /* Content can grow after opening (nested editors, validation, rolls).
+         * Limit the scrollable surface to the remaining viewport even before
+         * a reposition is possible. */
+        max-height: min(calc(100dvh - 16px), calc(100dvh - clamp(8px, var(--dd-floating-top), max(8px, calc(100dvh - var(--dd-floating-height) - 8px))) - 8px));
     }
 }
 .dd-floating-card__heading { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }

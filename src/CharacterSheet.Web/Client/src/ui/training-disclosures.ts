@@ -26,6 +26,9 @@ export function installTrainingDisclosureDismissal(doc: Document): void {
         if (event.key !== "Escape" || event.defaultPrevented) return;
         const target = event.target;
         if (target instanceof Element && target.closest('[role="dialog"]')) return;
+        // A nested or unrelated native card gets the first Escape. Do not
+        // consume the browser's native close request for an inline disclosure.
+        if (doc.querySelector(".dd-floating-card[popover]:popover-open")) return;
         const panels = inlineDisclosures(doc);
         if (panels.length === 0) return;
         for (const panel of panels) {

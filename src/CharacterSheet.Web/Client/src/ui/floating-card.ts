@@ -10,6 +10,32 @@ interface CardState {
     trigger?: HTMLElement;
 }
 const states = new WeakMap<HTMLElement, CardState>();
+const responsiveDisclosures = new WeakMap<HTMLElement, () => void>();
+const installed = new WeakSet<Document>();
+const openSelector = ".dd-floating-card[popover]:popover-open";
+
+function syncTrigger(panel: HTMLElement, trigger: HTMLElement | undefined): void {
+    // A native summary already exposes the state of its owning details.
+    if (trigger && trigger.tagName !== "SUMMARY") {
+        trigger.setAttribute("aria-expanded", String(panel.matches(":popover-open")));
+    }
+}
+
+function installViewportSync(doc: Document): void {
+    const view = doc.defaultView;
+    if (!view || installed.has(doc)) return;
+    installed.add(doc);
+    // One listener per document; no captured panel or stale workspace.
+    view.addEventListener("resize", () => {
+        for (const details of doc.querySelectorAll<HTMLElement>("details[data-floating-disclosure][open]")) {
+            responsiveDisclosures.get(details)?.();
+        }
+        for (const panel of doc.querySelectorAll<HTMLElement>(openSelector)) {
+            const trigger = states.get(panel)?.trigger;
+            if (trigger?.isConnected) position(panel, trigger);
+        }
+    });
+}
 
 function resetPosition(panel: HTMLElement): void {
     panel.setAttribute("data-floating-positioned", "false");
@@ -18,8 +44,8 @@ function resetPosition(panel: HTMLElement): void {
 function position(panel: HTMLElement, trigger: HTMLElement): void {
     if (!panel.matches(":popover-open")) return;
     const rect = trigger.getBoundingClientRect();
-    const viewportWidth = document.documentElement.clientWidth;
-    const viewportHeight = document.documentElement.clientHeight;
+    const viewportWidth = panel.ownerDocument.documentElement.clientWidth;
+    const viewportHeight = panel.ownerDocument.documentElement.clientHeight;
     const left = Math.max(8, Math.min(rect.left, viewportWidth - panel.offsetWidth - 8));
     const top = Math.max(8, Math.min(
         rect.bottom + panel.offsetHeight + 8 <= viewportHeight
@@ -38,6 +64,7 @@ export function prepareFloatingCard(
     if (states.has(panel)) return;
     const state: CardState = {};
     states.set(panel, state);
+    if (panel.ownerDocument) installViewportSync(panel.ownerDocument);
     panel.className += " dd-floating-card";
     panel.id = id ?? "dd-floating-card-" + ++sequence;
     panel.setAttribute("data-floating-card", "true");
@@ -52,7 +79,7 @@ export function prepareFloatingCard(
     panel.addEventListener("toggle", () => {
         if (typeof panel.matches !== "function") return;
         const open = panel.matches(":popover-open");
-        state.trigger?.setAttribute("aria-expanded", String(open));
+        syncTrigger(panel, state.trigger);
         if (open && state.trigger) position(panel, state.trigger);
     });
 }
@@ -60,11 +87,12 @@ export function prepareFloatingCard(
 function associate(panel: HTMLElement, trigger: HTMLElement): void {
     const state = states.get(panel);
     if (!state) return;
-    if (state.trigger !== trigger) state.trigger?.setAttribute("aria-expanded", "false");
+    if (state.trigger !== trigger && state.trigger?.tagName !== "SUMMARY")
+        state.trigger?.setAttribute("aria-expanded", "false");
     state.trigger = trigger;
     trigger.setAttribute("aria-controls", panel.id);
-    trigger.setAttribute("aria-expanded", String(typeof panel.matches === "function" && panel.matches(":popover-open")));
-    trigger.setAttribute("aria-haspopup", "true");
+    if (trigger.tagName !== "SUMMARY")
+        trigger.setAttribute("aria-expanded", String(typeof panel.matches === "function" && panel.matches(":popover-open")));
 }
 
 /** Static content uses the browser's native declarative invoker. */
@@ -75,14 +103,18 @@ export function bindFloatingCard(trigger: HTMLButtonElement, panel: HTMLElement)
 
 /** Dynamic content (such as a contextual roll) uses the same surface. */
 export function showFloatingCard(panel: HTMLElement, trigger: HTMLElement): void {
+    if (typeof panel.showPopover !== "function" || !trigger.isConnected ||
+        trigger.closest("[hidden], [inert]")) return;
+    // Native source/ancestry is set when the popover opens, not when its
+    // content is replaced. Reopen when moving between different invokers.
+    if (panel.matches(":popover-open") && states.get(panel)?.trigger !== trigger)
+        panel.hidePopover();
     associate(panel, trigger);
-    if (typeof panel.showPopover !== "function") return;
     resetPosition(panel);
     if (!panel.matches(":popover-open")) {
-        // The invoker also establishes native nested-popover ancestry.
         panel.showPopover({ source: trigger });
     }
-    trigger.setAttribute("aria-expanded", "true");
+    syncTrigger(panel, trigger);
     position(panel, trigger);
 }
 
@@ -108,9 +140,26 @@ export function createFloatingCardClose(panel: HTMLElement): HTMLButtonElement {
     return close;
 }
 
+/** Restore an already associated card after a workspace mutation. */
+export function restoreFloatingCard(panel: HTMLElement): void {
+    const trigger = states.get(panel)?.trigger;
+    if (trigger && !panel.closest("[hidden], [inert], details:not([open])"))
+        showFloatingCard(panel, trigger);
+}
+
 export function closeFloatingCards(root: HTMLElement): void {
-    root.querySelectorAll?.<HTMLElement>(".dd-floating-card[popover]:popover-open")
-        .forEach(panel => panel.hidePopover());
+    root.querySelectorAll?.<HTMLElement>(openSelector).forEach(panel => {
+        if (panel.matches?.(":popover-open") !== false) panel.hidePopover();
+    });
+}
+
+/** Close cards before their owning group or filtered row becomes hidden. */
+export function closeFloatingDisclosures(root: HTMLElement): void {
+    closeFloatingCards(root);
+    if (root.tagName === "DETAILS" && root.hasAttribute("data-floating-disclosure"))
+        (root as HTMLDetailsElement).open = false;
+    root.querySelectorAll?.<HTMLDetailsElement>("details[data-floating-disclosure][open]")
+        .forEach(details => { details.open = false; });
 }
 
 /**
@@ -128,16 +177,20 @@ export function attachFloatingDisclosure(details: HTMLElement, label: string, al
     details.setAttribute("data-floating-disclosure", "true");
     const close = createFloatingCardClose(panel);
     panel.append(close);
-    details.addEventListener("toggle", event => {
-        if (event.target !== details) return;
+    const sync = (): void => {
         const floating = always || getComputedStyle(details).getPropertyValue("--dd-floating-disclosure").trim() === "1";
-        if (disclosure.open && floating) {
-            panel.setAttribute("popover", "auto");
-            showFloatingCard(panel, summary);
+        if (disclosure.open && floating && !details.closest("[hidden], [inert]")) {
+            if (!panel.hasAttribute("popover")) panel.setAttribute("popover", "auto");
+            if (!panel.matches(":popover-open")) showFloatingCard(panel, summary);
         } else {
-            if (panel.matches(":popover-open")) panel.hidePopover();
+            // Removing the attribute first is intentional on an inline layout:
+            // the resulting close event must not close the still-open details.
             panel.removeAttribute("popover");
         }
+    };
+    responsiveDisclosures.set(details, sync);
+    details.addEventListener("toggle", event => {
+        if (event.target === details) sync();
     });
     panel.addEventListener("toggle", () => {
         if (panel.hasAttribute("popover") && !panel.matches(":popover-open") && disclosure.open) {

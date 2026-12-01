@@ -9,7 +9,7 @@ import {
 } from "./character-mechanics.js";
 import { createButton, createElement, createSectionCard } from "./components.js";
 import { renderSourceAttributionDisclosure } from "./source-attribution.js";
-import { attachFloatingDisclosure } from "./floating-card.js";
+import { attachFloatingDisclosure, closeFloatingDisclosures } from "./floating-card.js";
 
 export interface CompetencyRankControlOptions {
     readOnly?: boolean;
@@ -91,6 +91,7 @@ function appendCompetencyContent(
         let visible = 0;
         for (const item of renderedItems) {
             const matches = query.length === 0 || item.searchText.includes(query);
+            if (!matches) closeFloatingDisclosures(item.element);
             item.element.hidden = !matches;
             if (matches) visible++;
         }

@@ -1,4 +1,4 @@
-import { bindFloatingCard, createFloatingCardClose, prepareFloatingCard } from "../../ui/floating-card.js";
+import { bindFloatingCard, closeFloatingCards, createFloatingCardClose, prepareFloatingCard } from "../../ui/floating-card.js";
 /**
  * Renders persisted item occurrences, including materialized starting equipment and manually
  * acquired items, as a single editable inventory.
@@ -140,6 +140,9 @@ export function renderInventorySection(
         heading.append(createElement("strong", undefined, data.label),
             createElement("span", "dd-inventory-caption", `${data.items.length} ${data.items.length === 1 ? "entry" : "entries"}`));
         group.append(heading);
+        group.addEventListener("toggle", () => {
+            if (!group.open) closeFloatingCards(group);
+        });
         const body = createElement("div", "dd-inventory-group__body");
         const columns = createElement("div", "dd-inventory-row dd-inventory-row--columns");
         columns.append(createElement("span", undefined, "Equip"), createElement("span", undefined, "Item"),
@@ -233,6 +236,7 @@ export function renderInventorySection(
         for (const row of rows) {
             const matches = (selected === "all" || (selected === "equipment" && row.equipment) ||
                 (selected === "attunement" && row.attunement)) && row.label.toLowerCase().includes(query);
+            if (!matches) closeFloatingCards(row.node);
             row.node.hidden = !matches;
             if (matches) { shown++; shownGroups.add(row.group); }
         }

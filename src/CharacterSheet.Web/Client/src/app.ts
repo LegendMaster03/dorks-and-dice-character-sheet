@@ -21,6 +21,7 @@ import { resolveHostEnvironment } from "./host-environment.js";
 import { createApplication } from "./render-lifecycle.js";
 import { parseCharacterSheetRoute } from "./routes.js";
 import { createButton, createElement, createInlineState, createStateCard } from "./ui/components.js";
+import { closeFloatingCards, restoreFloatingCard } from "./ui/floating-card.js";
 import { renderCharacterHeader, renderCharacterWorkspace } from "./ui/sheet.js";
 import { buildEditorNavigation, pendingEditorChoices, editorPagePendingCount } from "./ui/character-editor-model.js";
 import { GUIDED_BUILDER_SECTIONS, type SheetSection, type GuidedBuilderSection } from "./ui/sheet-model.js";
@@ -158,6 +159,7 @@ function render(): void {
         ? focused.dataset.characterEditorNavigation : undefined;
     const navScroll = previousEditor?.querySelector<HTMLElement>(".dd-character-editor-nav");
     const navPosition = navScroll ? { top: navScroll.scrollTop, left: navScroll.scrollLeft } : undefined;
+    closeFloatingCards(appRoot);
     appRoot.replaceChildren(content);
     if (sameInventory && nextInventory) {
         const search = nextInventory.querySelector<HTMLInputElement>("[data-inventory-search]");
@@ -178,8 +180,7 @@ function render(): void {
         if (inventoryPopover) {
             const replacement = nextInventory.querySelector<HTMLElement>(
                 '[data-inventory-popover="' + CSS.escape(inventoryPopover) + '"]');
-            if (replacement && !replacement.closest("[hidden], details[data-inventory-group]:not([open])"))
-                replacement.showPopover();
+            if (replacement) restoreFloatingCard(replacement);
         }
     }
     if (scrollTop !== undefined) {
