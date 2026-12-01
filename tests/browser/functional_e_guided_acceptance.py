@@ -191,17 +191,19 @@ def run_browser():
             if spells_ui:
                 expect(page.locator('[data-sheet-section="spells"] [data-innate-ledger="true"]')).to_be_visible()
                 expect(page.locator('[data-spell-group="innate"] [data-innate-spell-key]').first).to_be_visible()
+            usage.get_by_role("button", name="Innate usage", exact=True).click()
             usage.get_by_role("button", name="Load innate usage", exact=True).click()
             usage.get_by_role("button", name="Synchronize level advancement", exact=True).click()
             expect(usage.get_by_text("Saved free-cast balances at character level " + str(level), exact=False)).to_be_visible()
             ledger = read_ledger(f"infernal-l{level}-synced")
             assert ledger["characterLevel"] == level, ledger
             pools = ledger["remainingFreeCasts"]
+            page.keyboard.press("Escape")
             if level == 3:
                 assert list(pools.values()) == [1], pools
                 spent_grant = next(iter(pools))
                 spell_usage.get_by_role("button", name="Record free cast", exact=False).click()
-                expect(spell_usage.get_by_text("Free casts remaining: 0", exact=True)).to_be_visible()
+                expect(spell_usage.locator('[data-remaining-free-casts="0"]')).to_be_visible()
                 expect(spell_usage.get_by_role("button", name="Record free cast", exact=False)).to_be_disabled()
                 spent = read_ledger("infernal-l3-spent")
                 assert spent["remainingFreeCasts"][spent_grant] == 0
@@ -210,19 +212,23 @@ def run_browser():
                                     "expectedRevision": spent["revision"]}, 422)
                 assert rejected["reason"] == "insufficient-free-casts", rejected
                 assert read_ledger("infernal-l3-rejected-state") == spent
+                usage.get_by_role("button", name="Innate usage", exact=True).click()
                 usage.get_by_role("button", name="Record innate Short Rest", exact=True).click()
-                expect(spell_usage.get_by_text("Free casts remaining: 0", exact=True)).to_be_visible()
+                expect(spell_usage.locator('[data-remaining-free-casts="0"]')).to_be_visible()
+                page.keyboard.press("Escape")
                 assert read_ledger("infernal-l3-rested")["remainingFreeCasts"][spent_grant] == 0
             elif level == 5:
                 assert len(pools) == 2 and pools[spent_grant] == 0, pools
                 assert list(v for k, v in pools.items() if k != spent_grant) == [1], pools
-                enabled = spell_usage.locator("button:not([disabled])").filter(has_text="Record free cast")
+                enabled = spell_usage.locator("button[data-remaining-free-casts]:not([disabled])")
                 expect(enabled).to_have_count(1)
                 enabled.click()
-                expect(spell_usage.get_by_text("Free casts remaining: 0", exact=True)).to_have_count(2)
+                expect(spell_usage.locator('[data-remaining-free-casts="0"]')).to_have_count(2)
                 assert set(read_ledger("infernal-l5-depleted")["remainingFreeCasts"].values()) == {0}
+                usage.get_by_role("button", name="Innate usage", exact=True).click()
                 usage.get_by_role("button", name="Record innate Long Rest", exact=True).click()
-                expect(spell_usage.get_by_text("Free casts remaining: 1", exact=True)).to_have_count(2)
+                expect(spell_usage.locator('[data-remaining-free-casts="1"]')).to_have_count(2)
+                page.keyboard.press("Escape")
                 recovered = read_ledger("infernal-l5-recovered")
                 assert set(recovered["remainingFreeCasts"].values()) == {1}
                 state = request(page, "infernal-pact-independent", infernal_api + "/state")
@@ -623,9 +629,9 @@ def run_browser():
                 expect(chooser.locator(".dd-rule-chooser__result").first).to_be_visible(timeout=15000)
                 chooser.get_by_label("Search available spells").fill(name)
                 chooser.get_by_role("button", name="Search", exact=True).click()
-                result = chooser.locator(".dd-rule-chooser__result").filter(has_text=name)
-                expect(result).to_be_visible()
-                result.get_by_role("button", name="Add", exact=True).click()
+                spell_result = chooser.locator(".dd-rule-chooser__result").filter(has_text=name)
+                expect(spell_result).to_be_visible()
+                spell_result.get_by_role("button", name="Add", exact=True).click()
                 expect(spell_panel.locator('[data-known-spell-key="' + key + '"]')).to_contain_text(name)
             page.reload()
             page.locator('[data-sheet-section-tab="spells"]').click(timeout=45000)

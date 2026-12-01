@@ -282,8 +282,24 @@ function renderSpellcastingResources(
         const valueElement = createElement("span", "dd-definition-row__value", value);
         row.className += " dd-spell-resource";
         if (resource.spellLevel != null) row.setAttribute("data-spell-resource-level", String(resource.spellLevel));
-        row.append(label, valueElement);
-        if (resource.spellLevel != null) row.append(createElement("span", "dd-routine-meta", "Spell level " + resource.spellLevel));
+        const inlineLevel = ordinarySlots && control.levelResources !== undefined && isLeveledSlot(resource);
+        // Keep the exact balance accessible and show a compact visual tracker
+        // only for small, initialized, valid pools. No empty squares for unknown balances.
+        row.append(label);
+        if (inlineLevel && configured && Number.isInteger(resource.current) && Number.isInteger(resource.maximum) &&
+            resource.maximum! > 0 && resource.maximum! <= 12 && resource.current! >= 0 && resource.current! <= resource.maximum!) {
+            const pips = createElement("span", "dd-slot-pips");
+            pips.setAttribute("aria-hidden", "true");
+            for (let index = 0; index < resource.maximum!; index++) {
+                const pip = createElement("span", "dd-slot-pip");
+                pip.setAttribute("data-available", String(index < resource.current!));
+                pips.append(pip);
+            }
+            row.append(pips);
+        }
+        row.append(valueElement);
+        if (resource.spellLevel != null && !inlineLevel)
+            row.append(createElement("span", "dd-routine-meta", "Spell level " + resource.spellLevel));
         const detail = createElement("section", "dd-spell-resource__detail");
         const trigger = createButton("Manage", "dd-action-name__button", () => {});
         trigger.setAttribute("aria-label", "Manage " + resource.label);

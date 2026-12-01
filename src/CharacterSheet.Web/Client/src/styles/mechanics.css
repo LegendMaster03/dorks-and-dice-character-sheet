@@ -1024,7 +1024,20 @@ td.dd-spell-row__notes { display: table-cell; max-width: 9rem; }
 .dd-spell-group__resources .dd-spell-resource { font-size: .75rem; }
 
 /* Ledger balances and declarations belong to the corresponding innate spell row. */
-.dd-innate-row-usage { display: grid; gap: .2rem; justify-items: start; margin-top: .25rem; }
+.dd-innate-row-usage { display: inline-flex; align-items: center; }
 .dd-innate-row-usage:empty { display: none; }
+.dd-spell-row__access:has(.dd-innate-row-usage:not(:empty)) .dd-spell-access-label { display: none; }
 .dd-innate-row-usage__balance { font-variant-numeric: tabular-nums; font-weight: 700; }
-.dd-innate-row-usage .dd-button { font-size: .68rem; padding: .2rem .35rem; white-space: normal; }
+.dd-innate-row-usage .dd-innate-use { font-size: .72rem; padding: .2rem .45rem; white-space: nowrap; min-height: 1.7rem; }
+.dd-innate-management { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; }
+.dd-innate-management__status { color: var(--dd-sheet-muted); font-size: .72rem; }
+.dd-innate-management__status:empty { display: none; }
+.dd-innate-management__detail h4 { margin: 0; font-size: 1rem; }
+.dd-innate-management__controls { display: flex; flex-wrap: wrap; gap: .35rem; }
+.dd-spell-toolbar .dd-spell-search { order: -1; }
+.dd-spell-group__resources .dd-spell-resource { align-items: center; }
+.dd-slot-pips { display: inline-flex; gap: .2rem; align-items: center; }
+.dd-slot-pip { box-sizing: border-box; width: .65rem; height: .65rem; border: 1px solid currentColor; border-radius: .15rem; }
+.dd-slot-pip[data-available="true"] { background: currentColor; }
+.dd-slot-pips + .dd-definition-row__value { font-size: .7rem; }
+.dd-spell-group__resources .dd-spell-resource .dd-action-name__button { font-size: .7rem; }

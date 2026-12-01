@@ -104,15 +104,27 @@ function renderSpellRow(entry: SpellEntry, innateUsageTargets?: Map<string, HTML
     if (entry.remove) detail.append(createButton("Remove",
         "dd-button dd-button--ghost", entry.remove, entry.pending));
     nameCell.append(trigger, createElement("span", "dd-spell-row__source", entry.source), detail);
-    const access = entry.innate
-        ? entry.innate.metadata?.find(field => field.key === "availability")?.value ?? "Entitlement"
-        : "Recorded";
-    const accessCell = textCell(access, "dd-spell-row__access");
-    if (entry.innate && innateUsageTargets) {
-        const usage = createElement("div", "dd-innate-row-usage");
-        usage.setAttribute("data-innate-usage-key", entry.key);
-        accessCell.append(usage);
-        innateUsageTargets.set(entry.key, usage);
+    const accessCell = createElement("td", "dd-spell-row__access");
+    if (entry.innate) {
+        const fields = entry.innate.metadata ?? [];
+        const availability = fields.find(field => field.key === "availability")?.value;
+        const atWill = fields.some(field => field.key === "at-will" && field.value === "At will");
+        const limited = fields.some(field => field.key === "free-uses");
+        // The authored availability and usage modes are independent of the
+        // persisted balance. Never infer an at-will grant from a missing pool.
+        const locked = availability !== undefined && availability !== "Available";
+        const label = createElement("span", "dd-spell-access-label",
+            locked ? "Locked" : atWill ? "At will" : limited ? "Limited" : "Entitlement");
+        if (locked) label.setAttribute("title", availability);
+        accessCell.append(label);
+        if (innateUsageTargets && !locked && !atWill) {
+            const usage = createElement("span", "dd-innate-row-usage");
+            usage.setAttribute("data-innate-usage-key", entry.key);
+            accessCell.append(usage);
+            innateUsageTargets.set(entry.key, usage);
+        }
+    } else {
+        accessCell.append(createElement("span", "dd-spell-access-label", "Recorded"));
     }
     row.append(accessCell, nameCell,
         textCell(facts?.castingTime), textCell(facts?.range),
@@ -126,7 +138,8 @@ export function renderKnownSpellsSection(
     handlers: KnownSpellCharacterHandlers,
     innateProfiles: readonly SpellcastingProfileView[] = [],
     levelResources: ReadonlyMap<number, readonly HTMLElement[]> = new Map(),
-    innateUsageTargets?: Map<string, HTMLElement>
+    innateUsageTargets?: Map<string, HTMLElement>,
+    innateManagement?: HTMLElement
 ): HTMLElement {
     const section = createElement("section", "dd-known-spells dd-spell-list");
     section.append(createElement("h3", "dd-known-spells__title", "Spells"));
@@ -155,6 +168,7 @@ export function renderKnownSpellsSection(
         manage.setAttribute("data-spell-manage", "true");
         toolbar.append(manage);
     }
+    if (innateManagement) toolbar.append(innateManagement);
     section.append(toolbar);
     if (routine.spellChooser.kind === "open" && editable) section.append(renderSpellChooser(routine, handlers));
     const entries: SpellEntry[] = known.map(input => {
@@ -171,7 +185,7 @@ export function renderKnownSpellsSection(
         };
     });
     for (const profile of innateProfiles) {
-        entries.push({ key: profile.key, name: profile.label, source: profile.castingSource ?? "Innate grant",
+        entries.push({ key: profile.key, name: profile.label.replace(/^Innate — /, ""), source: profile.castingSource ?? "Innate grant",
             status: "Innate entitlement · executable casting unavailable", innate: profile });
     }
     if (!entries.length && levelResources.size === 0) {
@@ -189,7 +203,7 @@ export function renderKnownSpellsSection(
     search.type = "search";
     search.placeholder = "Search names, time, school, range or notes";
     search.setAttribute("aria-label", "Search recorded spells");
-    toolbar.append(search);
+    toolbar.prepend(search);
     const content = createElement("div", "dd-spell-groups");
     const views: { group: string; block: HTMLElement; hasResources: boolean; rows: { row: HTMLElement; entry: SpellEntry }[] }[] = [];
     const buttons = new Map<string, HTMLButtonElement>();

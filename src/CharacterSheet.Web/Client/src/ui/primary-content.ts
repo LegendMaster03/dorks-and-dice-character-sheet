@@ -165,8 +165,10 @@ export function renderPrimaryContent(
             const innate = profiles?.filter(profile => profile.key.startsWith("innate.")) ?? [];
             const levelResources = routine.status === "ready" && routine.state !== null
                 ? new Map<number, HTMLElement[]>() : undefined;
-            const innateUsageTargets = handlers.renderInnateLedger && !structuralEditing
-                ? new Map<string, HTMLElement>() : undefined;
+            const showInnateManagement = innate.length > 0 && handlers.renderInnateLedger &&
+                !structuralEditing && routine.status === "ready" && routine.state !== null;
+            const innateUsageTargets = showInnateManagement ? new Map<string, HTMLElement>() : undefined;
+            const innateManagement = showInnateManagement ? createElement("div", "dd-spell-utility") : undefined;
             presentation.append(
                 renderSpellcastingPresentation(
                     profiles?.filter(profile => !profile.key.startsWith("innate.")),
@@ -189,9 +191,10 @@ export function renderPrimaryContent(
                     handlers.spells,
                     innate,
                     levelResources,
-                    innateUsageTargets));
-            if (innate.length > 0 && handlers.renderInnateLedger && !structuralEditing)
-                presentation.append(handlers.renderInnateLedger(innate, readOnly || routine.status !== "ready" || routine.state === null || routine.state.readOnly, innateUsageTargets));
+                    innateUsageTargets,
+                    innateManagement));
+            if (innateManagement && handlers.renderInnateLedger)
+                innateManagement.append(handlers.renderInnateLedger(innate, readOnly || routine.state?.readOnly !== false, innateUsageTargets));
             panel.append(presentation);
             break;
         }

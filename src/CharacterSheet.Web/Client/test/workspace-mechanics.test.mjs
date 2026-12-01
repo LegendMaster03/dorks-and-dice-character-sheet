@@ -37,6 +37,7 @@ class FakeElement {
     setAttribute(name, value) { this.attributes.set(name, String(value)); }
     getAttribute(name) { return this.attributes.get(name) ?? null; }
     append(...children) { this.children.push(...children); }
+    prepend(...children) { this.children.unshift(...children); }
     replaceChildren(...children) { this.children = [...children]; }
     removeAttribute(name) { this.attributes.delete(name); }
     addEventListener(type, listener) {
@@ -2536,6 +2537,8 @@ test("Ordinary spell slots are shown exactly once in their level headers, even w
     assert.ok(second);
     assert.match(visibleText(first), /Level 1 Slots 0 \/ 4/);
     assert.match(visibleText(second), /Level 2 Slots Max 2/);
+    assert.equal(byAttribute(first, "data-available", "false").length, 4);
+    assert.equal(byClass(second, "dd-slot-pip").length, 0);
     assert.equal(byAttribute(rendered, "data-spellcasting-resource-key", "resource.spell-slot.1").length, 1);
     assert.equal(byAttribute(rendered, "data-spellcasting-profile-key", "native.spell-slots").length, 0);
     const pact = byAttribute(rendered, "data-spellcasting-profile-key", "native.pact-magic")[0];
@@ -2629,17 +2632,49 @@ test("Innate ledger renders saved free-cast balances and delegates expenditure b
             new Map([["innate.grant-1", target]]));
         byTag(ledger, "button").find(b => b.textContent === "Load innate usage").dispatchEvent({ type: "click" });
         await new Promise(resolve => setImmediate(resolve));
-        assert.match(visibleText(target), /Free casts remaining: 1/);
+        assert.equal(byAttribute(target, "data-remaining-free-casts", "1").length, 1);
         assert.doesNotMatch(visibleText(ledger), /Innate — Darkness|Free casts remaining:/);
-        const spend = byTag(target, "button").find(b => b.textContent === "Record free cast");
+        const spend = byTag(target, "button").find(b => b.textContent === "Use · 1");
         assert.ok(spend);
         assert.equal(spend.disabled, false);
         spend.dispatchEvent({ type: "click" });
         await new Promise(resolve => setImmediate(resolve));
         assert.equal(requests.length, 3);
-        assert.match(visibleText(target), /Free casts remaining: 0/);
+        assert.equal(byAttribute(target, "data-remaining-free-casts", "0").length, 1);
         assert.equal(byTag(target, "button")[0].disabled, true);
     } finally {
         globalThis.fetch = originalFetch;
     }
+});
+
+
+test("At-will and locked innate spells retain compact access labels without limited-use destinations", () => {
+    const profiles = [
+        { key: "innate.cantrip", label: "Innate — Fire Bolt", metadata: [
+            { key: "availability", label: "Entitlement", value: "Available" },
+            { key: "at-will", label: "Usage", value: "At will" }
+        ] },
+        { key: "innate.locked", label: "Innate — Darkness", metadata: [
+            { key: "availability", label: "Entitlement", value: "Unlocks at character level 5" },
+            { key: "free-uses", label: "Free uses per recovery", value: "1" }
+        ] },
+        { key: "innate.available", label: "Innate — Hellish Rebuke", metadata: [
+            { key: "availability", label: "Entitlement", value: "Available" },
+            { key: "free-uses", label: "Free uses per recovery", value: "1" }
+        ] }
+    ];
+    let targets;
+    const rendered = renderCharacterWorkspace(character, builder, routine([], {}, false), "spells", false,
+        "view", guidedBuilder, null, { spellcastingProfiles: profiles }, {
+            ...handlers, renderInnateLedger(profiles, readOnly, usageTargets) {
+                targets = usageTargets;
+                return document.createElement("div");
+            }
+        });
+    assert.deepEqual([...targets.keys()], ["innate.available"]);
+    const cantrip = byAttribute(rendered, "data-innate-spell-key", "innate.cantrip")[0];
+    const locked = byAttribute(rendered, "data-innate-spell-key", "innate.locked")[0];
+    assert.equal(byClass(cantrip, "dd-spell-access-label")[0].textContent, "At will");
+    assert.equal(byClass(locked, "dd-spell-access-label")[0].textContent, "Locked");
+    assert.equal(byClass(locked, "dd-spell-access-label")[0].getAttribute("title"), "Unlocks at character level 5");
 });
