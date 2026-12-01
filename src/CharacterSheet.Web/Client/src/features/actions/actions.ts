@@ -295,6 +295,16 @@ function bindActionPopover(trigger: HTMLButtonElement, detail: HTMLElement): voi
     trigger.setAttribute("aria-controls", detail.id);
     trigger.setAttribute("aria-haspopup", "true");
     trigger.setAttribute("aria-expanded", "false");
+    // Reset stale anchored coordinates synchronously before the browser
+    // opens the top-layer element. The toggle event is queued and may run
+    // after the first painted frame, especially after a viewport resize.
+    detail.addEventListener("beforetoggle", () => {
+        detail.style.margin = "";
+        detail.style.left = "";
+        detail.style.top = "";
+        detail.style.right = "";
+        detail.style.bottom = "";
+    });
     detail.addEventListener("toggle", () => {
         const open = detail.matches(":popover-open");
         trigger.setAttribute("aria-expanded", String(open));
