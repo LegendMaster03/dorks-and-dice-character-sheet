@@ -1,0 +1,66 @@
+using System.Text.Json.Nodes;
+using CharacterSheet.Application.Characters;
+using Xunit;
+
+namespace CharacterSheet.UnitTests;
+
+public sealed class NativeActionPresentationTests
+{
+    [Fact]
+    public void ReadsOnlyEarnedPartialFeatureCandidates()
+    {
+        var node = JsonNode.Parse("""
+            {"status":"partial","actions":[{"actionKey":"feature:feature.rite","displayName":"Rite",
+            "kind":"activity","state":"partial","sourceConceptKey":"feature.rite","actionType":"other",
+            "limitedUse":true,"description":"One minute","unresolvedReason":"Ledger unavailable"}]}
+            """);
+        CharacterFeaturePresentationView[] grants = [new("feature.rite", "Rite", "classFeature", "established")];
+        var result = NativeActionPresentation.Read(node, grants, null);
+        var action = Assert.Single(result!.Actions);
+        Assert.Equal("partial", result.Status);
+        Assert.True(action.LimitedUse);
+        Assert.Equal("partial", action.ActionStatus);
+        Assert.Null(action.AttackOrCheck);
+        Assert.Null(action.Damage);
+        Assert.Null(NativeActionPresentation.Read(node, [], null));
+    }
+
+    [Fact]
+    public void WeaponCandidatesMustMatchSavedOccurrenceAndVerifiedClassification()
+    {
+        var id = Guid.NewGuid();
+        var node = JsonNode.Parse("""
+            {"status":"partial","actions":[{"displayName":"Sword","kind":"attack","state":"partial",
+            "sourceConceptKey":"item.sword","limitedUse":false,"unresolvedReason":"Attack unavailable"}]}
+            """)!;
+        node["actions"]![0]!["actionKey"] = "weapon:" + id.ToString("D");
+        node["actions"]![0]!["sourceOccurrenceId"] = id.ToString("D");
+        var inventory = new InventoryMechanicsPresentationView(
+            ItemOccurrences: [new(id, Facts: [new("equipment-category", "Equipment category", "weapon"),
+                new("requires-attunement", "Requires attunement", "No")])],
+            Snapshot: [new(id, "item.sword", 1, true, true, false, null)]);
+        var result = NativeActionPresentation.Read(node, null, inventory);
+        Assert.Equal(id.ToString("D"), Assert.Single(result!.Actions).SourceOccurrenceId);
+        Assert.Null(NativeActionPresentation.Read(node, null, inventory with { Snapshot = [] }));
+        Assert.Null(NativeActionPresentation.Read(node, null, inventory with { ItemOccurrences = [] }));
+        Assert.Null(NativeActionPresentation.Read(node, null, inventory with {
+            Snapshot = [inventory.Snapshot![0] with { IsAttuned = true }]
+        }));
+        Assert.Null(NativeActionPresentation.Read(node, null, inventory with {
+            ItemOccurrences = [new(id, Facts: [new("equipment-category", "Equipment category", "weapon")])]
+        }));
+        Assert.Null(NativeActionPresentation.Read(node, null, inventory with {
+            Snapshot = [inventory.Snapshot![0], inventory.Snapshot[0]]
+        }));
+        Assert.Null(NativeActionPresentation.Read(node, null, null));
+    }
+
+    [Fact]
+    public void MissingProjectionIsNotAnEmptyProjection()
+    {
+        Assert.Null(NativeActionPresentation.Read(null, null, null));
+        var result = NativeActionPresentation.Read(JsonNode.Parse("""{"status":"partial","actions":[]}"""), null, null);
+        Assert.Empty(result!.Actions);
+        Assert.Equal("partial", result.Status);
+    }
+}

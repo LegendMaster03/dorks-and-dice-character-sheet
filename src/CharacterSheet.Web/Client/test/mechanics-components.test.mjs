@@ -41,6 +41,13 @@ class FakeElement {
     getAttribute(name) { return this.attributes.get(name) ?? null; }
     append(...children) { this.children.push(...children); }
     listeners = new Map();
+    querySelectorAll(selector) {
+        if (selector === ".dd-action-detail:popover-open") {
+            return walk(this).filter(node => node.className.split(/\s+/).includes("dd-action-detail") && node.popoverOpen);
+        }
+        return [];
+    }
+    hidePopover() { this.popoverOpen = false; }
     addEventListener(type, callback) {
         this.listeners.set(type, [...(this.listeners.get(type) ?? []), callback]);
     }
@@ -535,4 +542,133 @@ test("persistent Competency levels are not ordinary check modifiers", () => {
         ["training:skill.arcana", 3]
     ]);
     assert.ok(!targets.some(target => target.key.startsWith("training:competency.")));
+});
+
+test("action filters follow native metadata and preserve unknown activation categories", () => {
+    const rendered = renderActionsPresentation([
+        { key: "sword", name: "Longsword", actionType: "action",
+            attackOrCheck: mechanical("attack.sword", "Attack", "+8"), damage: "1d8", damageType: "slashing" },
+        { key: "ward", name: "Ward", actionType: "reaction" },
+        { key: "heal", name: "Heal", actionType: "special-action" },
+        { key: "unknown", name: "Unknown" },
+        { key: "save", name: "Save-based spell", actionType: "action",
+            attackOrCheck: mechanical("spell.dc", "Save DC", "15") }
+    ], { projection: { actions: [
+        { actionKey: "sword", attackMechanicKey: "attack.sword" },
+        { actionKey: "ward", resourceKey: "resource.ward", resourceCost: 1, state: "resolved" },
+        { actionKey: "save", attackMechanicKey: "spell.dc" }
+    ], mechanics: [
+        { mechanicKey: "attack.sword", displayName: "Attack", kind: "attack-bonus" },
+        { mechanicKey: "spell.dc", displayName: "Save DC", kind: "spell-save-dc" }
+    ], resources: [{ resourceKey: "resource.ward", displayName: "Ward Uses", state: "resolved", currentValue: 0, maximumValue: 2 }] } });
+    const row = key => byAttribute(rendered, "data-action-row-key", key)[0];
+    const click = key => byAttribute(rendered, "data-action-filter", key)[0].dispatchEvent({ type: "click" });
+    assert.equal(byTag(rendered, "table").length, 1);
+    assert.equal(byAttribute(rendered, "data-action-key", "sword").length, 1);
+    assert.match(visibleText(row("ward")), /Ward Uses: 0 \/ 2/);
+    const wardDetail = byAttribute(rendered, "data-action-key", "ward")[0];
+    wardDetail.popoverOpen = true;
+    click("attack");
+    assert.equal(wardDetail.popoverOpen, false);
+    assert.equal(row("sword").hidden, false);
+    assert.equal(row("ward").hidden, true);
+    assert.equal(row("save").hidden, true);
+    click("limited-use");
+    assert.equal(row("sword").hidden, true);
+    assert.equal(row("ward").hidden, false);
+    click("type:special-action");
+    assert.equal(row("heal").hidden, false);
+    assert.equal(row("unknown").hidden, true);
+    click("all");
+    assert.ok(["sword", "ward", "heal", "unknown", "save"].every(key => row(key).hidden === false));
+});
+
+test("limited-use actions delegate explicit resource expenditure to the existing handler", () => {
+    const actions = [{ key: "ward", name: "Ward", actionType: "reaction" }];
+    const projection = {
+        actions: [{ actionKey: "ward", resourceKey: "resource.ward", resourceCost: 2, state: "resolved" }],
+        resources: [{ resourceKey: "resource.ward", displayName: "Ward Uses", state: "resolved", currentValue: 3, maximumValue: 4 }]
+    };
+    const calls = [];
+    const options = { projection, readOnly: false, onSpendResource: (...args) => calls.push(args) };
+    const findSpend = root => byTag(root, "button").find(button => button.textContent === "Spend 2 Ward Uses");
+    const rendered = renderActionsPresentation(actions, options);
+    const spend = findSpend(rendered);
+    assert.equal(spend.disabled, false);
+    spend.dispatchEvent({ type: "click" });
+    assert.deepEqual(calls, [["resource.ward", 2]]);
+    assert.equal(findSpend(renderActionsPresentation(actions, { ...options, readOnly: true })), undefined);
+    assert.equal(findSpend(renderActionsPresentation(actions, { ...options, resourceMutationPending: true })).disabled, true);
+    assert.equal(findSpend(renderActionsPresentation(actions, { ...options, projection: {
+        ...projection, resources: [{ ...projection.resources[0], currentValue: 0 }]
+    }})).disabled, true);
+});
+
+test("unavailable action projection is distinct from a resolved empty action list", () => {
+    const unavailable = renderActionsPresentation(undefined);
+    const empty = renderActionsPresentation([]);
+    assert.equal(unavailable.getAttribute("data-action-state"), "unavailable");
+    assert.match(visibleText(unavailable), /Action projection unavailable/);
+    assert.equal(empty.getAttribute("data-action-state"), "resolved");
+    assert.match(visibleText(empty), /No actions available/);
+});
+
+test("attack roll controls consume the matching native modifier and explicit mode, not a DC or unresolved value", () => {
+    const actions = [{ key: "sword", name: "Longsword", actionType: "action",
+        attackOrCheck: mechanical("attack.sword", "Attack", "+8", { effectiveValue: 8 }) }];
+    const projection = {
+        actions: [{ actionKey: "sword", attackMechanicKey: "attack.sword", state: "resolved",
+            attackResolution: { rollMode: "advantage", targetStateKeys: [] } }],
+        mechanics: [{ mechanicKey: "attack.sword", displayName: "Attack", kind: "attack-bonus", state: "resolved", numericValue: 8 }]
+    };
+    const options = { projection, readOnly: false };
+    const rendered = renderActionsPresentation(actions, options);
+    const trigger = byAttribute(rendered, "data-action-roll", "sword")[0];
+    const automatic = byAttribute(rendered, "data-action-roll-mode", "automatic")[0];
+    assert.ok(trigger);
+    assert.equal(trigger.getAttribute("aria-controls"), trigger.getAttribute("popovertarget"));
+    assert.equal(automatic.textContent, "Roll (Advantage)");
+    assert.equal(byAttribute(rendered, "data-action-roll-mode", "emphasis").length, 1);
+    automatic.dispatchEvent({ type: "click" });
+    assert.match(visibleText(byAttribute(rendered, "data-action-roll-result", "sword")[0]), /Advantage.*\+ 8 = \d+/);
+    const noRoll = (input, control) => assert.equal(byAttribute(renderActionsPresentation(input, control),
+        "data-action-roll", "sword").length, 0);
+    noRoll(actions, { ...options, readOnly: true });
+    noRoll(actions, { ...options, projection: { ...projection, mechanics: [
+        { ...projection.mechanics[0], kind: "spell-save-dc" }
+    ] } });
+    noRoll(actions, { ...options, projection: { ...projection, mechanics: [
+        { ...projection.mechanics[0], state: "unresolved" }
+    ] } });
+    noRoll(actions, { ...options, projection: { ...projection, mechanics: [
+        { ...projection.mechanics[0], numericValue: 7 }
+    ] } });
+    noRoll(actions, { ...options, projection: { ...projection, actions: [
+        { ...projection.actions[0], attackResolution: { rollMode: "unknown", targetStateKeys: [] } }
+    ] } });
+    noRoll([{ ...actions[0], attackOrCheck: mechanical("attack.sword", "Attack", "+8") }], options);
+});
+
+test("native partial candidates use attack and limited-use filters without claiming executable mechanics", () => {
+    const actions = [
+        { key: "weapon:a", name: "Longsword", actionKind: "attack", actionStatus: "partial",
+            unresolvedReason: "Weapon mechanics unavailable", sourceOccurrenceId: "a" },
+        { key: "feature:rite", name: "Rite", actionKind: "activity", actionType: "other",
+            actionStatus: "partial", limitedUse: true, description: "One minute",
+            unresolvedReason: "Ledger unavailable" }
+    ];
+    const root = renderActionsPresentation(actions, { coverageStatus: "partial", readOnly: false });
+    assert.equal(root.getAttribute("data-action-state"), "partial");
+    assert.match(visibleText(root), /Action coverage is incomplete/);
+    assert.match(visibleText(root), /Weapon mechanics unavailable/);
+    assert.match(visibleText(root), /Ledger unavailable/);
+    assert.match(visibleText(root), /Limited use · balance unavailable/);
+    assert.equal(byAttribute(root, "data-action-roll", "weapon:a").length, 0);
+    assert.equal(byTag(root, "button").some(button => button.textContent.startsWith("Spend")), false);
+    byAttribute(root, "data-action-filter", "attack")[0].dispatchEvent({ type: "click" });
+    assert.equal(byAttribute(root, "data-action-row-key", "feature:rite")[0].hidden, true);
+    byAttribute(root, "data-action-filter", "limited-use")[0].dispatchEvent({ type: "click" });
+    assert.equal(byAttribute(root, "data-action-row-key", "weapon:a")[0].hidden, true);
+    const empty = renderActionsPresentation([], { coverageStatus: "partial" });
+    assert.match(visibleText(empty), /No supported action entries/);
 });

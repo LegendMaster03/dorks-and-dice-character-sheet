@@ -144,8 +144,133 @@
 }
 
 .dd-action-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
 }
+
+.dd-action-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    align-items: center;
+    padding-bottom: 0.45rem;
+    border-bottom: 1px solid var(--dd-sheet-border);
+}
+.dd-action-filter,
+.dd-action-name__button {
+    font: inherit;
+    color: var(--dd-sheet-ink);
+    background: transparent;
+    border: 1px solid transparent;
+    cursor: pointer;
+    text-align: left;
+}
+.dd-action-filter {
+    font-size: 0.78rem;
+    padding: 0.25rem 0.5rem;
+    border-radius: var(--dd-sheet-radius-sm);
+}
+.dd-action-filter[aria-pressed="true"] {
+    background: var(--dd-sheet-surface-muted);
+    border-color: var(--dd-sheet-border-strong);
+    font-weight: 750;
+}
+.dd-action-filter:focus-visible,
+.dd-action-name__button:focus-visible {
+    outline: 2px solid var(--dd-sheet-focus);
+    outline-offset: 1px;
+}
+.dd-action-groups,
+.dd-action-group {
+    display: grid;
+    min-width: 0;
+    gap: 0.4rem;
+}
+.dd-action-groups { gap: 0.85rem; }
+.dd-action-group[hidden],
+.dd-action-table-scroll[hidden],
+.dd-action-row[hidden],
+.dd-action-compact-row[hidden] { display: none; }
+.dd-action-group__heading {
+    font-size: 0.9rem;
+    margin: 0;
+    padding-bottom: 0.25rem;
+    border-bottom: 1px solid var(--dd-sheet-border-strong);
+}
+.dd-action-table-scroll { min-width: 0; overflow-x: auto; }
+.dd-action-table {
+    width: 100%;
+    min-width: 25rem;
+    border-collapse: collapse;
+    font-size: 0.78rem;
+    text-align: left;
+}
+.dd-action-table thead th {
+    font-size: 0.68rem;
+    font-weight: 650;
+    color: var(--dd-sheet-muted);
+}
+.dd-action-table th,
+.dd-action-table td {
+    padding: 0.3rem 0.35rem;
+    border-bottom: 1px solid var(--dd-sheet-border);
+    vertical-align: middle;
+}
+.dd-action-table td { overflow-wrap: anywhere; }
+.dd-action-row__name { width: 26%; font-weight: 600; }
+.dd-action-row__hit { font-weight: 750; white-space: nowrap; }
+.dd-action-row__hit .dd-action-detail { white-space: normal; }
+.dd-action-row__hit .dd-action-roll-trigger {
+    border: 1px solid var(--dd-sheet-border-strong);
+    border-radius: var(--dd-sheet-radius-sm);
+    min-width: 2rem;
+    text-align: center;
+    text-decoration: none;
+}
+.dd-action-row__notes { color: var(--dd-sheet-muted); font-size: 0.72rem; }
+.dd-action-table .dd-action-row__notes { max-width: 9rem; }
+.dd-action-name { display: grid; min-width: 0; gap: 0.12rem; }
+.dd-action-name__button {
+    padding: 0.1rem 0;
+    font-weight: 700;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+    text-decoration: underline dotted;
+    text-underline-offset: 0.18em;
+}
+.dd-action-name__button:hover { color: var(--dd-sheet-accent-strong); }
+.dd-action-name__resource { color: var(--dd-sheet-muted); font-size: 0.7rem; }
+.dd-action-compact-list { display: grid; }
+.dd-action-compact-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.65rem;
+    padding: 0.3rem 0.35rem;
+    border-bottom: 1px solid var(--dd-sheet-border);
+}
+.dd-action-detail {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    box-sizing: border-box;
+    width: min(25rem, calc(100vw - 16px));
+    max-height: calc(100dvh - 16px);
+    overflow: auto;
+    padding: 0.85rem;
+    color: var(--dd-sheet-ink);
+    background: var(--dd-sheet-surface);
+    border: 1px solid var(--dd-sheet-border-strong);
+    border-radius: var(--dd-sheet-radius);
+    box-shadow: var(--dd-sheet-shadow);
+    text-align: left;
+    font-weight: 400;
+    font-size: 0.82rem;
+}
+.dd-action-detail:popover-open { display: grid; gap: 0.6rem; }
+.dd-action-detail__heading { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.dd-action-detail__heading h4 { margin: 0; font-size: 1rem; min-width: 0; overflow-wrap: anywhere; }
+.dd-action-description { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.dd-action-detail { overflow-wrap: anywhere; }
 
 .dd-action-card,
 .dd-check-card,
@@ -253,12 +378,8 @@
     border-top: 1px solid var(--dd-sheet-border);
 }
 
-@container character-stage (min-width: 64rem) {
-    .dd-action-workflows {
-        grid-template-columns: minmax(18rem, 0.8fr) minmax(28rem, 1.2fr);
-        align-items: start;
-    }
-}
+/* The action table uses the full panel width; checks and procedures follow it. */
+.dd-action-workflows { grid-template-columns: minmax(0, 1fr); }
 
 .dd-check-procedure-presentation__checks,
 .dd-procedure-card__checks {
