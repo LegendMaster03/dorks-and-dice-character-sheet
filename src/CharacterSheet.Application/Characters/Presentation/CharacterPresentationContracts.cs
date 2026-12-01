@@ -391,6 +391,25 @@ public sealed record SpellcastingResourcePresentationView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     int? SpellLevel = null);
 
+// Bounded, non-executable spell reference from the same native snapshot as the grant.
+public sealed record NativeSpellReferencePresentationView(
+    string Name,
+    int? Level = null,
+    string? School = null,
+    string? CastingTime = null,
+    string? Range = null,
+    string? Components = null,
+    string? Duration = null,
+    string? SourceRelease = null,
+    string? SourceUrl = null,
+    string? SourceAttribution = null,
+    string? SourceLicense = null,
+    bool? Ritual = null,
+    bool? Concentration = null,
+    IReadOnlyList<string>? AttackKinds = null,
+    IReadOnlyList<string>? SavingThrowAbilities = null,
+    IReadOnlyList<string>? DamageTypes = null);
+
 public sealed record SpellcastingProfilePresentationView(
     string Key,
     string Label,
@@ -409,7 +428,11 @@ public sealed record SpellcastingProfilePresentationView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyList<DisplayFieldPresentationView>? Metadata = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<SourceAttributionPresentationView>? SourceAttributions = null);
+    IReadOnlyList<SourceAttributionPresentationView>? SourceAttributions = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? SpellConceptKey = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    NativeSpellReferencePresentationView? SpellReference = null);
 
 public sealed record CharacterRuleChoiceOptionPresentationView(
     string Value,

@@ -31,11 +31,13 @@ function levelLabel(level: number): string {
 }
 
 function spellGroup(entry: SpellEntry): string {
-    return entry.innate ? "innate" : entry.facts?.level === undefined ? "unclassified" : String(entry.facts.level);
+    const level = entry.facts?.level;
+    return typeof level === "number" && Number.isInteger(level) && level >= 0 && level <= 100
+        ? String(level) : "unclassified";
 }
 
 function groupLabel(group: string): string {
-    return group === "innate" ? "Innate spells" : group === "unclassified" ? "Level unavailable" : levelLabel(Number(group));
+    return group === "unclassified" ? "Level unavailable" : levelLabel(Number(group));
 }
 
 function textCell(value: string | undefined, className?: string): HTMLTableCellElement {
@@ -65,7 +67,7 @@ function matchesSpell(entry: SpellEntry, query: string): boolean {
     const facts = entry.facts;
     const fields = [
         entry.name, entry.source, entry.key, entry.status,
-        facts?.level === undefined ? undefined : levelLabel(facts.level),
+        facts?.level == null ? undefined : levelLabel(facts.level),
         facts?.school, facts?.castingTime, facts?.range, facts?.duration,
         ...metadata(entry), referenceAttack(facts), referenceAttack(facts, false), referenceDamage(facts),
         entry.innate?.castingAbility,
@@ -95,7 +97,7 @@ function renderSpellRow(entry: SpellEntry, innateUsageTargets?: Map<string, HTML
         list.append(pair);
     };
     addFact("Source", entry.source);
-    addFact("Level", facts?.level === undefined ? undefined : levelLabel(facts.level));
+    addFact("Level", facts?.level == null ? undefined : levelLabel(facts.level));
     addFact("School", facts?.school);
     addFact("Casting time", facts?.castingTime);
     addFact("Range", facts?.range);
@@ -103,19 +105,21 @@ function renderSpellRow(entry: SpellEntry, innateUsageTargets?: Map<string, HTML
     addFact("Duration", facts?.duration);
     addFact("Attack / save (reference)", referenceAttack(facts, false));
     addFact("Damage types (reference)", referenceDamage(facts));
-    addFact("Ritual", facts?.ritual === undefined ? undefined : facts.ritual ? "Yes" : "No");
-    addFact("Concentration", facts?.concentration === undefined ? undefined : facts.concentration ? "Yes" : "No");
+    addFact("Ritual", facts?.ritual == null ? undefined : facts.ritual ? "Yes" : "No");
+    addFact("Concentration", facts?.concentration == null ? undefined : facts.concentration ? "Yes" : "No");
     if (entry.innate) {
         addFact("Casting ability", entry.innate.castingAbility);
         for (const field of entry.innate.metadata ?? []) addFact(field.label, field.value);
     }
     detail.append(list);
-    const sources = renderSourceAttributions(entry.innate?.sourceAttributions ??
-        (facts?.sourceAttribution || facts?.sourceUrl || facts?.sourceLicense ? [{
-            key: entry.key, label: facts.sourceRelease ?? "Spell source",
+    const sources = renderSourceAttributions([
+        ...(entry.innate?.sourceAttributions ?? []),
+        ...(facts?.sourceAttribution || facts?.sourceUrl || facts?.sourceLicense ? [{
+            key: "spell-reference:" + entry.key, label: facts.sourceRelease ?? "Spell source",
             detail: [facts.sourceAttribution, facts.sourceLicense].filter(Boolean).join(" · "),
             officialUrl: facts.sourceUrl
-        }] : []));
+        }] : [])
+    ]);
     if (sources) detail.append(sources);
     if (entry.remove) detail.append(createButton("Remove",
         "dd-button dd-button--ghost", entry.remove, entry.pending));
@@ -205,8 +209,12 @@ export function renderKnownSpellsSection(
         };
     });
     for (const profile of innateProfiles) {
-        entries.push({ key: profile.key, name: profile.label.replace(/^Innate — /, ""), source: profile.castingSource ?? "Innate grant",
-            status: "Innate entitlement · executable casting unavailable", innate: profile });
+        const facts = profile.spellReference;
+        entries.push({ key: profile.key, name: facts?.name ?? profile.label.replace(/^Innate — /, ""),
+            source: profile.castingSource ?? "Innate grant",
+            status: facts ? "Innate entitlement · executable casting unavailable" :
+                "Innate entitlement · spell reference unavailable",
+            facts, innate: profile });
     }
     if (!entries.length && levelResources.size === 0) {
         section.append(createElement("p", "dd-routine-empty",
@@ -214,8 +222,8 @@ export function renderKnownSpellsSection(
         return section;
     }
     const groups = Array.from(new Set([...entries.map(spellGroup), ...Array.from(levelResources.keys(), String)])).sort((a, b) =>
-        (a === "innate" ? 101 : a === "unclassified" ? 102 : Number(a)) -
-        (b === "innate" ? 101 : b === "unclassified" ? 102 : Number(b)));
+        (a === "unclassified" ? 101 : Number(a)) -
+        (b === "unclassified" ? 101 : Number(b)));
     const filters = createElement("div", "dd-action-filters dd-spell-filters");
     filters.setAttribute("role", "group");
     filters.setAttribute("aria-label", "Filter spells by level");

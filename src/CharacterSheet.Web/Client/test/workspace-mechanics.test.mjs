@@ -2690,3 +2690,30 @@ test("At-will and locked innate spells retain compact access labels without limi
     assert.equal(byClass(locked, "dd-spell-access-label")[0].textContent, "Locked");
     assert.equal(byClass(locked, "dd-spell-access-label")[0].getAttribute("title"), "Unlocks at character level 5");
 });
+
+
+test("Innate grants share ordinary spell-level groups without combining independent uses", () => {
+    const profiles = [
+        { key: "innate.one", label: "Innate — Darkness", castingSource: "Origin A",
+            spellConceptKey: "spell.darkness", spellReference: { name: "Darkness", level: 2, range: "60 feet", concentration: true } },
+        { key: "innate.two", label: "Innate — Darkness", castingSource: "Origin B",
+            spellConceptKey: "spell.darkness", spellReference: { name: "Darkness", level: 2, range: "60 feet" } },
+        { key: "innate.unknown", label: "Innate — Unknown", spellConceptKey: "spell.unknown" }
+    ];
+    let targets;
+    const rendered = renderCharacterWorkspace(character, builder, routine([], {}, false), "spells", false,
+        "view", guidedBuilder, null, { spellcastingProfiles: profiles }, {
+            ...handlers, renderInnateLedger(profiles, readOnly, usageTargets) {
+                targets = usageTargets;
+                return document.createElement("div");
+            }
+        });
+    const levelTwo = byAttribute(rendered, "data-spell-group", "2")[0];
+    assert.equal(byAttribute(levelTwo, "data-innate-spell-key", "innate.one").length, 1);
+    assert.equal(byAttribute(levelTwo, "data-innate-spell-key", "innate.two").length, 1);
+    assert.match(visibleText(levelTwo), /60 feet/);
+    assert.equal(byAttribute(rendered, "data-spell-group", "innate").length, 0);
+    assert.equal(byAttribute(byAttribute(rendered, "data-spell-group", "unclassified")[0],
+        "data-innate-spell-key", "innate.unknown").length, 1);
+    assert.ok(targets.has("innate.one") && targets.has("innate.two"));
+});

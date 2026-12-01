@@ -26,7 +26,8 @@ def isolated_spell_corpus():
         dest.mkdir(parents=True)
         shutil.copy2(package / "manifest.json", dest / "manifest.json")
         shutil.copytree(package / "native", dest / "native")
-    wanted = {"spell.acid-splash", "spell.magic-missile", "spell.misty-step"}
+    wanted = {"spell.acid-splash", "spell.magic-missile", "spell.misty-step",
+              "spell.thaumaturgy", "spell.fire-bolt", "spell.hellish-rebuke", "spell.darkness"}
     selected = []
     for path in sorted((source / "dnd-5-5e/native/spells").glob("spells-*.json")):
         selected.extend(entry for entry in json.loads(path.read_text(encoding="utf-8")) if entry.get("id") in wanted)
@@ -186,11 +187,14 @@ def run_browser():
                 guided_close.click()
             page.locator('[data-sheet-section-tab="spells"]').click()
             usage = page.locator('[data-innate-ledger="true"]')
-            spell_usage = page.locator('[data-spell-group="innate"] [data-innate-usage-key]')
+            spell_usage = page.locator('[data-sheet-section="spells"] [data-innate-usage-key]')
             expect(usage).to_be_visible(timeout=45000)
             if spells_ui:
                 expect(page.locator('[data-sheet-section="spells"] [data-innate-ledger="true"]')).to_be_visible()
-                expect(page.locator('[data-spell-group="innate"] [data-innate-spell-key]').first).to_be_visible()
+                expect(page.locator('[data-spell-group="0"] [data-innate-spell-key]').first).to_be_visible()
+                expect(page.locator('[data-spell-group="1"] [data-innate-spell-key]').first).to_be_visible()
+                expect(page.locator('[data-spell-group="2"] [data-innate-spell-key]').first).to_be_visible()
+                expect(page.locator('[data-spell-group="innate"]')).to_have_count(0)
             usage.get_by_role("button", name="Innate usage", exact=True).click()
             usage.get_by_role("button", name="Load innate usage", exact=True).click()
             usage.get_by_role("button", name="Synchronize level advancement", exact=True).click()

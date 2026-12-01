@@ -253,11 +253,17 @@ public sealed class CharacterPresentationService(
                 var innate = NativeInnateSpellPresentation.Read(
                     reviewedSpells.EvaluatedInnateSpells, projection.VerifiedTotalLevel.Value);
                 if (innate.Count > 0)
+                {
+                    innate = await NativeInnateSpellPresentation.ResolveReferencesAsync(
+                        innate, witness.RulesetId, fingerprint,
+                        (id, ct) => nativeRulesCoreGateway.SearchNativeOptionsAsync(
+                            fingerprint, "spell", id, 100, 0, ct), cancellationToken);
                     projection = projection with { Mechanics = mechanics with
                     {
                         SpellcastingProfiles = (mechanics.SpellcastingProfiles ?? [])
                             .Concat(innate).ToArray()
                     }};
+                }
             }
             else diagnostics.Add("origin-innate-spells:source-unverified");
         }
