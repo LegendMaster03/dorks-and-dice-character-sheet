@@ -33,6 +33,11 @@ def isolated_spell_corpus():
     assert {entry["id"] for entry in selected} == wanted
     assert all(entry["source"]["release"] == "srd-5.2.1" and
                entry["source"]["license"] == "CC-BY-4.0" for entry in selected)
+    # Catalog references are package-local. A foreign page ID is not a native
+    # first-party entity. Keep original SRD source URL, pages, release and
+    # license on each test record; omit only the foreign catalog links.
+    for entry in selected:
+        entry.pop("catalogReferences", None)
     (target / "first-party-001/native/synthetic-spells-ui-fixture.json").write_text(
         json.dumps(selected, ensure_ascii=False), encoding="utf-8")
     return target
@@ -608,9 +613,15 @@ def run_browser():
             expect(pact.locator(".dd-floating-card:popover-open")).to_be_visible()
             page.keyboard.press("Escape")
             expect(pact.locator(".dd-floating-card:popover-open")).to_have_count(0)
-            for key in ("spell.acid-splash", "spell.magic-missile", "spell.misty-step"):
-                request(page, "fixture-spell-record-" + key, char_api + "/state/rules-inputs", "PUT",
-                        {"kind": "knownSpell", "key": key}, 200)
+            # Use the real management workflow, not API-only insertion.
+            for key, name in (("spell.acid-splash", "Acid Splash"),
+                              ("spell.magic-missile", "Magic Missile"),
+                              ("spell.misty-step", "Misty Step")):
+                spell_panel.get_by_role("button", name="Manage Spells", exact=True).click()
+                result = spell_panel.locator(".dd-spell-chooser .dd-rule-chooser__result").filter(has_text=name)
+                expect(result).to_be_visible()
+                result.get_by_role("button", name="Add", exact=True).click()
+                expect(spell_panel.locator('[data-known-spell-key="' + key + '"]')).to_contain_text(name)
             page.reload()
             page.locator('[data-sheet-section-tab="spells"]').click(timeout=45000)
             acid = spell_panel.locator('[data-known-spell-key="spell.acid-splash"]')
@@ -643,8 +654,10 @@ def run_browser():
             spell_panel.get_by_label("Search recorded spells").fill("")
             snapshot("functional-e-spells-desktop")
             for key in ("spell.acid-splash", "spell.magic-missile", "spell.misty-step"):
-                request(page, "fixture-spell-remove-" + key,
-                        char_api + "/state/rules-inputs/knownSpell?" + urlencode({"key": key}), "DELETE", expected=200)
+                row = spell_panel.locator('[data-known-spell-key="' + key + '"]')
+                row.locator(".dd-spell-name__button").click()
+                row.locator(".dd-floating-card:popover-open").get_by_role("button", name="Remove", exact=True).click()
+                expect(row).to_have_count(0)
             page.reload()
             page.locator('[data-character-sheet-state="rich-character"]').wait_for()
             event("spells-reference-corpus-resource-and-shared-card", True)

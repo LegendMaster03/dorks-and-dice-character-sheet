@@ -250,7 +250,9 @@ function renderSpellChooser(
         event.preventDefault();
         handlers.search(input.value);
     });
-    section.append(heading, search);
+    section.append(heading, search,
+        createElement("p", "dd-routine-meta",
+            "Recording a spell does not establish casting eligibility or grant additional casting resources."));
 
     if (chooser.status === "idle" || chooser.status === "loading") {
         section.append(createInlineState("Loading available spells…", "loading"));

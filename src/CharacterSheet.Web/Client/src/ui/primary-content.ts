@@ -166,12 +166,13 @@ export function renderPrimaryContent(
                 renderSpellcastingPresentation(
                     profiles?.filter(profile => !profile.key.startsWith("innate.")),
                     {
-                        readOnly: readOnly || structuralEditing || routine.status !== "ready" || routine.state === null,
+                        readOnly: readOnly || structuralEditing || routine.status !== "ready" || routine.state === null || routine.state.readOnly,
                         savingResourceKey: (routine.mutation?.kind === "rules-input-update" ||
                             routine.mutation?.kind === "native-resource-action")
                             && routine.mutation.entryId?.startsWith("resource:")
                             ? routine.mutation.entryId.slice("resource:".length)
                             : null,
+                        mutationPending: routine.mutation != null,
                         onSetResource: handlers.rules.setResource,
                         onSpendResource: handlers.rules.spendResource,
                         onRecoverResource: handlers.rules.recoverResource

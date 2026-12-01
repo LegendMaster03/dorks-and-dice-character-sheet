@@ -170,6 +170,7 @@ export function renderInventoryMechanics(mechanics: InventoryMechanicsView | und
 export interface SpellcastingResourceControlOptions {
     readOnly?: boolean;
     savingResourceKey?: string | null;
+    mutationPending?: boolean;
     onSetResource?: (resourceKey: string, currentValue: number) => void;
     onSpendResource?: (resourceKey: string, amount: number) => void;
     onRecoverResource?: (resourceKey: string, rest: "short-rest" | "long-rest") => void;
@@ -298,8 +299,8 @@ function renderSpellcastingResources(
                 "dd-button dd-button--secondary",
                 saving ? "Saving…" : "Set") as HTMLButtonElement;
             save.type = "button";
-            save.disabled = control.savingResourceKey !== null
-                && control.savingResourceKey !== undefined;
+            save.disabled = control.mutationPending === true ||
+                (control.savingResourceKey !== null && control.savingResourceKey !== undefined);
             save.addEventListener("click", () => {
                 const parsed = parseResourceValue(input.value);
                 if (parsed === null || parsed < 0 ||
