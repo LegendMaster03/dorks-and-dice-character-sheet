@@ -189,7 +189,7 @@ def request_on_page(page, name, path, method="GET", body=None, expected=200):
     return result["body"]
 
 
-def start_services():
+def start_services(rules_content_root=None):
     launch("site",
            ["dotnet", str(ROOT / "site/dorks-and-dice-site/bin/Release/net10.0/dorks-and-dice-site.dll")],
            {"ASPNETCORE_ENVIRONMENT": "Development",
@@ -223,7 +223,7 @@ def start_services():
            ["dotnet", str(ROOT / "rules-core/src/RulesCore.Host/bin/Release/net10.0/RulesCore.Host.dll")],
            {"ASPNETCORE_URLS": "http://127.0.0.1:5159",
             "ToolHost__BaseUrl": BASE, "SSL_CERT_FILE": CERT,
-            "Rulesets__ContentRoot": str(ROOT / "rules-core/data/rulesets")},
+            "Rulesets__ContentRoot": str(rules_content_root or ROOT / "rules-core/data/rulesets")},
            ROOT / "rules-core")
     wait_ready("http://127.0.0.1:5159/ready")
 

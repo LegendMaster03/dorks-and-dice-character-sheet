@@ -185,3 +185,21 @@ test("Life Experiences accepts candidates only, not an earned or committed proje
     await assert.rejects(previewNativeLifeExperiences(env, metadata, proposal, reply({ ...preview, result: { ...result, earnedProjection: {} } })),
         /Invalid native Life Experiences preview/);
 });
+
+test("spell discovery retains only bounded authored facts and never executable instructions", async () => {
+    const page = await searchNativeOptions(env, metadata, "spell", "", 10, 0, reply({
+        ...metadata, category: "spell", total: 2, options: [
+            { id: "spell.acid-splash", name: "Acid Splash", kind: "spell",
+                spellPresentation: { level: 0, castingTime: "1 action", range: "60 feet",
+                    duration: "Instantaneous", components: "V, S", ritual: false,
+                    concentration: false, sourceRelease: "srd-5.2.1",
+                    execution: { spend: 1 }, definition: { private: true } } },
+            { id: "spell.unknown", name: "Unknown", kind: "spell",
+                spellPresentation: { level: -1, range: { unsafe: true }, school: "x".repeat(241) } }
+        ]
+    }));
+    assert.deepEqual(page.options[0].spellPresentation, { level: 0, castingTime: "1 action",
+        range: "60 feet", duration: "Instantaneous", components: "V, S",
+        ritual: false, concentration: false, sourceRelease: "srd-5.2.1" });
+    assert.equal(page.options[1].spellPresentation, undefined);
+});

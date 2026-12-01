@@ -2459,3 +2459,47 @@ test("compact inventory groups occurrences, filters known equipment, and preserv
     assert.match(visibleText(current), /Weight carried\s+6 lb/);
     assert.match(visibleText(current), /Currency weight excluded/);
 });
+
+test("Spells tab groups known references and innate entitlements with native detail cards", () => {
+    const current = routine([], {}, false);
+    const spells = [
+        ["spell.acid-splash", "Acid Splash", { level: 0, castingTime: "Action", range: "60 feet", components: "V, S", sourceRelease: "srd-5.2.1" }],
+        ["spell.magic-missile", "Magic Missile", { level: 1, castingTime: "Action", range: "120 feet", components: "V, S", sourceRelease: "srd-5.2.1" }],
+        ["spell.unknown", "Unknown Spell", undefined]
+    ];
+    current.state.rulesInputs = spells.map(([key, name, spellPresentation], index) => {
+        const id = "spell-ref-" + index;
+        current.references[id] = { status: "resolved", conceptKey: key,
+            rule: { id: key, name, kind: "spell", spellPresentation } };
+        return { id, key, kind: "knownSpell", integerValue: null, textValue: null, booleanValue: null,
+            createdAt: "now", updatedAt: "now" };
+    });
+    const rendered = renderCharacterWorkspace(character, builder, current, "spells", false, "view",
+        guidedBuilder, null, { spellcastingProfiles: [
+            { key: "native.pact-magic", label: "Pact Magic",
+                resources: [{ key: "resource.pact-magic", label: "Pact Magic", state: "resolved", current: 1, maximum: 2, spellLevel: 3 }] },
+            { key: "innate.grant-1", label: "Innate — Darkness", castingSource: "Origin",
+                metadata: [{ key: "availability", label: "Entitlement", value: "Unlocks at character level 5" }] }
+        ] }, handlers);
+    assert.equal(byAttribute(rendered, "data-spell-resource-level", "3").length, 1);
+    const acid = byAttribute(rendered, "data-known-spell-key", "spell.acid-splash")[0];
+    const missile = byAttribute(rendered, "data-known-spell-key", "spell.magic-missile")[0];
+    const innate = byAttribute(rendered, "data-innate-spell-key", "innate.grant-1")[0];
+    assert.match(visibleText(acid), /Acid Splash.*60 feet/);
+    assert.match(visibleText(innate), /Unlocks at character level 5/);
+    assert.equal(byClass(acid, "dd-floating-card").length, 1);
+    assert.equal(byClass(innate, "dd-floating-card").length, 1);
+    assert.equal(byTag(rendered, "button").some(b => b.textContent === "Cast" || b.textContent === "Use"), false);
+    byAttribute(rendered, "data-spell-filter", "0")[0].dispatchEvent({ type: "click" });
+    assert.equal(acid.hidden, false);
+    assert.equal(missile.hidden, true);
+    assert.equal(innate.hidden, true);
+    byAttribute(rendered, "data-spell-filter", "all")[0].dispatchEvent({ type: "click" });
+    const search = byClass(rendered, "dd-spell-search")[0];
+    search.value = "magic missile";
+    search.dispatchEvent({ type: "input" });
+    assert.equal(acid.hidden, true);
+    assert.equal(missile.hidden, false);
+    assert.equal(innate.hidden, true);
+    assert.equal(byAttribute(rendered, "data-spell-group", "unclassified").length, 1);
+});

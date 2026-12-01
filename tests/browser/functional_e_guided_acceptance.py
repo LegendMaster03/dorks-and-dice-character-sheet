@@ -2,6 +2,8 @@
 Only disposable owner records are mutated. No fixture declares readiness or grants.
 """
 import os
+import json
+import shutil
 from urllib.parse import urlencode
 from playwright.sync_api import expect, sync_playwright
 import pillar2_acceptance as fixture
@@ -10,8 +12,35 @@ BASE, API, OUT = fixture.BASE, fixture.API, fixture.OUT
 event, request = fixture.expect_event, fixture.request_on_page
 
 
+def isolated_spell_corpus():
+    # Test-only copy, separate from the checked-out rulesets and all deployments.
+    # Reuse actual attributed SRD 5.2.1 records, never rewrite their identities.
+    source = fixture.ROOT / "rules-core/data/rulesets"
+    target = OUT / "spell-test-rulesets"
+    if target.exists():
+        shutil.rmtree(target)
+    for package in source.iterdir():
+        if not package.is_dir() or not (package / "manifest.json").is_file() or not (package / "native").is_dir():
+            continue
+        dest = target / package.name
+        dest.mkdir(parents=True)
+        shutil.copy2(package / "manifest.json", dest / "manifest.json")
+        shutil.copytree(package / "native", dest / "native")
+    wanted = {"spell.acid-splash", "spell.magic-missile", "spell.misty-step"}
+    selected = []
+    for path in sorted((source / "dnd-5-5e/native/spells").glob("spells-*.json")):
+        selected.extend(entry for entry in json.loads(path.read_text(encoding="utf-8")) if entry.get("id") in wanted)
+    assert {entry["id"] for entry in selected} == wanted
+    assert all(entry["source"]["release"] == "srd-5.2.1" and
+               entry["source"]["license"] == "CC-BY-4.0" for entry in selected)
+    (target / "first-party-001/native/synthetic-spells-ui-fixture.json").write_text(
+        json.dumps(selected, ensure_ascii=False), encoding="utf-8")
+    return target
+
+
 def run_browser():
-    fixture.start_services()
+    spells_ui = os.environ.get("SPELLS_UI") == "1"
+    fixture.start_services(isolated_spell_corpus() if spells_ui else None)
     with sync_playwright() as p:
         executable = os.environ.get("PILLAR2_CHROMIUM_PATH")
         browser = p.chromium.launch(executable_path=executable,
@@ -153,6 +182,9 @@ def run_browser():
             page.locator('[data-sheet-section-tab="spells"]').click()
             usage = page.locator('[data-innate-ledger="true"]')
             expect(usage).to_be_visible(timeout=45000)
+            if spells_ui:
+                expect(page.locator('[data-sheet-section="spells"] [data-innate-ledger="true"]')).to_be_visible()
+                expect(page.locator('[data-spell-group="innate"] [data-innate-spell-key]').first).to_be_visible()
             usage.get_by_role("button", name="Load innate usage", exact=True).click()
             usage.get_by_role("button", name="Synchronize level advancement", exact=True).click()
             expect(usage.get_by_text("Saved free-cast balances at character level " + str(level), exact=False)).to_be_visible()
@@ -566,6 +598,56 @@ def run_browser():
             assert any(x["key"] == "resource.pact-magic" and x["integerValue"] == 1
                        for x in state["rulesInputs"]), state
         event("pact-zero-reload-short-and-long-recovery", True)
+        if spells_ui:
+            page.reload()
+            page.locator('[data-sheet-section-tab="spells"]').click(timeout=45000)
+            spell_panel = page.locator('[data-sheet-section="spells"]')
+            pact = spell_panel.locator('[data-spellcasting-resource-key="resource.pact-magic"]')
+            expect(pact).to_be_visible()
+            pact.get_by_role("button", name="Manage Pact Magic", exact=True).click()
+            expect(pact.locator(".dd-floating-card:popover-open")).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(pact.locator(".dd-floating-card:popover-open")).to_have_count(0)
+            for key in ("spell.acid-splash", "spell.magic-missile", "spell.misty-step"):
+                request(page, "fixture-spell-record-" + key, char_api + "/state/rules-inputs", "PUT",
+                        {"kind": "knownSpell", "key": key}, 200)
+            page.reload()
+            page.locator('[data-sheet-section-tab="spells"]').click(timeout=45000)
+            acid = spell_panel.locator('[data-known-spell-key="spell.acid-splash"]')
+            missile = spell_panel.locator('[data-known-spell-key="spell.magic-missile"]')
+            expect(acid).to_contain_text("Acid Splash")
+            expect(acid).to_contain_text("60 feet")
+            expect(missile).to_contain_text("Magic Missile")
+            expect(spell_panel.locator('[data-spell-group="0"]')).to_be_visible()
+            expect(spell_panel.locator('[data-spell-group="1"]')).to_be_visible()
+            expect(spell_panel.locator('[data-spell-group="2"]')).to_be_visible()
+            spell_panel.locator('[data-spell-filter="0"]').click()
+            expect(acid).to_be_visible()
+            expect(missile).not_to_be_visible()
+            acid.get_by_role("button", name="Acid Splash", exact=True).click()
+            detail = acid.locator(".dd-floating-card:popover-open")
+            expect(detail).to_be_visible()
+            expect(detail).to_contain_text("srd-5.2.1")
+            expect(detail.get_by_role("button", name="Cast", exact=True)).to_have_count(0)
+            page.set_viewport_size({"width": 420, "height": 900})
+            bounds = detail.bounding_box()
+            assert bounds is not None and bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= 421, bounds
+            snapshot("functional-e-spells-mobile-detail")
+            page.keyboard.press("Escape")
+            expect(detail).to_have_count(0)
+            page.set_viewport_size({"width": 1440, "height": 900})
+            spell_panel.locator('[data-spell-filter="all"]').click()
+            spell_panel.get_by_label("Search recorded spells").fill("magic missile")
+            expect(acid).not_to_be_visible()
+            expect(missile).to_be_visible()
+            spell_panel.get_by_label("Search recorded spells").fill("")
+            snapshot("functional-e-spells-desktop")
+            for key in ("spell.acid-splash", "spell.magic-missile", "spell.misty-step"):
+                request(page, "fixture-spell-remove-" + key,
+                        char_api + "/state/rules-inputs/knownSpell?" + urlencode({"key": key}), "DELETE", expected=200)
+            page.reload()
+            page.locator('[data-character-sheet-state="rich-character"]').wait_for()
+            event("spells-reference-corpus-resource-and-shared-card", True)
 
         # Owner state is valid input for independently supported native
         # statistics even when a table is adjudicating item/condition effects.

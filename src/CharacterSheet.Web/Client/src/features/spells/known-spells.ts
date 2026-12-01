@@ -12,6 +12,7 @@ import { toRuleReferenceDisplay } from "../../ui/sheet-model.js";
 import { bindFloatingCard, closeFloatingCards, prepareFloatingCard } from "../../ui/floating-card.js";
 import type { NativeSpellPresentation } from "../../rules-core-native-api.js";
 import type { SpellcastingProfileView } from "../../ui/character-mechanics.js";
+import { renderSourceAttributions } from "../../ui/source-attribution.js";
 import type { KnownSpellCharacterHandlers } from "../../ui/sheet-contracts.js";
 
 interface SpellEntry {
@@ -80,6 +81,8 @@ function renderSpellRow(entry: SpellEntry): HTMLTableRowElement {
         for (const field of entry.innate.metadata ?? []) addFact(field.label, field.value);
     }
     detail.append(list);
+    if (entry.innate?.sourceAttributions?.length)
+        detail.append(renderSourceAttributions(entry.innate.sourceAttributions));
     if (entry.remove) detail.append(createButton("Remove",
         "dd-button dd-button--ghost", entry.remove, entry.pending));
     nameCell.append(trigger, createElement("span", "dd-spell-row__source", entry.source), detail);
