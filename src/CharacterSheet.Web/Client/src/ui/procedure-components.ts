@@ -174,6 +174,8 @@ export interface SpellcastingResourceControlOptions {
     onSetResource?: (resourceKey: string, currentValue: number) => void;
     onSpendResource?: (resourceKey: string, amount: number) => void;
     onRecoverResource?: (resourceKey: string, rest: "short-rest" | "long-rest") => void;
+    /** Optional destinations for explicitly projected ordinary leveled spell slots. */
+    levelResources?: Map<number, HTMLElement[]>;
 }
 
 export function renderSpellcastingPresentation(
@@ -186,7 +188,20 @@ export function renderSpellcastingPresentation(
         root.append(createInlineState(profiles == null ? "Casting profiles unavailable." : "No casting resource profiles projected.", "neutral"));
         return root;
     }
-    for (const profile of profiles) root.append(renderSpellcastingProfile(profile, control));
+    for (const profile of profiles) {
+        const rendered = renderSpellcastingProfile(profile, control);
+        // Do not repeat a resource-only native slot profile when all its
+        // resources are already in the level headers.
+        const slotsOnly = profile.key === "native.spell-slots" &&
+            profile.resourceSystem?.value === "spell-slots" &&
+            control.levelResources !== undefined && (profile.resources?.length ?? 0) > 0 &&
+            profile.resources!.every(isLeveledSlot) &&
+            !profile.castingAbility && !profile.spellAttack && !profile.saveDc &&
+            !profile.castingSource && !profile.domains?.length && !profile.specialtySchool &&
+            !profile.prohibitedSchools?.length && !profile.arcaneSpellFailure &&
+            !profile.bonusSpells?.length && !profile.metadata?.length && !profile.sourceAttributions?.length;
+        if (!slotsOnly) root.append(rendered);
+    }
     return root;
 }
 
@@ -223,8 +238,11 @@ function renderSpellcastingProfile(
         ["Prohibited schools", profile.prohibitedSchools?.join(", ")], fieldTuple(profile.arcaneSpellFailure)
     ]);
     if (facts !== null) detail.append(facts);
-    if (Array.isArray(profile.resources) && profile.resources.length > 0)
-        root.append(renderSpellcastingResources(profile.resources, control));
+    if (Array.isArray(profile.resources) && profile.resources.length > 0) {
+        const resources = renderSpellcastingResources(profile.resources, control,
+            profile.key === "native.spell-slots" && profile.resourceSystem?.value === "spell-slots");
+        if (resources !== null) root.append(resources);
+    }
     if (profile.saveDc) detail.append(renderMechanicalValue(profile.saveDc, true));
     if (profile.spellAttack) detail.append(renderMechanicalValue(profile.spellAttack, true));
     for (const [label, fields] of [["Bonus spells", profile.bonusSpells], [undefined, profile.metadata]] as const) {
@@ -235,10 +253,17 @@ function renderSpellcastingProfile(
     return root;
 }
 
+function isLeveledSlot(resource: NonNullable<SpellcastingProfileView["resources"]>[number]): boolean {
+    return resource.spellLevel != null && Number.isInteger(resource.spellLevel) &&
+        resource.spellLevel > 0 && resource.spellLevel <= 100 &&
+        resource.key.startsWith("resource.spell-slot.");
+}
+
 function renderSpellcastingResources(
     resources: NonNullable<SpellcastingProfileView["resources"]>,
-    control: SpellcastingResourceControlOptions
-): HTMLElement {
+    control: SpellcastingResourceControlOptions,
+    ordinarySlots: boolean
+): HTMLElement | null {
     const section = createElement("section", "dd-spellcasting-profile__resources");
     section.append(createElement("h4", "dd-spellcasting-profile__resources-title", "Resources"));
 
@@ -365,9 +390,16 @@ function renderSpellcastingResources(
         }
         appendSources(detail, resource.sourceAttributions);
         row.append(trigger, detail);
-        section.append(row);
+        if (ordinarySlots && control.levelResources && isLeveledSlot(resource)) {
+            const level = resource.spellLevel!;
+            const rows = control.levelResources.get(level) ?? [];
+            rows.push(row);
+            control.levelResources.set(level, rows);
+        } else {
+            section.append(row);
+        }
     }
-    return section;
+    return section.children.length > 1 ? section : null;
 }
 
 function parseResourceValue(value: string): number | null {

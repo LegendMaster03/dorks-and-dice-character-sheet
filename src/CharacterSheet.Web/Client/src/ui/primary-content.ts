@@ -163,6 +163,8 @@ export function renderPrimaryContent(
             if (routine.state) presentation.setAttribute("data-spells-character", routine.state.characterId);
             const profiles = mechanics?.spellcastingProfiles;
             const innate = profiles?.filter(profile => profile.key.startsWith("innate.")) ?? [];
+            const levelResources = routine.status === "ready" && routine.state !== null
+                ? new Map<number, HTMLElement[]>() : undefined;
             presentation.append(
                 renderSpellcastingPresentation(
                     profiles?.filter(profile => !profile.key.startsWith("innate.")),
@@ -176,13 +178,15 @@ export function renderPrimaryContent(
                         mutationPending: routine.mutation != null,
                         onSetResource: handlers.rules.setResource,
                         onSpendResource: handlers.rules.spendResource,
-                        onRecoverResource: handlers.rules.recoverResource
+                        onRecoverResource: handlers.rules.recoverResource,
+                        levelResources
                     }),
                 renderKnownSpellsSection(
                     routine,
                     readOnly || structuralEditing,
                     handlers.spells,
-                    innate));
+                    innate,
+                    levelResources));
             if (innate.length > 0 && handlers.renderInnateLedger && !structuralEditing)
                 presentation.append(handlers.renderInnateLedger(innate, readOnly));
             panel.append(presentation);

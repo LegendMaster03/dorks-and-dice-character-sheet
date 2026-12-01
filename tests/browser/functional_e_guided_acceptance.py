@@ -618,7 +618,10 @@ def run_browser():
                               ("spell.magic-missile", "Magic Missile"),
                               ("spell.misty-step", "Misty Step")):
                 spell_panel.get_by_role("button", name="Manage Spells", exact=True).click()
-                result = spell_panel.locator(".dd-spell-chooser .dd-rule-chooser__result").filter(has_text=name)
+                chooser = spell_panel.locator(".dd-spell-chooser")
+                chooser.get_by_label("Search available spells").fill(name)
+                chooser.get_by_role("button", name="Search", exact=True).click()
+                result = chooser.locator(".dd-rule-chooser__result").filter(has_text=name)
                 expect(result).to_be_visible()
                 result.get_by_role("button", name="Add", exact=True).click()
                 expect(spell_panel.locator('[data-known-spell-key="' + key + '"]')).to_contain_text(name)
@@ -652,6 +655,9 @@ def run_browser():
             page.set_viewport_size({"width": 1440, "height": 900})
             spell_panel.locator('[data-spell-filter="all"]').click()
             spell_panel.get_by_label("Search recorded spells").fill("magic missile")
+            expect(acid).not_to_be_visible()
+            expect(missile).to_be_visible()
+            spell_panel.get_by_label("Search recorded spells").fill("120 feet")
             expect(acid).not_to_be_visible()
             expect(missile).to_be_visible()
             spell_panel.get_by_label("Search recorded spells").fill("")

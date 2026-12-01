@@ -48,6 +48,18 @@ function metadata(entry: SpellEntry): string[] {
         facts?.concentration === true ? "Concentration" : undefined].filter((value): value is string => !!value);
 }
 
+function matchesSpell(entry: SpellEntry, query: string): boolean {
+    const facts = entry.facts;
+    const fields = [
+        entry.name, entry.source, entry.key, entry.status,
+        facts?.level === undefined ? undefined : levelLabel(facts.level),
+        facts?.school, facts?.castingTime, facts?.range, facts?.duration,
+        ...metadata(entry), entry.innate?.castingAbility,
+        ...(entry.innate?.metadata ?? []).flatMap(field => [field.label, field.value])
+    ].filter(Boolean).join(" ").toLowerCase();
+    return query.split(/\s+/).every(term => fields.includes(term));
+}
+
 function renderSpellRow(entry: SpellEntry): HTMLTableRowElement {
     const row = createElement("tr", "dd-spell-row");
     row.setAttribute(entry.innate ? "data-innate-spell-key" : "data-known-spell-key", entry.key);
@@ -105,7 +117,8 @@ export function renderKnownSpellsSection(
     routine: CharacterRoutineUiState,
     readOnly: boolean,
     handlers: KnownSpellCharacterHandlers,
-    innateProfiles: readonly SpellcastingProfileView[] = []
+    innateProfiles: readonly SpellcastingProfileView[] = [],
+    levelResources: ReadonlyMap<number, readonly HTMLElement[]> = new Map()
 ): HTMLElement {
     const section = createElement("section", "dd-known-spells dd-spell-list");
     section.append(createElement("h3", "dd-known-spells__title", "Spells"));
@@ -153,12 +166,12 @@ export function renderKnownSpellsSection(
         entries.push({ key: profile.key, name: profile.label, source: profile.castingSource ?? "Innate grant",
             status: "Innate entitlement · executable casting unavailable", innate: profile });
     }
-    if (!entries.length) {
+    if (!entries.length && levelResources.size === 0) {
         section.append(createElement("p", "dd-routine-empty",
             "No recorded spells or projected innate entitlements. Spell access and casting coverage may be incomplete."));
         return section;
     }
-    const groups = Array.from(new Set(entries.map(spellGroup))).sort((a, b) =>
+    const groups = Array.from(new Set([...entries.map(spellGroup), ...Array.from(levelResources.keys(), String)])).sort((a, b) =>
         (a === "innate" ? 101 : a === "unclassified" ? 102 : Number(a)) -
         (b === "innate" ? 101 : b === "unclassified" ? 102 : Number(b)));
     const filters = createElement("div", "dd-action-filters dd-spell-filters");
@@ -166,11 +179,11 @@ export function renderKnownSpellsSection(
     filters.setAttribute("aria-label", "Filter spells by level");
     const search = createElement("input", "dd-sheet-screen__input dd-spell-search");
     search.type = "search";
-    search.placeholder = "Search spells";
+    search.placeholder = "Search names, time, school, range or notes";
     search.setAttribute("aria-label", "Search recorded spells");
     toolbar.append(search);
     const content = createElement("div", "dd-spell-groups");
-    const views: { group: string; block: HTMLElement; rows: { row: HTMLElement; entry: SpellEntry }[] }[] = [];
+    const views: { group: string; block: HTMLElement; hasResources: boolean; rows: { row: HTMLElement; entry: SpellEntry }[] }[] = [];
     const buttons = new Map<string, HTMLButtonElement>();
     let selected = "all";
     section.setAttribute("data-spell-selected-filter", selected);
@@ -185,12 +198,13 @@ export function renderKnownSpellsSection(
             let count = 0;
             for (const { row, entry } of view.rows) {
                 const match = (selected === "all" || selected === view.group) &&
-                    (entry.name + " " + entry.source + " " + entry.key).toLowerCase().includes(query);
+                    matchesSpell(entry, query);
                 row.hidden = !match;
                 if (match) count++;
             }
-            view.block.hidden = count === 0;
-            shown += count;
+            const resourceOnlyVisible = view.hasResources && !query && (selected === "all" || selected === view.group);
+            view.block.hidden = count === 0 && !resourceOnlyVisible;
+            if (!view.block.hidden) shown++;
         }
         empty.hidden = shown !== 0;
         for (const [group, button] of buttons) button.setAttribute("aria-pressed", String(group === selected));
@@ -206,7 +220,15 @@ export function renderKnownSpellsSection(
     for (const group of groups) {
         const block = createElement("section", "dd-spell-group");
         block.setAttribute("data-spell-group", group);
-        block.append(createElement("h4", "dd-action-group__heading", groupLabel(group)));
+        const heading = createElement("div", "dd-spell-group__header");
+        heading.append(createElement("h4", "dd-action-group__heading", groupLabel(group)));
+        const resources = levelResources.get(Number(group)) ?? [];
+        if (resources.length > 0) {
+            const trackers = createElement("div", "dd-spell-group__resources");
+            trackers.append(...resources);
+            heading.append(trackers);
+        }
+        block.append(heading);
         const scroll = createElement("div", "dd-action-table-scroll");
         const table = createElement("table", "dd-action-table dd-spell-table");
         table.setAttribute("aria-label", groupLabel(group));
@@ -224,9 +246,9 @@ export function renderKnownSpellsSection(
             .map(entry => { const row = renderSpellRow(entry); body.append(row); return { row, entry }; });
         table.append(head, body);
         scroll.append(table);
-        block.append(scroll);
+        if (rows.length > 0) block.append(scroll);
         content.append(block);
-        views.push({ group, block, rows });
+        views.push({ group, block, hasResources: resources.length > 0, rows });
     }
     section.append(filters, content, empty,
         createElement("p", "dd-routine-meta", "Recorded spells and innate entitlements are references. Casting costs, hit/DC and effects require resolved casting mechanics."));

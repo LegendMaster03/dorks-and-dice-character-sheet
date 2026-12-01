@@ -2505,6 +2505,41 @@ test("Spells tab groups known references and innate entitlements with native det
     assert.equal(missile.hidden, false);
     assert.equal(innate.hidden, true);
     assert.equal(byAttribute(rendered, "data-spell-group", "unclassified").length, 1);
+    search.value = "60 feet action";
+    search.dispatchEvent({ type: "input" });
+    assert.equal(acid.hidden, false);
+    assert.equal(missile.hidden, true);
+    search.value = "character level 5";
+    search.dispatchEvent({ type: "input" });
+    assert.equal(innate.hidden, false);
+    assert.equal(acid.hidden, true);
+});
+
+test("Ordinary spell slots are shown exactly once in their level headers, even without recorded spells", () => {
+    const rendered = render("spells", { spellcastingProfiles: [
+        { key: "native.spell-slots", label: "Spell Slots",
+            resourceSystem: { key: "native-resource-system", label: "Resource System", value: "spell-slots" },
+            resources: [
+                { key: "resource.spell-slot.1", label: "Level 1 Slots", state: "resolved", current: 0, maximum: 4, spellLevel: 1 },
+                { key: "resource.spell-slot.2", label: "Level 2 Slots", state: "unconfigured", maximum: 2, spellLevel: 2 }
+            ] },
+        { key: "native.pact-magic", label: "Pact Magic",
+            resources: [{ key: "resource.pact-magic", label: "Pact Magic", state: "resolved", current: 1, maximum: 2, spellLevel: 3 }] }
+    ] });
+    const first = byAttribute(rendered, "data-spell-group", "1")[0];
+    const second = byAttribute(rendered, "data-spell-group", "2")[0];
+    assert.ok(first);
+    assert.ok(second);
+    assert.match(visibleText(first), /Level 1 Slots 0 \/ 4/);
+    assert.match(visibleText(second), /Level 2 Slots Max 2/);
+    assert.equal(byAttribute(rendered, "data-spellcasting-resource-key", "resource.spell-slot.1").length, 1);
+    assert.equal(byAttribute(rendered, "data-spellcasting-profile-key", "native.spell-slots").length, 0);
+    const pact = byAttribute(rendered, "data-spellcasting-profile-key", "native.pact-magic")[0];
+    assert.equal(byAttribute(pact, "data-spellcasting-resource-key", "resource.pact-magic").length, 1);
+    assert.equal(byAttribute(rendered, "data-spell-group", "3").length, 0);
+    byAttribute(rendered, "data-spell-filter", "2")[0].dispatchEvent({ type: "click" });
+    assert.equal(first.hidden, true);
+    assert.equal(second.hidden, false);
 });
 
 test("Spell management exposes additional catalog pages even when the current page is already recorded", () => {
