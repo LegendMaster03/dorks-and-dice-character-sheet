@@ -4,7 +4,7 @@
  */
 import { formatMechanicalValue, type ActionAttackView } from "../../ui/character-mechanics.js";
 import { createButton, createElement, createInlineState } from "../../ui/components.js";
-import { bindFloatingCard, closeFloatingCards, createFloatingCardClose, prepareFloatingCard } from "../../ui/floating-card.js";
+import { bindFloatingCard, closeFloatingCards, prepareFloatingCard } from "../../ui/floating-card.js";
 import { D20_ROLL_MODES, formatD20Selection, rollD20, rollModeLabel, type D20RollMode } from "../../dice/roll-selection.js";
 import {
     appendSources, joinOptional, renderFacts, renderMechanicalValue
@@ -256,7 +256,7 @@ function renderHitCell(entry: Entry, options: ActionPresentationOptions): HTMLTa
     trigger.setAttribute("aria-label", "Roll " + entry.action.name);
     bindFloatingCard(trigger, detail);
     const heading = createElement("div", "dd-floating-card__heading");
-    heading.append(createElement("h4", undefined, entry.action.name + " Attack Roll"), createFloatingCardClose(detail));
+    heading.append(createElement("h4", undefined, entry.action.name + " Attack Roll"));
     const outcome = createElement("p", "dd-contextual-check__result");
     outcome.setAttribute("role", "status");
     outcome.setAttribute("data-action-roll-result", entry.action.key);
@@ -296,7 +296,7 @@ function renderActionName(entry: Entry, options: ActionPresentationOptions): HTM
     const trigger = createButton(action.name, "dd-action-name__button", () => {});
     bindFloatingCard(trigger, detail);
     const heading = createElement("div", "dd-floating-card__heading");
-    heading.append(createElement("h4", undefined, action.name), createFloatingCardClose(detail));
+    heading.append(createElement("h4", undefined, action.name));
     detail.append(heading);
     if (action.actionType) detail.append(createElement("span", "dd-action-card__type", typeLabel(entry.type)));
     if (action.description) detail.append(createElement("p", "dd-action-description", action.description));

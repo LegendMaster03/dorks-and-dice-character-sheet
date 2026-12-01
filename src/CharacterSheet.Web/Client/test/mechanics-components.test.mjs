@@ -628,7 +628,14 @@ test("attack roll controls consume the matching native modifier and explicit mod
     const automatic = byAttribute(rendered, "data-action-roll-mode", "automatic")[0];
     assert.ok(trigger);
     assert.equal(trigger.getAttribute("aria-controls"), trigger.getAttribute("popovertarget"));
-    assert.ok(byClass(rendered, "dd-floating-card").every(card => card.getAttribute("popover") === "auto"));
+    const cards = byClass(rendered, "dd-floating-card");
+    assert.equal(cards.length, 2);
+    for (const card of cards) {
+        assert.equal(card.getAttribute("popover"), "auto");
+        assert.equal(byTag(card, "button").some(button =>
+            button.getAttribute("popovertargetaction") === "hide" ||
+            ["Close", "Done"].includes(button.textContent)), false);
+    }
     assert.equal(automatic.textContent, "Roll (Advantage)");
     assert.equal(byAttribute(rendered, "data-action-roll-mode", "emphasis").length, 1);
     automatic.dispatchEvent({ type: "click" });
