@@ -160,6 +160,8 @@ export function reduceRoutineState(
                         query: action.query,
                         status: "loading",
                         results: [],
+                        offset: action.offset ?? 0,
+                        total: undefined,
                         message: undefined
                     }
                 };
@@ -174,6 +176,8 @@ export function reduceRoutineState(
                         ...routine.spellChooser,
                         status: "ready",
                         results: action.results,
+                        total: action.total,
+                        offset: action.offset ?? 0,
                         message: undefined
                     }
                 };

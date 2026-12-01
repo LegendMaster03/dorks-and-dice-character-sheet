@@ -160,6 +160,7 @@ export function renderPrimaryContent(
         }
         case "spells": {
             const presentation = createElement("div", "dd-spell-workflows");
+            if (routine.state) presentation.setAttribute("data-spells-character", routine.state.characterId);
             const profiles = mechanics?.spellcastingProfiles;
             const innate = profiles?.filter(profile => profile.key.startsWith("innate.")) ?? [];
             presentation.append(

@@ -149,7 +149,17 @@ function render(): void {
     const inventoryFilter = sameInventory ? previousInventory.dataset.inventoryFilter : undefined;
     const closedGroups = sameInventory ? Array.from(previousInventory.querySelectorAll<HTMLDetailsElement>(
         "details[data-inventory-group]:not([open])")).map(group => group.dataset.inventoryGroup) : [];
+    const previousSpells = appRoot.querySelector<HTMLElement>("[data-spells-character]");
+    const nextSpells = content.querySelector<HTMLElement>("[data-spells-character]");
+    const sameSpells = previousSpells && nextSpells && !nextEditor && !previousEditor &&
+        previousSpells.getAttribute("data-spells-character") === nextSpells.getAttribute("data-spells-character");
+    const previousSpellSearch = sameSpells ? previousSpells.querySelector<HTMLInputElement>(".dd-spell-search") : null;
+    const spellFilter = sameSpells ? previousSpells.querySelector("[data-spell-selected-filter]")
+        ?.getAttribute("data-spell-selected-filter") : null;
+    const spellPopover = sameSpells ? previousSpells.querySelector("[data-spell-card]:popover-open")
+        ?.getAttribute("data-spell-card") : null;
     const focused = document.activeElement;
+    const restoreSpellSearchFocus = focused === previousSpellSearch && previousSpellSearch !== null;
     const restoreInventorySearchFocus = focused === previousSearch && previousSearch !== null;
     const wasEditorFocused = focused instanceof HTMLElement && previousEditor?.contains(focused);
     const returningFromAdvancement = !!previousEditor &&
@@ -180,6 +190,23 @@ function render(): void {
         if (inventoryPopover) {
             const replacement = nextInventory.querySelector<HTMLElement>(
                 '[data-inventory-popover="' + CSS.escape(inventoryPopover) + '"]');
+            if (replacement) restoreFloatingCard(replacement);
+        }
+    }
+    if (sameSpells && nextSpells) {
+        // Restore view state before reopening a still-present and visible card.
+        // A removed spell or a different character must never reopen stale content.
+        const search = nextSpells.querySelector<HTMLInputElement>(".dd-spell-search");
+        if (search && previousSpellSearch) {
+            search.value = previousSpellSearch.value;
+            search.dispatchEvent(new Event("input"));
+            if (restoreSpellSearchFocus) search.focus({ preventScroll: true });
+        }
+        if (spellFilter) nextSpells.querySelector<HTMLButtonElement>(
+            '[data-spell-filter="' + CSS.escape(spellFilter) + '"]')?.click();
+        if (spellPopover) {
+            const replacement = nextSpells.querySelector<HTMLElement>(
+                '[data-spell-card="' + CSS.escape(spellPopover) + '"]');
             if (replacement) restoreFloatingCard(replacement);
         }
     }
@@ -363,7 +390,7 @@ function renderWorkspace(
             spells: {
                 openChooser: () => knownSpellWorkflow.openChooser(),
                 closeChooser: () => knownSpellWorkflow.closeChooser(),
-                search: query => void knownSpellWorkflow.search(query),
+                search: (query, offset) => void knownSpellWorkflow.search(query, offset),
                 add: conceptKey => void knownSpellWorkflow.add(character.characterId, conceptKey),
                 remove: conceptKey => void knownSpellWorkflow.remove(character.characterId, conceptKey)
             },

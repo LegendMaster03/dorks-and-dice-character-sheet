@@ -56,6 +56,7 @@ function renderSpellRow(entry: SpellEntry): HTMLTableRowElement {
     const trigger = createButton(entry.name, "dd-action-name__button dd-spell-name__button", () => {});
     const detail = createElement("section", "dd-spell-detail");
     prepareFloatingCard(detail, entry.name + " details");
+    detail.setAttribute("data-spell-card", (entry.innate ? "innate:" : "recorded:") + entry.key);
     bindFloatingCard(trigger, detail);
     detail.append(createElement("h4", "dd-spell-detail__title", entry.name),
         createElement("p", "dd-routine-meta", entry.status));
@@ -133,12 +134,13 @@ export function renderKnownSpellsSection(
     const entries: SpellEntry[] = known.map(input => {
         const reference = routine.references[input.id] ?? { status: "loading" as const, conceptKey: input.key };
         const display = toRuleReferenceDisplay(reference);
-        const facts = reference.status === "resolved" && reference.rule.kind === "spell" &&
-            reference.rule.id === input.key ? reference.rule.spellPresentation : undefined;
+        const resolved = reference.status === "resolved" && reference.rule.kind === "spell" &&
+            reference.rule.id === input.key && reference.conceptKey === input.key;
+        const facts = resolved ? reference.rule.spellPresentation : undefined;
         return {
-            key: input.key, name: display.value, source: facts?.sourceRelease ?? input.key,
-            status: reference.status === "resolved" ? "Recorded spell · casting not resolved" :
-                "Recorded spell · reference " + reference.status,
+            key: input.key, name: resolved ? display.value : input.key, source: facts?.sourceRelease ?? input.key,
+            status: resolved ? "Recorded spell · casting not resolved" :
+                "Recorded spell · reference " + (reference.status === "resolved" ? "identity mismatch" : reference.status),
             facts, remove: editable ? () => handlers.remove(input.key) : undefined, pending
         };
     });
@@ -166,10 +168,12 @@ export function renderKnownSpellsSection(
     const views: { group: string; block: HTMLElement; rows: { row: HTMLElement; entry: SpellEntry }[] }[] = [];
     const buttons = new Map<string, HTMLButtonElement>();
     let selected = "all";
+    section.setAttribute("data-spell-selected-filter", selected);
     const empty = createElement("p", "dd-routine-empty", "No spells match these filters.");
     empty.hidden = true;
     function apply(): void {
         closeFloatingCards(content);
+        section.setAttribute("data-spell-selected-filter", selected);
         const query = search.value.trim().toLowerCase();
         let shown = 0;
         for (const view of views) {
@@ -264,9 +268,22 @@ function renderSpellChooser(
             "error"));
         return section;
     }
+    const offset = chooser.offset ?? 0;
+    const total = chooser.total ?? chooser.results.length;
+    const pageSize = 100;
+    if (total > pageSize || offset > 0) {
+        const paging = createElement("div", "dd-spell-toolbar");
+        paging.append(createButton("Previous", "dd-button dd-button--secondary",
+            () => handlers.search(chooser.query, Math.max(0, offset - pageSize)), offset === 0 || routine.mutation !== null),
+            createElement("span", "dd-routine-meta", "Catalog matches " + (offset + 1) + "–" +
+                Math.min(offset + pageSize, total) + " of " + total),
+            createButton("Next", "dd-button dd-button--secondary",
+                () => handlers.search(chooser.query, offset + pageSize), offset + pageSize >= total || routine.mutation !== null));
+        section.append(paging);
+    }
     if (chooser.results.length === 0) {
-        section.append(createElement("p", "dd-routine-empty", chooser.query.trim().length === 0
-            ? "No additional native spells are available to select. Spell details must be present in the active rules catalog."
+        section.append(createElement("p", "dd-routine-empty", total > 0
+            ? "All spells on this page are already recorded. Search or browse another page."
             : "No matching native spells. This search only includes the active rules catalog."));
         return section;
     }

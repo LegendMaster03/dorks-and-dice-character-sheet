@@ -11,7 +11,7 @@ import { requestErrorMessage } from "../../core/application/request-error.js";
 export interface KnownSpellWorkflow {
     openChooser(): void;
     closeChooser(): void;
-    search(query: string): Promise<void>;
+    search(query: string, offset?: number): Promise<void>;
     add(characterId: string, conceptKey: string): Promise<void>;
     remove(characterId: string, conceptKey: string): Promise<void>;
 }
@@ -21,15 +21,29 @@ export function createKnownSpellWorkflow(
     rulesInputs: RulesInputWorkflow,
     environment: HostEnvironment
 ): KnownSpellWorkflow {
-    async function search(query: string): Promise<void> {
+    let requestSequence = 0;
+    async function search(query: string, offset = 0): Promise<void> {
+        const initial = application.getState().routine;
+        if (initial.status !== "ready" || !initial.state || initial.state.readOnly ||
+            initial.spellChooser.kind !== "open" || initial.mutation !== null) return;
+        const characterId = initial.state.characterId;
+        const requestId = ++requestSequence;
         const normalizedQuery = query.trim();
+        const current = (): boolean => {
+            const routine = application.getState().routine;
+            return requestId === requestSequence && routine.state?.characterId === characterId &&
+                routine.spellChooser.kind === "open" && routine.spellChooser.query === normalizedQuery &&
+                routine.mutation === null;
+        };
         application.dispatch({
             type: "spell-chooser-load-started",
-            query: normalizedQuery
+            query: normalizedQuery,
+            offset
         });
         try {
             const metadata = await loadNativeRuleset(environment);
-            const catalog = await searchNativeOptions(environment, metadata, "spell", normalizedQuery, 100);
+            const catalog = await searchNativeOptions(environment, metadata, "spell", normalizedQuery, 100, offset);
+            if (!current()) return;
             const known = new Set(
                 (application.getState().routine.state?.rulesInputs ?? [])
                     .filter(input => input.kind === "knownSpell")
@@ -37,9 +51,12 @@ export function createKnownSpellWorkflow(
             application.dispatch({
                 type: "spell-chooser-loaded",
                 query: normalizedQuery,
-                results: catalog.options.filter(rule => !known.has(rule.id))
+                results: catalog.options.filter(rule => !known.has(rule.id)),
+                total: catalog.total,
+                offset
             });
         } catch (error) {
+            if (!current()) return;
             application.dispatch({
                 type: "spell-chooser-load-failed",
                 query: normalizedQuery,
@@ -55,12 +72,19 @@ export function createKnownSpellWorkflow(
         },
 
         closeChooser(): void {
+            ++requestSequence;
             application.dispatch({ type: "spell-chooser-closed" });
         },
 
         search,
 
         async add(characterId: string, conceptKey: string): Promise<void> {
+            const routine = application.getState().routine;
+            if (routine.state?.characterId !== characterId || routine.state.readOnly ||
+                routine.mutation !== null || routine.spellChooser.kind !== "open" ||
+                routine.spellChooser.status !== "ready" ||
+                !routine.spellChooser.results.some(rule => rule.id === conceptKey && rule.kind === "spell")) return;
+            ++requestSequence;
             const changed = await rulesInputs.set(characterId, {
                 kind: "knownSpell",
                 key: conceptKey

@@ -145,6 +145,8 @@ export type SpellChooserState =
         query: string;
         status: "idle" | "loading" | "ready" | "error";
         results: NativeOptionSummary[];
+        total?: number;
+        offset?: number;
         message?: string;
     };
 
@@ -350,8 +352,8 @@ export type CharacterSheetAction =
     | { type: "inventory-chooser-closed" }
     | { type: "spell-chooser-opened" }
     | { type: "spell-chooser-query-changed"; query: string }
-    | { type: "spell-chooser-load-started"; query: string }
-    | { type: "spell-chooser-loaded"; query: string; results: NativeOptionSummary[] }
+    | { type: "spell-chooser-load-started"; query: string; offset?: number }
+    | { type: "spell-chooser-loaded"; query: string; results: NativeOptionSummary[]; total?: number; offset?: number }
     | { type: "spell-chooser-load-failed"; query: string; message: string }
     | { type: "spell-chooser-closed" }
     | { type: "condition-chooser-opened" }

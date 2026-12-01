@@ -103,7 +103,7 @@ export interface RulesInputCharacterHandlers {
 export interface KnownSpellCharacterHandlers {
     openChooser(): void;
     closeChooser(): void;
-    search(query: string): void;
+    search(query: string, offset?: number): void;
     add(conceptKey: string): void;
     remove(conceptKey: string): void;
 }

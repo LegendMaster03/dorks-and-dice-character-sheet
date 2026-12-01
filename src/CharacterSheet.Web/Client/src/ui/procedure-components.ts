@@ -200,6 +200,7 @@ function renderSpellcastingProfile(
     const trigger = createButton(profile.label, "dd-action-name__button dd-spellcasting-profile__name", () => {});
     const detail = createElement("section", "dd-spell-profile__detail");
     prepareFloatingCard(detail, profile.label + " casting details");
+    detail.setAttribute("data-spell-card", "profile:" + profile.key);
     bindFloatingCard(trigger, detail);
     detail.append(createElement("h4", undefined, profile.label));
     header.append(trigger, detail);
@@ -262,6 +263,7 @@ function renderSpellcastingResources(
         const trigger = createButton("Manage", "dd-action-name__button", () => {});
         trigger.setAttribute("aria-label", "Manage " + resource.label);
         prepareFloatingCard(detail, resource.label + " resource details");
+        detail.setAttribute("data-spell-card", "resource:" + resource.key);
         bindFloatingCard(trigger, detail);
         detail.append(createElement("h4", undefined, resource.label));
         if (!configured && resource.maximum !== undefined) {

@@ -2488,12 +2488,15 @@ test("Spells tab groups known references and innate entitlements with native det
     assert.match(visibleText(acid), /Acid Splash.*60 feet/);
     assert.match(visibleText(innate), /Unlocks at character level 5/);
     assert.equal(byClass(acid, "dd-floating-card").length, 1);
+    assert.equal(byAttribute(acid, "data-spell-card", "recorded:spell.acid-splash").length, 1);
+    assert.equal(byAttribute(rendered, "data-spell-card", "resource:resource.pact-magic").length, 1);
     assert.equal(byClass(innate, "dd-floating-card").length, 1);
     assert.equal(byTag(rendered, "button").some(b => b.textContent === "Cast" || b.textContent === "Use"), false);
     byAttribute(rendered, "data-spell-filter", "0")[0].dispatchEvent({ type: "click" });
     assert.equal(acid.hidden, false);
     assert.equal(missile.hidden, true);
     assert.equal(innate.hidden, true);
+    assert.equal(byAttribute(rendered, "data-spell-selected-filter", "0").length, 1);
     byAttribute(rendered, "data-spell-filter", "all")[0].dispatchEvent({ type: "click" });
     const search = byClass(rendered, "dd-spell-search")[0];
     search.value = "magic missile";
@@ -2502,4 +2505,18 @@ test("Spells tab groups known references and innate entitlements with native det
     assert.equal(missile.hidden, false);
     assert.equal(innate.hidden, true);
     assert.equal(byAttribute(rendered, "data-spell-group", "unclassified").length, 1);
+});
+
+test("Spell management exposes additional catalog pages even when the current page is already recorded", () => {
+    const current = routine([], {}, false);
+    current.spellChooser = { kind: "open", status: "ready", query: "spell", results: [], total: 250, offset: 100 };
+    const requests = [];
+    const rendered = renderCharacterWorkspace(character, builder, current, "spells", false, "view",
+        guidedBuilder, null, { spellcastingProfiles: [{ key: "native.pact-magic", label: "Pact Magic" }] },
+        { ...handlers, spells: { ...handlers.spells, search: (...args) => requests.push(args) } });
+    assert.match(visibleText(rendered), /Catalog matches 101–200 of 250/);
+    assert.match(visibleText(rendered), /All spells on this page are already recorded/);
+    byTag(rendered, "button").find(b => b.textContent === "Next").dispatchEvent({ type: "click" });
+    byTag(rendered, "button").find(b => b.textContent === "Previous").dispatchEvent({ type: "click" });
+    assert.deepEqual(requests, [["spell", 200], ["spell", 0]]);
 });
