@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { renderCharacterWorkspace } from "../.test-dist/ui/sheet.js";
+import { createKnownSpellWorkflow } from "../.test-dist/features/spells/known-spell-workflow.js";
 import { ordinaryCheckTargets, renderContextualCheck, taskCheckEntries } from "../.test-dist/features/checks/ordinary-checks.js";
 
 class FakeStyle {
@@ -2554,4 +2555,47 @@ test("Spell management exposes additional catalog pages even when the current pa
     byTag(rendered, "button").find(b => b.textContent === "Next").dispatchEvent({ type: "click" });
     byTag(rendered, "button").find(b => b.textContent === "Previous").dispatchEvent({ type: "click" });
     assert.deepEqual(requests, [["spell", 200], ["spell", 0]]);
+});
+
+
+test("A completed spell save does not close a subsequently opened spell chooser", async () => {
+    const current = routine([], {}, false);
+    current.spellChooser = { kind: "open", status: "ready", query: "", results: [
+        { id: "spell.acid-splash", kind: "spell", name: "Acid Splash" }
+    ] };
+    const actions = [];
+    let finish;
+    const workflow = createKnownSpellWorkflow({
+        getState: () => ({ routine: current }),
+        dispatch: action => { actions.push(action); }
+    }, {
+        set: () => new Promise(resolve => { finish = resolve; })
+    }, {});
+    const saving = workflow.add(current.state.characterId, "spell.acid-splash");
+    assert.equal(typeof finish, "function");
+    // The routine reducer closes the original chooser on successful persistence;
+    // the user reopens it before reference/projection refresh returns.
+    current.spellChooser = { kind: "open", status: "ready", query: "magic missile", results: [] };
+    finish(true);
+    await saving;
+    assert.equal(actions.some(action => action.type === "spell-chooser-closed"), false);
+});
+
+test("Innate usage controls are assigned to the corresponding unique spell row", () => {
+    const profile = { key: "innate.grant-1", label: "Innate — Darkness", castingSource: "Origin" };
+    let target;
+    const rendered = renderCharacterWorkspace(character, builder, routine([], {}, false), "spells", false,
+        "view", guidedBuilder, null, { spellcastingProfiles: [profile] }, {
+            ...handlers, renderInnateLedger(profiles, readOnly, targets) {
+                assert.deepEqual(profiles, [profile]);
+                assert.equal(readOnly, false);
+                assert.equal(targets.size, 1);
+                target = targets.get(profile.key);
+                target.append(document.createElement("button"));
+                return document.createElement("div");
+            }
+        });
+    const row = byAttribute(rendered, "data-innate-spell-key", profile.key)[0];
+    assert.equal(byAttribute(row, "data-innate-usage-key", profile.key)[0], target);
+    assert.equal(byAttribute(rendered, "data-innate-usage-key", profile.key).length, 1);
 });

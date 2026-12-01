@@ -1022,3 +1022,9 @@ td.dd-spell-row__notes { display: table-cell; max-width: 9rem; }
 .dd-spell-group__header .dd-action-group__heading { flex: 1 1 auto; margin: 0; }
 .dd-spell-group__resources { display: flex; flex-wrap: wrap; gap: .25rem .75rem; min-width: 0; }
 .dd-spell-group__resources .dd-spell-resource { font-size: .75rem; }
+
+/* Ledger balances and declarations belong to the corresponding innate spell row. */
+.dd-innate-row-usage { display: grid; gap: .2rem; justify-items: start; margin-top: .25rem; }
+.dd-innate-row-usage:empty { display: none; }
+.dd-innate-row-usage__balance { font-variant-numeric: tabular-nums; font-weight: 700; }
+.dd-innate-row-usage .dd-button { font-size: .68rem; padding: .2rem .35rem; white-space: normal; }

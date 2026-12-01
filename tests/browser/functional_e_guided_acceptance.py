@@ -619,6 +619,7 @@ def run_browser():
                               ("spell.misty-step", "Misty Step")):
                 spell_panel.get_by_role("button", name="Manage Spells", exact=True).click()
                 chooser = spell_panel.locator(".dd-spell-chooser")
+                expect(chooser.locator(".dd-rule-chooser__result").first).to_be_visible(timeout=15000)
                 chooser.get_by_label("Search available spells").fill(name)
                 chooser.get_by_role("button", name="Search", exact=True).click()
                 result = chooser.locator(".dd-rule-chooser__result").filter(has_text=name)

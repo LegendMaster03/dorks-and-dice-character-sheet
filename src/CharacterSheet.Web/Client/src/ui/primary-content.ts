@@ -165,6 +165,8 @@ export function renderPrimaryContent(
             const innate = profiles?.filter(profile => profile.key.startsWith("innate.")) ?? [];
             const levelResources = routine.status === "ready" && routine.state !== null
                 ? new Map<number, HTMLElement[]>() : undefined;
+            const innateUsageTargets = handlers.renderInnateLedger && !structuralEditing
+                ? new Map<string, HTMLElement>() : undefined;
             presentation.append(
                 renderSpellcastingPresentation(
                     profiles?.filter(profile => !profile.key.startsWith("innate.")),
@@ -186,9 +188,10 @@ export function renderPrimaryContent(
                     readOnly || structuralEditing,
                     handlers.spells,
                     innate,
-                    levelResources));
+                    levelResources,
+                    innateUsageTargets));
             if (innate.length > 0 && handlers.renderInnateLedger && !structuralEditing)
-                presentation.append(handlers.renderInnateLedger(innate, readOnly));
+                presentation.append(handlers.renderInnateLedger(innate, readOnly || routine.state?.readOnly === true, innateUsageTargets));
             panel.append(presentation);
             break;
         }

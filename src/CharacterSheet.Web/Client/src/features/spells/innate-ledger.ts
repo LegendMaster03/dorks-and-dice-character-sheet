@@ -16,7 +16,8 @@ interface LedgerResponse {
  * This panel never executes a spell or charges a separate spell-slot pool. */
 export function renderInnateLedger(
     environment: HostEnvironment, characterId: string,
-    profiles: readonly SpellcastingProfileView[], readOnly: boolean
+    profiles: readonly SpellcastingProfileView[], readOnly: boolean,
+    usageTargets: ReadonlyMap<string, HTMLElement> = new Map()
 ): HTMLElement {
     const card = createSectionCard("Innate spell usage");
     card.setAttribute("data-innate-ledger", "true");
@@ -28,6 +29,7 @@ export function renderInnateLedger(
     let pending = false;
     const refresh = createButton("Load innate usage", "dd-button", () => void load());
     card.append(refresh, status, body, controls);
+    status.setAttribute("role", "status");
 
     async function request(action?: Action, revision?: number | null, grantId?: string): Promise<LedgerResponse> {
         const response = await fetch(url, action ? {
@@ -72,6 +74,8 @@ export function renderInnateLedger(
         pending = true;
         refresh.disabled = true;
         controls.replaceChildren();
+        body.replaceChildren();
+        for (const target of usageTargets.values()) target.replaceChildren();
         status.textContent = "Loading native usage…";
         try {
             if (action) await request(action, revision, grantId);
@@ -92,15 +96,20 @@ export function renderInnateLedger(
             for (const profile of profiles) {
                 const grant = profile.key.slice("innate.".length);
                 const current = result.ledger.remainingFreeCasts[grant];
-                const row = createElement("div");
-                row.append(createElement("strong", undefined, profile.label));
+                const target = usageTargets.get(profile.key);
+                const row = target ?? createElement("div");
+                if (!target) row.append(createElement("strong", undefined, profile.label));
                 if (typeof current === "number") {
-                    row.append(createElement("p", undefined, "Free casts remaining: " + current));
-                    if (!readOnly) row.append(createButton("Record free cast", "dd-button",
-                        () => void load("spend", rev, grant), current <= 0));
-                } else row.append(createElement("p", undefined,
+                    row.append(createElement("span", "dd-innate-row-usage__balance", "Free casts: " + current));
+                    if (!readOnly) {
+                        const spend = createButton("Record free cast", "dd-button dd-button--secondary",
+                            () => void load("spend", rev, grant), current <= 0);
+                        spend.setAttribute("aria-label", "Record free cast: " + profile.label);
+                        row.append(spend);
+                    }
+                } else if (!target) row.append(createElement("p", undefined,
                     "No saved free-cast pool; see the authored entitlement."));
-                body.append(row);
+                if (!target) body.append(row);
             }
             if (!readOnly) controls.append(
                 createButton("Record innate Short Rest", "dd-button", () => void load("short-rest", rev)),
@@ -108,6 +117,7 @@ export function renderInnateLedger(
                 createButton("Synchronize level advancement", "dd-button", () => void load("advance", rev)));
         } catch (error) {
             body.replaceChildren();
+            for (const target of usageTargets.values()) target.replaceChildren();
             status.textContent = "Innate usage: " + (error instanceof Error ? error.message : "Unavailable") +
                 ". Reload usage before retrying.";
         } finally {

@@ -85,13 +85,13 @@ export function createKnownSpellWorkflow(
                 routine.spellChooser.status !== "ready" ||
                 !routine.spellChooser.results.some(rule => rule.id === conceptKey && rule.kind === "spell")) return;
             ++requestSequence;
-            const changed = await rulesInputs.set(characterId, {
+            // The successful routine-state mutation already closes its chooser.
+            // A later reference/presentation refresh must not close a new chooser
+            // that the player has opened in the meantime.
+            await rulesInputs.set(characterId, {
                 kind: "knownSpell",
                 key: conceptKey
             });
-            if (changed) {
-                application.dispatch({ type: "spell-chooser-closed" });
-            }
         },
 
         async remove(characterId: string, conceptKey: string): Promise<void> {

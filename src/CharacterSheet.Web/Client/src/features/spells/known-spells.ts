@@ -60,7 +60,7 @@ function matchesSpell(entry: SpellEntry, query: string): boolean {
     return query.split(/\s+/).every(term => fields.includes(term));
 }
 
-function renderSpellRow(entry: SpellEntry): HTMLTableRowElement {
+function renderSpellRow(entry: SpellEntry, innateUsageTargets?: Map<string, HTMLElement>): HTMLTableRowElement {
     const row = createElement("tr", "dd-spell-row");
     row.setAttribute(entry.innate ? "data-innate-spell-key" : "data-known-spell-key", entry.key);
     const nameCell = createElement("th", "dd-spell-row__name");
@@ -107,7 +107,14 @@ function renderSpellRow(entry: SpellEntry): HTMLTableRowElement {
     const access = entry.innate
         ? entry.innate.metadata?.find(field => field.key === "availability")?.value ?? "Entitlement"
         : "Recorded";
-    row.append(textCell(access, "dd-spell-row__access"), nameCell,
+    const accessCell = textCell(access, "dd-spell-row__access");
+    if (entry.innate && innateUsageTargets) {
+        const usage = createElement("div", "dd-innate-row-usage");
+        usage.setAttribute("data-innate-usage-key", entry.key);
+        accessCell.append(usage);
+        innateUsageTargets.set(entry.key, usage);
+    }
+    row.append(accessCell, nameCell,
         textCell(facts?.castingTime), textCell(facts?.range),
         textCell(undefined), textCell(undefined), textCell(metadata(entry).join(" · "), "dd-spell-row__notes"));
     return row;
@@ -118,7 +125,8 @@ export function renderKnownSpellsSection(
     readOnly: boolean,
     handlers: KnownSpellCharacterHandlers,
     innateProfiles: readonly SpellcastingProfileView[] = [],
-    levelResources: ReadonlyMap<number, readonly HTMLElement[]> = new Map()
+    levelResources: ReadonlyMap<number, readonly HTMLElement[]> = new Map(),
+    innateUsageTargets?: Map<string, HTMLElement>
 ): HTMLElement {
     const section = createElement("section", "dd-known-spells dd-spell-list");
     section.append(createElement("h3", "dd-known-spells__title", "Spells"));
@@ -243,7 +251,7 @@ export function renderKnownSpellsSection(
         const body = createElement("tbody");
         const rows = entries.filter(entry => spellGroup(entry) === group)
             .sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key))
-            .map(entry => { const row = renderSpellRow(entry); body.append(row); return { row, entry }; });
+            .map(entry => { const row = renderSpellRow(entry, innateUsageTargets); body.append(row); return { row, entry }; });
         table.append(head, body);
         scroll.append(table);
         if (rows.length > 0) block.append(scroll);
@@ -270,6 +278,8 @@ function renderSpellChooser(
     input.value = chooser.query;
     input.placeholder = "Search available spells";
     input.setAttribute("aria-label", "Search available spells");
+    input.setAttribute("data-spell-chooser-query", "true");
+    input.addEventListener("input", () => input.setAttribute("data-spell-query-draft", "true"));
     const submit = createElement("button", "dd-button dd-button--secondary", "Search");
     submit.type = "submit";
     const close = createButton(
@@ -279,6 +289,7 @@ function renderSpellChooser(
     search.append(input, submit, close);
     search.addEventListener("submit", event => {
         event.preventDefault();
+        input.removeAttribute("data-spell-query-draft");
         handlers.search(input.value);
     });
     section.append(heading, search,

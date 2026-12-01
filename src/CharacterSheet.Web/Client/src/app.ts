@@ -154,6 +154,7 @@ function render(): void {
     const sameSpells = previousSpells && nextSpells && !nextEditor && !previousEditor &&
         previousSpells.getAttribute("data-spells-character") === nextSpells.getAttribute("data-spells-character");
     const previousSpellSearch = sameSpells ? previousSpells.querySelector<HTMLInputElement>(".dd-spell-search") : null;
+    const previousChooserQuery = sameSpells ? previousSpells.querySelector<HTMLInputElement>("[data-spell-chooser-query]") : null;
     const spellFilter = sameSpells ? previousSpells.querySelector("[data-spell-selected-filter]")
         ?.getAttribute("data-spell-selected-filter") : null;
     const spellPopover = sameSpells ? previousSpells.querySelector("[data-spell-card]:popover-open")
@@ -201,6 +202,16 @@ function render(): void {
             search.value = previousSpellSearch.value;
             search.dispatchEvent(new Event("input"));
             if (restoreSpellSearchFocus) search.focus({ preventScroll: true });
+        }
+        const chooserQuery = nextSpells.querySelector<HTMLInputElement>("[data-spell-chooser-query]");
+        if (chooserQuery && previousChooserQuery) {
+            // Background reference/projection refreshes can replace the DOM
+            // while the player is composing a catalog search.
+            if (previousChooserQuery.hasAttribute("data-spell-query-draft")) {
+                chooserQuery.value = previousChooserQuery.value;
+                chooserQuery.setAttribute("data-spell-query-draft", "true");
+            }
+            if (focused === previousChooserQuery) chooserQuery.focus({ preventScroll: true });
         }
         if (spellFilter) nextSpells.querySelector<HTMLButtonElement>(
             '[data-spell-filter="' + CSS.escape(spellFilter) + '"]')?.click();
@@ -337,7 +348,7 @@ function renderWorkspace(
         state.presentation.status === "ready" ? state.presentation.advancement : null,
         state.presentation.status === "ready" ? state.presentation.mechanics : null,
         {
-            renderInnateLedger: (profiles, readOnly) => renderInnateLedger(environment, character.characterId, profiles, readOnly),
+            renderInnateLedger: (profiles, readOnly, usageTargets) => renderInnateLedger(environment, character.characterId, profiles, readOnly, usageTargets),
             resolveOrdinaryCheckMode: (target, fearVisibility) => {
                 if (state.routine.status !== "ready" || state.routine.state === null)
                     return Promise.reject(new Error("Character conditions are unavailable. Reload the sheet."));
