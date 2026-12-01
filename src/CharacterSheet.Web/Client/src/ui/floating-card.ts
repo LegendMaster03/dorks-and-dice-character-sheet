@@ -43,6 +43,9 @@ function resetPosition(panel: HTMLElement): void {
 
 function position(panel: HTMLElement, trigger: HTMLElement): void {
     if (!panel.matches(":popover-open")) return;
+    // Measure against the unconstrained centered surface, not the previous
+    // anchor's remaining-height limit.
+    resetPosition(panel);
     const rect = trigger.getBoundingClientRect();
     const viewportWidth = panel.ownerDocument.documentElement.clientWidth;
     const viewportHeight = panel.ownerDocument.documentElement.clientHeight;
@@ -156,9 +159,10 @@ export function closeFloatingCards(root: HTMLElement): void {
 /** Close cards before their owning group or filtered row becomes hidden. */
 export function closeFloatingDisclosures(root: HTMLElement): void {
     closeFloatingCards(root);
-    if (root.tagName === "DETAILS" && root.hasAttribute("data-floating-disclosure"))
+    if (root.tagName === "DETAILS" && (responsiveDisclosures.has(root) ||
+        root.getAttribute("name") === "dd-training-detail"))
         (root as HTMLDetailsElement).open = false;
-    root.querySelectorAll?.<HTMLDetailsElement>("details[data-floating-disclosure][open]")
+    root.querySelectorAll?.<HTMLDetailsElement>("details[data-floating-disclosure][open], details[name=\"dd-training-detail\"][open]")
         .forEach(details => { details.open = false; });
 }
 
