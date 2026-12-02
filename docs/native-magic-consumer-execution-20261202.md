@@ -144,3 +144,7 @@ The native acquisition path is the only active spell selection writer. Removed t
 ## Approved KnownSpell reuse
 
 Supersedes the earlier generic Choice mapping and inactive identifier treatment. The existing KnownSpell enum and rules-input store are reused for exact source-scoped acquired-spell flags. The canonical key is unchanged: native-spell.learned.<advancement-guid>.<canonical-spell-id>. All payload fields are null; no redundant selected value. Only a verified acquisition transaction may write or remove these flags. Native request reconstruction, receipt correspondence, persistence and display validate the exact source and spell. Unscoped flags and old scoped Choice records are not migrated or adopted. Full-list and open access remain derived, and Core wire contracts are unchanged. The existing verified access chooser now searches only the server-returned candidate set, with no separate unrestricted catalog-write route.
+
+### Self-review corrections
+
+A successful acquisition refreshes both routine state and native mechanics. Conflicts reload actual routine state without replay. Unavailable provenance is not an empty repertoire; the Spells tab remains available when acquired records exist or provenance is unavailable, and no unverified acquired rows are displayed. The acquisition translator verifies unchanged method grants as well as additional grants, and the owner access adapter requires an explicitly resolved, detached response for the expected ruleset. These are consistency and consumer corrections, not new gameplay policies.
