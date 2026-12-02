@@ -68,3 +68,72 @@ public static class NativeClassDecisionHistoryReader
         { return null; }
     }
 }
+
+
+// The existing advancement form transports opaque choice keys. Earned values
+// never enter routine option persistence; only level-one draft proposals do.
+public static class NativeClassDecisionPlanning
+{
+    public const string Prefix = "native-decision.";
+    public static IReadOnlyDictionary<string, string> OrdinaryOptions(IReadOnlyDictionary<string, string>? input) =>
+        (input ?? new Dictionary<string, string>()).Where(p => !p.Key.StartsWith(Prefix, StringComparison.Ordinal))
+            .ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+
+    public static Dictionary<string, string>? Selections(string classId, IReadOnlyDictionary<string, string>? input)
+    {
+        var prefix = Prefix + classId + ".";
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var pair in input ?? new Dictionary<string, string>())
+        {
+            if (!pair.Key.StartsWith(Prefix, StringComparison.Ordinal)) continue;
+            if (!pair.Key.StartsWith(prefix, StringComparison.Ordinal) || pair.Key.Length > 160 ||
+                pair.Key.Length <= prefix.Length || pair.Key.Any(c => !(char.IsAsciiLetterLower(c) ||
+                    char.IsAsciiDigit(c) || c is '.' or '-' or '_' or ':')) ||
+                string.IsNullOrWhiteSpace(pair.Value) || pair.Value.Length > 160 ||
+                pair.Value != pair.Value.Trim() || pair.Value.Any(char.IsControl)) return null;
+            result.Add(pair.Key[prefix.Length..], pair.Value);
+        }
+        return result;
+    }
+
+    public static Dictionary<string, string> CombineDraftSelections(CharacterStateView? draft, string classId,
+        IReadOnlyDictionary<string, string> supplied)
+    {
+        var prefix = Prefix + classId + ".";
+        var saved = (draft?.RulesInputs ?? []).Where(x => x.Kind == CharacterRulesInputKinds.Choice &&
+            x.Key.StartsWith(prefix, StringComparison.Ordinal) && x.TextValue is not null)
+            .ToDictionary(x => x.Key[prefix.Length..], x => x.TextValue!, StringComparer.Ordinal);
+        foreach (var p in supplied) saved[p.Key] = p.Value;
+        return saved;
+    }
+
+    public static Guid ProposedOccurrence(CharacterBuildView build, string classId)
+    {
+        // Request-local stable identity for review/apply of a new track, not
+        // a second persistence key. No class/character may reuse another track.
+        var bytes = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+            build.CharacterId.ToString("D") + ":" + build.MutationRevision + ":" + classId));
+        return new Guid(bytes.AsSpan(0, 16));
+    }
+
+    public static IReadOnlyList<RulesCore.RulesCoreCharacterChoiceView> ReadChoices(string classId, JsonArray offered,
+        IReadOnlyDictionary<string, string> selected)
+    {
+        var result = new List<RulesCore.RulesCoreCharacterChoiceView>();
+        foreach (var entry in offered)
+        {
+            if (entry?["key"]?.GetValue<string>() is not { Length: > 0 } key ||
+                entry["displayName"]?.GetValue<string>() is not { Length: > 0 } label ||
+                entry["options"] is not JsonArray choices)
+                throw new RulesCore.RulesCoreGatewayException("Native acquisition choice is invalid.");
+            var options = choices.Select(option => new RulesCore.RulesCoreCharacterChoiceOptionView(
+                option!["value"]!.GetValue<string>(), option["displayName"]!.GetValue<string>(), null,
+                EligibilityStatus: option["status"]!.GetValue<string>())).ToArray();
+            var value = selected.GetValueOrDefault(key);
+            result.Add(new(Prefix + classId + "." + key, classId, label, "class-decision",
+                value is null ? "required" : options.Any(o => o.Value == value && o.EligibilityStatus == "eligible")
+                    ? "resolved" : "invalid", options, value, classId, new([], [], [])));
+        }
+        return result;
+    }
+}

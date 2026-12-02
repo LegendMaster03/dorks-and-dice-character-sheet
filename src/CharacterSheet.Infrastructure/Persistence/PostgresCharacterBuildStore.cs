@@ -241,6 +241,11 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
         if (root is null) return null;
 
         var normalizedConceptKey = CharacterRuleReference.NormalizeConceptKey(conceptKey);
+        if (selectedOptions?.Keys.Any(key => key.StartsWith("native-decision.", StringComparison.Ordinal)) == true &&
+            (!root.CreationCandidate || !configureCurrentLevel || expectedClassLevel != 1 ||
+                selectedOptions.Keys.Any(key => key.StartsWith("native-decision.", StringComparison.Ordinal) &&
+                    !key.StartsWith("native-decision." + normalizedConceptKey + ".", StringComparison.Ordinal))))
+            throw new InvalidOperationException("Class decision proposals may only be saved for an unearned starting class.");
         CharacterAdvancementEntry progressionEntry;
         if (advancementEntryId is Guid occurrenceId)
         {
