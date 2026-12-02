@@ -2566,7 +2566,7 @@ button.dd-inspiration__indicator[aria-pressed="true"] {
 /* Shared, naturally sized sheet viewport. Override the custom property at
    sheet or panel scope; no independent per-tab hardcoded height. */
 .dd-primary-content {
-    --dd-primary-default-max-height: min(44rem, max(18rem, 65dvh));
+    --dd-primary-default-max-height: min(44rem, 65dvh);
 }
 .dd-primary-content__panel {
     display: grid;
@@ -2584,6 +2584,7 @@ button.dd-inspiration__indicator[aria-pressed="true"] {
     overflow-y: auto;
     overflow-x: auto;
     scrollbar-gutter: stable;
+    padding-inline-end: .125rem;
 }
 .dd-primary-content__scroll:focus-visible {
     outline: 2px solid currentColor;
@@ -2591,7 +2592,7 @@ button.dd-inspiration__indicator[aria-pressed="true"] {
 }
 @media (max-width: 600px) {
     .dd-primary-content {
-        --dd-primary-default-max-height: min(36rem, max(14rem, 60dvh));
+        --dd-primary-default-max-height: min(36rem, 60dvh);
     }
 }
 

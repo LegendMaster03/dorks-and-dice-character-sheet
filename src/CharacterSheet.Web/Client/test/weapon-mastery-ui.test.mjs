@@ -331,3 +331,21 @@ test("Features group established grants and filter by authored descriptions with
     assert.equal(trait.hidden, true);
     assert.equal(byAttribute(rendered, "data-feature-key", "life-feature:unique")[0].hidden, false);
 });
+
+
+test("Features classify alternate native and older source-kind spellings and avoid misleading empty projection results", () => {
+    const rendered = renderFeaturesSection(builder, false, false, [
+        { key: "legacy.class", label: "Second Wind", kind: "class-feature", state: "resolved", grantingSourceKind: "class", sourceConceptKey: "class:fighter" },
+        { key: "legacy.origin", label: "Trait", kind: "feature", state: "resolved", grantingSourceKind: "Origin" },
+        { key: "legacy.background", label: "Experience", kind: "feature", state: "resolved", grantingSourceKind: "background", sourceConceptKey: "background.test" }
+    ], [], handlers.feats);
+    assert.equal(byAttribute(rendered, "data-feature-group", "class").length, 1);
+    assert.equal(byAttribute(rendered, "data-feature-group", "origin").length, 1);
+    assert.equal(byAttribute(rendered, "data-feature-group", "life").length, 1);
+    assert.equal(byAttribute(rendered, "data-feature-group", "other").length, 0);
+    const unavailable = renderFeaturesSection(builder, false, false, undefined, undefined, handlers.feats);
+    const empty = walk(unavailable).find(node => node.textContent === "No acquired features or feats.");
+    assert.equal(empty.hidden, true);
+    const noGrants = renderFeaturesSection(builder, false, false, [], [], handlers.feats);
+    assert.equal(walk(noGrants).find(node => node.textContent === "No acquired features or feats.").hidden, false);
+});

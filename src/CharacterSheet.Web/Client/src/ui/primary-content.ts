@@ -27,10 +27,6 @@ import { renderKnownSpellsSection } from "../features/spells/known-spells.js";
 import { renderProfileSection } from "../features/profile/profile-section.js";
 import { renderHarvestingLauncher } from "../features/harvesting/harvesting-workspace.js";
 
-// Presentation-only state, bounded to the active character and six tabs.
-let scrollCharacter: string | undefined;
-const scrollPositions = new Map<SheetSection, number>();
-
 export function renderPrimaryContent(
     activeSection: SheetSection,
     builder: CharacterBuilderUiState,
@@ -38,7 +34,8 @@ export function renderPrimaryContent(
     structuralEditing: boolean,
     readOnly: boolean,
     mechanics: CharacterMechanicsView | null,
-    handlers: CharacterSheetHandlers
+    handlers: CharacterSheetHandlers,
+    characterId?: string
 ): HTMLElement {
     const card = createElement("section", "dd-primary-content");
     const nav = createElement("nav", "dd-primary-nav");
@@ -117,22 +114,15 @@ export function renderPrimaryContent(
     body.setAttribute("role", "region");
     body.setAttribute("aria-label", definition.label + " content");
     body.tabIndex = 0;
-    const character = routine.state?.characterId ?? builder.build?.characterId;
-    if (character !== scrollCharacter) {
-        scrollPositions.clear();
-        scrollCharacter = character;
-    }
-    const previousScroll = scrollPositions.get(definition.id) ?? 0;
-    body.addEventListener("scroll", () => {
-        if (body.isConnected && character === scrollCharacter)
-            scrollPositions.set(definition.id, body.scrollTop);
-    });
-    // Restore only after the new workspace has been inserted and laid out.
-    if (previousScroll > 0 && typeof requestAnimationFrame === "function")
-        requestAnimationFrame(() => {
-            if (body.isConnected && character === scrollCharacter)
-                body.scrollTop = previousScroll;
-        });
+    const character = characterId ?? routine.state?.characterId ?? builder.build?.characterId;
+    if (character) body.setAttribute("data-sheet-scroll-character", character);
+    // A temporary loading/error placeholder is not the character's scroll
+    // destination. The application restores saved view state on ready renders.
+    const ready = definition.id === "features" ? mechanics !== null && builder.status === "ready"
+        : definition.id === "actions" ? mechanics !== null
+        : definition.id === "spells" ? mechanics !== null && routine.status === "ready"
+        : routine.status === "ready";
+    body.setAttribute("data-sheet-scroll-ready", String(ready));
     panel.append(header, body);
 
     switch (definition.id) {

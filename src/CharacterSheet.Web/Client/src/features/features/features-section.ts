@@ -30,11 +30,26 @@ const categories: readonly { key: Category; label: string; filter: string }[] = 
 ];
 
 export function featureCategory(feature: CharacterFeatureView): Category {
-    switch (feature.kind) {
-        case "classFeature":
-        case "subclassFeature": return "class";
-        case "origin-trait": return "origin";
-        case "life-feature": return "life";
+    const kind = feature.kind.toLowerCase().replace(/[-_ ]/g, "");
+    switch (kind) {
+        case "classfeature":
+        case "subclassfeature": return "class";
+        case "origintrait": return "origin";
+        case "lifefeature": return "life";
+        case "feat": return "feat";
+    }
+    // Older resolved projection shapes use a generic feature kind with an
+    // explicit granting-source category. Do not infer it from feature names.
+    switch (feature.grantingSourceKind?.toLowerCase().replace(/[-_ ]/g, "")) {
+        case "class":
+        case "subclass":
+        case "classprogression": return "class";
+        case "origin":
+        case "species":
+        case "subspecies": return "origin";
+        case "lifeexperiences":
+        case "upbringing":
+        case "background": return "life";
         case "feat": return "feat";
         default: return "other";
     }
@@ -218,7 +233,9 @@ export function renderFeaturesSection(
             for (const subgroup of group.subgroups) subgroup.element.hidden = subgroup.members.every(row => row.element.hidden);
             group.element.hidden = group.members.every(row => row.element.hidden);
         }
-        empty.hidden = rows.some(row => !row.element.hidden);
+        const complete = projectedFeatures !== undefined && builder.status === "ready" && builder.build !== null;
+        empty.textContent = rows.length === 0 ? "No acquired features or feats." : "No features match these filters.";
+        empty.hidden = rows.some(row => !row.element.hidden) || (rows.length === 0 && !complete);
         for (const [key, button] of buttons) button.setAttribute("aria-pressed", String(key === selected));
     };
     for (const option of [{ key: "all" as const, filter: "All" }, ...categories.filter(c => rows.some(r => r.category === c.key))]) {
@@ -271,6 +288,7 @@ export function resolveWeaponMasteries(
         }
 
         const value = choice.selectedValue.trim();
+        if (!value) continue;
         const identity = value.toLowerCase();
         const option = choice.options.find(candidate => candidate.value === choice.selectedValue);
         const existing = byValue.get(identity);

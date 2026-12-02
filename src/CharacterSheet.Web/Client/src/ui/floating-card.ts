@@ -26,6 +26,25 @@ function installViewportSync(doc: Document): void {
     if (!view || installed.has(doc)) return;
     installed.add(doc);
     // One listener per document; no captured panel or stale workspace.
+    // Native top-layer cards are viewport-positioned; an inner sheet scroll
+    // does not move them automatically. Follow visible invokers and dismiss
+    // cards whose invokers have scrolled entirely outside the scrollport.
+    doc.addEventListener("scroll", event => {
+        const target = event.target;
+        for (const panel of doc.querySelectorAll<HTMLElement>(openSelector)) {
+            const trigger = states.get(panel)?.trigger;
+            if (!trigger?.isConnected) continue;
+            if (target !== doc && (!(target instanceof Element) || !target.contains(trigger))) continue;
+            const rect = trigger.getBoundingClientRect();
+            const scrollport = trigger.closest("[data-sheet-scroll]")?.getBoundingClientRect();
+            if (scrollport && (rect.bottom <= scrollport.top || rect.top >= scrollport.bottom ||
+                rect.right <= scrollport.left || rect.left >= scrollport.right)) {
+                panel.hidePopover();
+                continue;
+            }
+            position(panel, trigger);
+        }
+    }, { capture: true, passive: true });
     view.addEventListener("resize", () => {
         for (const details of doc.querySelectorAll<HTMLElement>("details[data-floating-disclosure][open]")) {
             responsiveDisclosures.get(details)?.();
