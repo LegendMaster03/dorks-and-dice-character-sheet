@@ -1,4 +1,5 @@
 using CharacterSheet.Application.Characters;
+using System.Text.Json.Nodes;
 using CharacterSheet.Domain.Characters;
 
 namespace CharacterSheet.UnitTests;
@@ -25,6 +26,52 @@ public sealed class NativeOrdinaryCastingPlanTranslatorTests
         Assert.Null(NativeOrdinaryCastingPlanTranslator.Translate(saved,
             new("resolved", [])).Change);
         Assert.Equal(saved.Encode(), CharacterOrdinaryCastingState.Decode(saved.Encode()).Encode());
+    }
+
+    [Fact]
+    public void VerifiedOperationTranslationRequiresExactIdentityAndSavedState()
+    {
+        var owner = Guid.NewGuid();
+        var fingerprint = new string('a', 64);
+        var now = DateTimeOffset.UtcNow;
+        var saved = new CharacterStateView(owner, false, 8, new(0, 0), [], [], [],
+            RulesInputs: [], MutationRevision: 7);
+        var plan = JsonNode.Parse("""
+            {"status":"resolved","committed":false,"rulesetId":"first-party-001",
+             "eventId":"init","expectedRevision":7,"operation":0,
+             "next":{"status":"resolved","profile":0,"effectiveLevel":5,"maximumTier":3,
+             "resources":[{"id":"resource.spell-points","maximum":27,"current":27,"recovery":"long-rest"}],
+             "highTierMask":0}}
+            """)!;
+        plan["ownerId"] = owner.ToString("D");
+        plan["fingerprint"] = fingerprint;
+        var init = Assert.IsType<CharacterVerifiedIntegerBatch>(
+            NativeOrdinaryCastingPlanTranslator.TranslateOperation(saved, fingerprint, "init", 0, plan));
+        Assert.Null(init.OrdinaryCasting!.Expected);
+        Assert.Equal(27, init.OrdinaryCasting.Next.Points);
+        Assert.Null(NativeOrdinaryCastingPlanTranslator.TranslateOperation(saved,
+            fingerprint, "other", 0, plan));
+        var current = init.OrdinaryCasting.Next;
+        saved = saved with { RulesInputs = [
+            new CharacterRulesInputStateView(Guid.NewGuid(), CharacterRulesInputKinds.StringFact,
+                CharacterOrdinaryCastingState.Key, null, null, current.Encode(), now, now)] };
+        Assert.Null(NativeOrdinaryCastingPlanTranslator.TranslateOperation(saved, fingerprint, "init", 0, plan));
+        plan["previous"] = plan["next"]!.DeepClone();
+        plan["eventId"] = "cast";
+        plan["operation"] = 1;
+        plan["grantId"] = "source:ordinary-spellcasting";
+        plan["next"]!["resources"]![0]!["current"] = 22;
+        plan["expenditure"] = JsonNode.Parse("""
+            {"status":"resolved","previewOnly":true,
+             "mutations":[{"resourceId":"resource.spell-points","expected":27,"next":22}]}
+            """);
+        var spend = Assert.IsType<CharacterVerifiedIntegerBatch>(
+            NativeOrdinaryCastingPlanTranslator.TranslateOperation(saved, fingerprint, "cast", 1, plan));
+        Assert.Equal(27, spend.OrdinaryCasting!.Expected!.Points);
+        Assert.Equal(22, spend.OrdinaryCasting.Next.Points);
+        Assert.Equal("cast", Assert.Single(spend.EventIds));
+        plan["previous"]!["resources"]![0]!["current"] = 26;
+        Assert.Null(NativeOrdinaryCastingPlanTranslator.TranslateOperation(saved, fingerprint, "cast", 1, plan));
     }
 
     [Fact]
