@@ -925,6 +925,8 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default)
     {
+        if (kind == CharacterRulesInputKind.KnownSpell)
+            throw new InvalidOperationException("Manual spell records are retired; use verified spell acquisition.");
         if (CharacterNativeHealthKeys.IsManaged(key) || CharacterNativeMagicKeys.IsManaged(key) ||
             CharacterNativeMagicKeys.IsLearned(key))
             throw new InvalidOperationException("Managed native inputs require a verified transition.");
