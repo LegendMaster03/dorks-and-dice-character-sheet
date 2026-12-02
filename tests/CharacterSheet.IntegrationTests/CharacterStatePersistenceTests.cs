@@ -691,8 +691,9 @@ public sealed class CharacterStatePersistenceTests
         root = (await store.CommitVerifiedIntegerBatchAsync(characterId, start, now))!;
         Assert.Equal(before + 1, root.MutationRevision);
         Assert.Equal(active.Encode(), (await store.GetMagicLifecycleAsync(characterId))!.Encode());
+        root = (await store.SetCurrentHitPointsAsync(characterId, 8, now))!;
         var rest = new CharacterVerifiedIntegerBatch(root.MutationRevision, ["rest-fixture"],
-            [new(CharacterIntegerStateMutationTarget.CurrentHitPoints, CharacterIntegerStateMutationOperation.Set, 12)],
+            [new(CharacterIntegerStateMutationTarget.CurrentHitPoints, CharacterIntegerStateMutationOperation.Set, 12, ExpectedValue: 8)],
             RequireNoLiveMagicEffects: true);
         await Assert.ThrowsAsync<InvalidOperationException>(() => store.CommitVerifiedIntegerBatchAsync(characterId, rest, now));
         Assert.Equal(root.MutationRevision, (await store.GetAsync(characterId))!.MutationRevision);
