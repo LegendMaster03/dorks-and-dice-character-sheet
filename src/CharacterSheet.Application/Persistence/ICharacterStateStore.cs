@@ -81,14 +81,14 @@ public interface ICharacterStateStore
         CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("Verified integer batch persistence is unavailable.");
 
-    /// <summary>Read server-owned acquisition provenance, not a spell entitlement projection.
-    /// A caller must bind this read to the same root revision before evaluation.</summary>
     /// <summary>Complete verified root/child event IDs for the trusted evaluator.
     /// The caller must pair this with the same saved root revision.</summary>
     Task<IReadOnlyList<string>> GetVerifiedEventIdsAsync(Guid characterId,
         CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("Verified event history is unavailable.");
 
+    /// <summary>Read server-owned acquisition provenance, not a spell entitlement projection.
+    /// A caller must bind this read to the same root revision before evaluation.</summary>
     Task<IReadOnlyList<CharacterSpellAcquisitionReceipt>> GetSpellAcquisitionReceiptsAsync(
         Guid characterId, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("Verified spell acquisition history is unavailable.");
