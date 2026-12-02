@@ -142,6 +142,7 @@ builder.Services.AddScoped<CharacterRecoveryService>();
 builder.Services.AddScoped<NativeCharacterResourceService>();
 builder.Services.AddScoped<ICompletedRestEvidenceIssuer, SiteCompletedRestEvidenceIssuer>();
 builder.Services.AddScoped<NativeCharacterRestService>();
+builder.Services.AddScoped<INativeRestMagicComposer, SiteNativeRestMagicComposer>();
 builder.Services.AddScoped<SiteNativeMagicPlanClient>();
 builder.Services.AddScoped<SiteNativeMagicRollService>();
 builder.Services.AddScoped<SiteNativeClassMagicEvidenceSource>();

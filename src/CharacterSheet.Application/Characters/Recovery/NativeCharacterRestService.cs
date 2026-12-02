@@ -14,7 +14,7 @@ public sealed record NativeCharacterRestCommitResult(string Status, CharacterSta
 /// current state are accepted from the client. No public route is registered.
 /// </summary>
 public sealed class NativeCharacterRestService(CharacterStateService states, INativeRulesCoreGateway core,
-    ICompletedRestEvidenceIssuer? evidenceIssuer = null)
+    ICompletedRestEvidenceIssuer? evidenceIssuer = null, INativeRestMagicComposer? magic = null)
 {
     public Task<NativeCharacterRestCommitResult> CommitAsync(Guid characterId,
         string restEventId, CancellationToken cancellationToken = default) =>
@@ -69,10 +69,21 @@ public sealed class NativeCharacterRestService(CharacterStateService states, INa
             if (completed is not null)
                 batch = batch with { ExpectedOriginRevision = completed.ExpectedOriginRevision,
                     RequireNoInnateSpellLedger = completed.RequireNoInnateSpellLedger };
-            // The current rest plan has no authoritative scope-clock or
-            // ongoing-effect disposition evidence. The root-locked store
-            // rejects live magical effects rather than silently bypassing D.
-            batch = batch with { RequireNoLiveMagicEffects = true };
+            if (completed?.MagicLifecycle is not null)
+            {
+                // The trusted completed-rest producer supplies actual clock
+                // and disposition evidence. Stage D alongside recovery; no
+                // separate commit or silent fallback when planning fails.
+                var combined = magic is null ? null :
+                    await magic.ComposeAsync(state, completed, batch, cancellationToken);
+                if (combined is null) return new("unresolved", Reason: "rest-magic-lifecycle-unresolved");
+                batch = combined;
+            }
+            else
+            {
+                // Uncoordinated rest cannot bypass live effects.
+                batch = batch with { RequireNoLiveMagicEffects = true };
+            }
             var applied = await states.CommitVerifiedIntegerBatchAsync(characterId, batch, cancellationToken);
             return applied.Status == CharacterStateAccessStatus.Ready && applied.View is not null
                 ? new("committed", applied.View)
