@@ -112,7 +112,9 @@ public sealed record NativeMagicClassInput(JsonObject Character, CharacterOrdina
                     !accepted.Contains(x.EventId, StringComparer.Ordinal) || x.GrantOccurrenceId is not null))
                 return null;
             var active = CharacterSpellAcquisitionReceipt.Replay(history);
-            if (active.Any(x => !(saved.RulesInputs ?? []).Any(r => r.Key ==
+            var scoped = (saved.RulesInputs ?? []).Where(r => CharacterNativeMagicKeys.IsLearned(r.Key)).ToArray();
+            if (scoped.Length != active.Count ||
+                active.Any(x => !scoped.Any(r => r.Key ==
                 CharacterNativeMagicKeys.Learned(x.OccurrenceId, x.SpellId!) &&
                 r.Kind == CharacterRulesInputKinds.Choice && r.TextValue == CharacterNativeMagicKeys.Selected))) return null;
             return JsonSerializer.SerializeToNode(new {
