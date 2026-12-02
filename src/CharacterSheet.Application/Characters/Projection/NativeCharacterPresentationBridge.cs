@@ -807,6 +807,8 @@ public static class NativeCharacterPresentationBridge
                         var fields = new List<DisplayFieldPresentationView>();
                         if (ReadInt(classProfile, "maximumOrdinaryAccessLevel") is int tier)
                             fields.Add(new("access-tier", "Maximum spell access level", tier.ToString()));
+                        if (ReadInt(classProfile, "ordinaryCantripsKnown") is int cantrips)
+                            fields.Add(new("cantrip-limit", "Ordinary cantrips known", cantrips.ToString()));
                         if (ReadInt(classProfile, "ordinarySpellsKnown") is int known)
                             fields.Add(new("known-limit", "Ordinary spells known", known.ToString()));
                         if (ReadText(classProfile, "repertoireStatus") is string repertoire)
@@ -817,12 +819,65 @@ public static class NativeCharacterPresentationBridge
                                 ReadText(spell, "occurrenceId") == occurrence &&
                                 ReadText(spell, "status") == "eligible"))
                                 if (ReadText(spell, "spellId") is string spellId)
-                                    fields.Add(new("fixed:" + spellId, "Granted spell",
-                                        Display(spellId.Replace("spell.", "").Replace('-', ' '))));
+                                    fields.Add(new("fixed:" + spellId, "Fixed grant preview",
+                                        FormatSpellAccessPreview(spell, spellId)));
                         independent.Add(new("native.casting-source." + occurrence,
                             Display(classId.Replace("class.", "").Replace('-', ' ')) + " Spellcasting",
                             CastingSource: classId, CastingAbility: ReadText(classProfile, "castingAbility"),
                             Metadata: fields));
+                    }
+                // Repertoire previews are independent of the older selected
+                // class profile (currently Warlock-only). Never drop a class
+                // just because it does not use that independent resource.
+                if (casting["access"]?["classRepertoires"] is JsonArray repertoires)
+                    foreach (var repertoire in repertoires.OfType<JsonObject>())
+                    {
+                        var occurrence = ReadText(repertoire, "occurrenceId");
+                        var classId = ReadText(repertoire, "classId");
+                        if (string.IsNullOrWhiteSpace(occurrence) || string.IsNullOrWhiteSpace(classId))
+                            continue;
+                        var key = "native.casting-source." + occurrence;
+                        var index = independent.FindIndex(p => p.Key == key && p.CastingSource == classId);
+                        var fields = (index >= 0 ? independent[index].Metadata ?? [] : []).ToList();
+                        if (ReadText(repertoire, "status") is string repertoireStatus)
+                            fields.Add(new("source-repertoire-status", "Source repertoire preview", repertoireStatus));
+                        if (ReadText(repertoire, "knowledgePolicy") is string knowledge)
+                            fields.Add(new("source-knowledge", "Knowledge policy", knowledge));
+                        if (ReadInt(repertoire, "maximumAccessLevel") is int access && !fields.Any(f => f.Key == "access-tier"))
+                            fields.Add(new("access-tier", "Maximum spell access level", access.ToString()));
+                        if (ReadInt(repertoire, "cantripLimit") is int cantripLimit && !fields.Any(f => f.Key == "cantrip-limit"))
+                            fields.Add(new("cantrip-limit", "Cantrip selection limit", cantripLimit.ToString()));
+                        if (ReadInt(repertoire, "leveledSpellLimit") is int spellLimit && !fields.Any(f => f.Key == "known-limit"))
+                            fields.Add(new("known-limit", "Leveled spell selection limit", spellLimit.ToString()));
+                        if (ReadText(repertoire, "reason") is string reason)
+                            fields.Add(new("repertoire-reason", "Unresolved repertoire", reason));
+                        if (repertoire["eligibleCandidates"] is JsonArray candidates)
+                            fields.Add(new("candidate-count", "Eligible reference candidates (preview)", candidates.Count.ToString()));
+                        if (repertoire["recordedSelections"] is JsonArray selections)
+                            foreach (var selection in selections.OfType<JsonObject>())
+                                if (ReadText(selection, "spellId") is string selected &&
+                                    ReadText(selection, "status") is string status &&
+                                    !fields.Any(f => f.Key == "selection:" + selected))
+                                    fields.Add(new("selection:" + selected, "Recorded selection preview",
+                                        Display(selected.Replace("spell.", "").Replace('-', ' ')) + " · " + status +
+                                        (ReadText(selection, "reason") is string issue ? " · " + issue : "")));
+                        // Keep fixed grants distinct. Avoid rendering an entire
+                        // full-list repertoire as hundreds of metadata fields;
+                        // the actual owner acquisition view remains gated.
+                        if (repertoire["grantedSpells"] is JsonArray granted)
+                        {
+                            fields.Add(new("granted-count", "Projected repertoire grants", granted.Count.ToString()));
+                            if (granted.Count <= 20)
+                                foreach (var grant in granted.OfType<JsonObject>())
+                                    if (ReadText(grant, "spellId") is string spellId &&
+                                        !fields.Any(f => f.Key == "fixed:" + spellId || f.Key == "grant:" + spellId))
+                                        fields.Add(new("grant:" + spellId, "Repertoire grant preview",
+                                            FormatSpellAccessPreview(grant, spellId)));
+                        }
+                        if (index >= 0) independent[index] = independent[index] with { Metadata = fields };
+                        else if (!independent.Any(p => p.Key == key))
+                            independent.Add(new(key, Display(classId.Replace("class.", "").Replace('-', ' ')) + " Spellcasting",
+                                CastingSource: classId, Metadata: fields));
                     }
                 spellcasting = independent.Count == 0 ? null : independent.ToArray();
             }
@@ -1467,6 +1522,24 @@ public static class NativeCharacterPresentationBridge
                     ? [new("description", "Rules", description)] : null));
         }
         return result;
+    }
+
+    private static string FormatSpellAccessPreview(JsonObject spell, string spellId)
+    {
+        var facts = spell["facts"];
+        var values = new List<string> { Display(spellId.Replace("spell.", "").Replace('-', ' ')) };
+        if (ReadInt(facts, "level") is int tier) values.Add(tier == 0 ? "Cantrip" : "Level " + tier);
+        if (spell["compatibleMethods"] is JsonArray methods)
+        {
+            string[] labels = ["Component", "Vocal", "Inscribed", "Material", "Ritual"];
+            var compatible = methods.OfType<JsonValue>().Select(v =>
+                v.TryGetValue<int>(out var method) && method >= 0 && method < labels.Length ? labels[method] : null)
+                .OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
+            if (compatible.Length > 0) values.Add(string.Join(" / ", compatible));
+        }
+        if (ReadText(spell, "status") is string status) values.Add(status);
+        if (ReadText(spell, "reason") is string reason) values.Add(reason);
+        return string.Join(" · ", values);
     }
 
     private static string Display(string key) =>
