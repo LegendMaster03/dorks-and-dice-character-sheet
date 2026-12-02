@@ -6,6 +6,7 @@
 import { formatD20Selection, rollD20, type D20RollMode } from "../../dice/roll-selection.js";
 import { createButton, createElement } from "../../ui/components.js";
 import { createFloatingCardClose, prepareFloatingCard, showFloatingCard, toggleFloatingCard } from "../../ui/floating-card.js";
+import type { NativeMagicRollContribution } from "../../character-state-api.js";
 import type { CharacterMechanicsView, CompetencyView, MechanicalScalar } from "../../ui/character-mechanics.js";
 
 export interface OrdinaryCheckTarget {
@@ -16,6 +17,7 @@ export interface OrdinaryCheckTarget {
     ability?: string;
 }
 export type OrdinaryCheckMode = "normal" | "advantage" | "disadvantage";
+export type ResolveMagicRoll = (target: OrdinaryCheckTarget) => Promise<NativeMagicRollContribution>;
 export type ResolveTaskCheck = (trainingKey: string, ability: string) => Promise<OrdinaryCheckTarget>;
 export type ResolveOrdinaryCheckMode = (
     target: OrdinaryCheckTarget, fearSourceWithinLineOfSight?: boolean
@@ -71,7 +73,8 @@ export function renderContextualCheck(
     task: CompetencyView | undefined,
     resolveMode: ResolveOrdinaryCheckMode,
     resolveTaskCheck?: ResolveTaskCheck,
-    fearRelevant = false
+    fearRelevant = false,
+    resolveMagic?: ResolveMagicRoll
 ): HTMLElement {
     const panel = createElement("section", "dd-contextual-check");
     panel.setAttribute("data-contextual-check", ordinary?.key ?? "training:" + task?.key);
@@ -165,11 +168,19 @@ export function renderContextualCheck(
             const selected = requestedMode === "automatic" ? await resolveMode(entry, visible) : requestedMode;
             if (selected !== "normal" && selected !== "advantage" && selected !== "disadvantage" && selected !== "emphasis")
                 throw new Error("This roll mode is not supported for ordinary checks.");
+            // All modes use the same live saved ongoing-effect projection.
+            // Manual mode selection is not permission to omit active magic.
+            const magic = resolveMagic ? await resolveMagic(entry) : { status: "resolved", addition: 0, rolls: [] };
+            if (magic.status !== "resolved" || !numeric(magic.addition ?? undefined))
+                throw new Error("Ongoing magic contributions are unresolved.");
+            const addition = magic.addition!;
             const selection = rollD20(selected as D20RollMode);
-            const total = selection.selected + entry.modifier;
+            const total = selection.selected + entry.modifier + addition;
             if (!Number.isSafeInteger(total)) throw new Error("Check total is outside the supported range.");
             status.textContent = entry.label + ": " + formatD20Selection(selection)
                 + " " + (entry.modifier >= 0 ? "+ " : "− ") + Math.abs(entry.modifier)
+                + (magic.definitionId ? " " + (addition >= 0 ? "+ " : "− ") + Math.abs(addition)
+                    + " (magic: " + magic.definitionId + (magic.rolls?.length ? "; dice " + magic.rolls.join(", ") : "") + ")" : "")
                 + " = " + total + (requestedMode === "automatic" ? "" : " (player-declared roll mode)");
         } catch (error) {
             status.textContent = error instanceof Error ? error.message : "The check could not be resolved.";
@@ -193,7 +204,8 @@ export function attachContextualChecks(
     mechanics: CharacterMechanicsView | null,
     resolveMode: ResolveOrdinaryCheckMode,
     resolveTaskCheck: ResolveTaskCheck | undefined,
-    fearRelevant: boolean
+    fearRelevant: boolean,
+    resolveMagic?: ResolveMagicRoll
 ): void {
     if (!mechanics || typeof shell.querySelectorAll !== "function") return;
     const ordinary = new Map(ordinaryCheckTargets(mechanics).map(target => [target.key, target]));
@@ -209,7 +221,7 @@ export function attachContextualChecks(
         const label = target?.label ?? task!.label;
         const button = createButton(value.textContent ?? "", "dd-contextual-roll-trigger", () => {
             if (!toggleFloatingCard(popover, button)) return;
-            popover.replaceChildren(renderContextualCheck(target, task, resolveMode, resolveTaskCheck, fearRelevant),
+            popover.replaceChildren(renderContextualCheck(target, task, resolveMode, resolveTaskCheck, fearRelevant, resolveMagic),
                 createFloatingCardClose(popover));
             showFloatingCard(popover, button);
             popover.querySelector<HTMLElement>('[data-check-roll-mode="automatic"]')?.focus();

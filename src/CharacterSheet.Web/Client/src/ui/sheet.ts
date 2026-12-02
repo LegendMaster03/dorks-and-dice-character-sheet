@@ -348,7 +348,7 @@ export function renderCharacterWorkspace(
     if (!readOnly && !structuralEditing && routine.status === "ready" &&
         routine.state !== null && handlers.resolveOrdinaryCheckMode) {
         attachContextualChecks(shell, mechanics, handlers.resolveOrdinaryCheckMode, handlers.resolveTaskCheck,
-            routine.state.conditions.some(condition => condition.ruleConceptKey === "condition.frightened"));
+            routine.state.conditions.some(condition => condition.ruleConceptKey === "condition.frightened"), handlers.resolveMagicRoll);
     }
     if (structuralEditing) {
         // The visible gameplay sheet is a modal backdrop, not another set

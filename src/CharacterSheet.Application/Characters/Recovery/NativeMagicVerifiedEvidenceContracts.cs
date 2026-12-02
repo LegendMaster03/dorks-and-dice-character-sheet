@@ -11,7 +11,8 @@ namespace CharacterSheet.Application.Characters;
 public sealed record NativeMagicEvidenceFields(JsonElement? Acquisition = null,
     JsonElement? AcquisitionCommand = null, JsonElement? Ordinary = null,
     JsonElement? OrdinaryCommand = null, JsonElement? Casting = null,
-    JsonElement? Effect = null, JsonElement? Lifecycle = null, JsonElement? LifecycleCommand = null);
+    JsonElement? Effect = null, JsonElement? Lifecycle = null, JsonElement? LifecycleCommand = null,
+    JsonElement? ModifierBindings = null, JsonElement? ModifierCommand = null);
 public sealed record NativeVerifiedMagicEvidence(string Operation, string EventId,
     NativeMagicEvidenceFields Fields, string? ApprovedEffectDefinitionId = null,
     string? ApprovedEffectSourceRelease = null, int? ApprovedEffectSourcePage = null,

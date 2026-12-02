@@ -13,6 +13,15 @@ public static class NativeMagicOwnerEndpoints
             http.Response.Headers.CacheControl = "no-store";
             return Results.Ok(await service.ReadAccessAsync(characterId, token));
         });
+        app.MapPost("/api/characters/{characterId:guid}/state/magic/roll", async (Guid characterId,
+            NativeMagicRollIntent intent, [FromServices] SiteNativeMagicRollService service, HttpContext http,
+            CancellationToken token) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            var result = await service.ResolveAsync(characterId, intent, token);
+            return result.Status == "resolved" ? Results.Ok(result) :
+                Results.Json(new { error = result.Reason ?? "ongoing-magic-roll-unavailable" }, statusCode: 422);
+        });
         app.MapPost("/api/characters/{characterId:guid}/state/magic/cast", async (Guid characterId,
             NativeCastingIntent intent, [FromServices] NativeMagicOwnerService service, CancellationToken token) =>
         {

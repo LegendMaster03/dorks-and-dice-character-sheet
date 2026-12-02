@@ -16,7 +16,7 @@ import {
     RichSheetInitializationError,
     type CharacterSheetBootstrapResponse
 } from "./character-api.js";
-import { setCharacterAdvancementProgress, loadVerifiedMagicAccess, acquireVerifiedSpell, submitVerifiedCast, type NativeCastingResponse } from "./character-state-api.js";
+import { setCharacterAdvancementProgress, loadVerifiedMagicAccess, acquireVerifiedSpell, submitVerifiedCast, resolveMagicRollContribution, type NativeCastingResponse } from "./character-state-api.js";
 import { resolveHostEnvironment } from "./host-environment.js";
 import { createApplication } from "./render-lifecycle.js";
 import { parseCharacterSheetRoute } from "./routes.js";
@@ -423,6 +423,7 @@ function renderWorkspace(
                 return resolveNativeOrdinaryCheckMode(environment,
                     state.routine.state.conditions.map(condition => condition.ruleConceptKey), target, fearVisibility);
             },
+            resolveMagicRoll: target => resolveMagicRollContribution(environment, character.characterId, target.key),
             resolveTaskCheck: async (trainingKey, ability) => {
                 const projection = await loadCharacterPresentation(environment, character.characterId,
                     undefined, { trainingKey, ability });

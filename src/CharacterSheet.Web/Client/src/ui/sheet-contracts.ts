@@ -123,6 +123,7 @@ export interface FeatCharacterHandlers {
 export interface CharacterSheetHandlers {
     resolveOrdinaryCheckMode?: import("../features/checks/ordinary-checks.js").ResolveOrdinaryCheckMode;
     resolveTaskCheck?: import("../features/checks/ordinary-checks.js").ResolveTaskCheck;
+    resolveMagicRoll?: import("../features/checks/ordinary-checks.js").ResolveMagicRoll;
     renderInnateLedger?(profiles: readonly import("./character-mechanics.js").SpellcastingProfileView[], readOnly: boolean, usageTargets?: ReadonlyMap<string, HTMLElement>): HTMLElement;
     renderLifeExperiences?(mode?: "equipment"): HTMLElement;
     establishmentReview?: import("../features/guided/establishment-review.js").EstablishmentReview;

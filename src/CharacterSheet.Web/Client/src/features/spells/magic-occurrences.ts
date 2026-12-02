@@ -14,7 +14,7 @@ export function renderMagicOccurrences(display: CharacterMagicDisplayResponse | 
     section.setAttribute("data-magic-occurrences", "true");
     section.append(createElement("h3", "dd-known-spells__title", "Ongoing magic"),
         createElement("p", "dd-routine-meta",
-            "Recorded lifecycle state. Current effect application and maintenance execution are unresolved."));
+            "Recorded lifecycle state. Reviewed additive contextual roll effects are resolved from active payloads; maintenance and other effects require separate authority."));
     const list = createElement("div", "dd-spell-groups");
     for (const occurrence of display.occurrences) {
         const row = createElement("div", "dd-definition-row");
@@ -47,7 +47,7 @@ export function renderMagicOccurrences(display: CharacterMagicDisplayResponse | 
         if (occurrence.reservedPoolId !== null)
             fact("Reserved capacity", occurrence.reservedPoolId + " · " + occurrence.reservedAmount);
         if (occurrence.suppressionCount > 0) fact("Suppression sources", String(occurrence.suppressionCount));
-        fact("Persistent payload", occurrence.payloadRecorded ? "Recorded; application unresolved" : "Unavailable");
+        fact("Persistent payload", occurrence.payloadRecorded ? "Recorded; applicability depends on the reviewed roll or effect procedure" : "Unavailable");
         card.append(facts);
         row.append(trigger, createElement("span", "dd-routine-meta", occurrence.phase), card);
         list.append(row);

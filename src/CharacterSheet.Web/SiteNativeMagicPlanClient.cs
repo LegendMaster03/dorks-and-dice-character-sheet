@@ -62,7 +62,7 @@ public sealed class SiteNativeMagicPlanClient(ISiteCharacterAccessGateway access
             !Guid.TryParseExact(owner.OwnerId, "D", out var actorId) ||
             evidence.EventId is not { Length: > 0 and <= 160 } ||
             evidence.EventId != evidence.EventId.Trim() || evidence.EventId.Any(char.IsControl) ||
-            evidence.Operation is not ("access" or "acquisition" or "ordinary" or "casting" or "lifecycle"))
+            evidence.Operation is not ("access" or "acquisition" or "ordinary" or "casting" or "lifecycle" or "modifier"))
             return null;
         var root = await store.GetAsync(saved.CharacterId, token);
         if (root is null || root.MutationRevision != revision) return null;
@@ -76,7 +76,8 @@ public sealed class SiteNativeMagicPlanClient(ISiteCharacterAccessGateway access
             ordinary = fields.Ordinary, ordinaryCommand = fields.OrdinaryCommand,
             casting = fields.Casting, effect = fields.Effect,
             lifecycle = fields.Lifecycle, lifecycleCommand = fields.LifecycleCommand,
-            reviewedDefinitionId = evidence.ApprovedEffectDefinitionId
+            reviewedDefinitionId = evidence.ApprovedEffectDefinitionId,
+            modifierBindings = fields.ModifierBindings, modifierCommand = fields.ModifierCommand
         }, Wire);
         if (payload.Length is 0 or > 1_048_576) return null;
         var signed = new { payload = Convert.ToBase64String(payload),

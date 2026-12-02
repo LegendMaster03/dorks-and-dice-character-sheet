@@ -251,7 +251,7 @@ export interface CharacterStateResponse {
 export function buildCharacterStateBackendUrl(
     environment: HostEnvironment,
     characterId: string,
-    resource?: "progression" | "currency" | "profile" | "health" | "death-saves" | "inventory" | "notes" | "conditions" | "magic/access" | "magic/acquisition" | "magic/cast",
+    resource?: "progression" | "currency" | "profile" | "health" | "death-saves" | "inventory" | "notes" | "conditions" | "magic/access" | "magic/acquisition" | "magic/cast" | "magic/roll",
     entryId?: string
 ): string {
     let path = `/api/characters/${encodeURIComponent(characterId)}/state`;
@@ -765,4 +765,19 @@ export async function submitVerifiedCast(environment: HostEnvironment, character
     });
     if (!response.ok) throw new CharacterSheetApiError(await readApiError(response, "Unable to verify casting."), response.status);
     return await response.json() as NativeCastingResponse;
+}
+
+export interface NativeMagicRollContribution {
+    status: string; addition?: number | null; rolls?: number[] | null;
+    definitionId?: string | null; occurrenceId?: string | null;
+}
+export async function resolveMagicRollContribution(environment: HostEnvironment, characterId: string,
+    rollTargetId: string, fetcher: FetchLike = window.fetch.bind(window)): Promise<NativeMagicRollContribution> {
+    const response = await fetcher(buildCharacterStateBackendUrl(environment, characterId, "magic/roll"), {
+        method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({ rollTargetId })
+    });
+    if (!response.ok) throw new CharacterSheetApiError(await readApiError(response,
+        "Ongoing magic contributions could not be resolved."), response.status);
+    return await response.json() as NativeMagicRollContribution;
 }
