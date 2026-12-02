@@ -388,8 +388,7 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         var acquisitionEvidence = acquisition?.Receipt.Encode();
         if (acquisition is not null &&
             (acquisition.Receipt.ExpectedRevision != batch.ExpectedRevision ||
-             !events.Contains(acquisition.Receipt.EventId, StringComparer.Ordinal) ||
-             acquisition.Receipt.SpellId is null && acquisition.ExpectedNewDecisionExists))
+             !events.Contains(acquisition.Receipt.EventId, StringComparer.Ordinal)))
             throw new ArgumentException("Spell acquisition evidence must bind the same revision and event.", nameof(batch));
         var cast = batch.MagicCast;
         var castEvidence = cast?.Next.Encode();
@@ -595,7 +594,7 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
             var history = await GetSpellAcquisitionReceiptsAsync(characterId, cancellationToken);
             var active = CharacterSpellAcquisitionReceipt.Replay(history);
             var scoped = root.RulesInputs.Where(row => CharacterNativeMagicKeys.IsLearned(row.Key)).ToArray();
-            if (scoped.Any(row => row.Kind != CharacterRulesInputKind.Choice ||
+            if (scoped.Length != active.Count || scoped.Any(row => row.Kind != CharacterRulesInputKind.Choice ||
                     row.TextValue != CharacterNativeMagicKeys.Selected ||
                     !CharacterNativeMagicKeys.TryReadLearned(row.Key, out _, out _)) ||
                 active.Any(receipt => !scoped.Any(row => row.Key ==
@@ -606,7 +605,7 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
                 removedAcquisition = active.Single(row => row.EventId == prior);
             if (acquisition.Receipt.SpellId is { } spell &&
                 scoped.Any(row => row.Key == CharacterNativeMagicKeys.Learned(
-                    acquisition.Receipt.OccurrenceId, spell)) != acquisition.ExpectedNewDecisionExists)
+                    acquisition.Receipt.OccurrenceId, spell)))
                 throw new InvalidOperationException("The recorded spell decision changed since evaluation.");
         }
 
