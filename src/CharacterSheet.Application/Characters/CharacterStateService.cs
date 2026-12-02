@@ -104,6 +104,17 @@ public sealed record CharacterProfileView(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
 
+public sealed record CharacterSpellAcquisitionDisplayView(string SpellId, Guid OccurrenceId,
+    string ClassId, int ClassLevel, string EventId);
+public sealed record CharacterMagicMaintenanceDisplayView(int Kind, string PolicyId, long? Deadline, string? ActionType);
+public sealed record CharacterMagicOccurrenceDisplayView(string Id, string EffectId, string? SpellId,
+    string SourceId, string SourceOccurrenceId, string Phase, int? PaidTier, int EffectiveTier,
+    long? ExpiresAt, IReadOnlyList<CharacterMagicMaintenanceDisplayView> Maintenance,
+    string? ReservedPoolId, int? ReservedAmount, int SuppressionCount, bool PayloadRecorded);
+public sealed record CharacterMagicDisplayView(string Status,
+    IReadOnlyList<CharacterSpellAcquisitionDisplayView> Acquisitions,
+    long? GameTick, IReadOnlyList<CharacterMagicOccurrenceDisplayView> Occurrences);
+
 public sealed record CharacterStateView(
     Guid CharacterId,
     bool ReadOnly,
@@ -118,7 +129,8 @@ public sealed record CharacterStateView(
     IReadOnlyList<CharacterCurrencyBalanceView>? CurrencyBalances = null,
     IReadOnlyList<CharacterArtAssetView>? ArtAssets = null,
     int? AdvancementProgress = null,
-    [property: System.Text.Json.Serialization.JsonIgnore] long? MutationRevision = null);
+    [property: System.Text.Json.Serialization.JsonIgnore] long? MutationRevision = null,
+    CharacterMagicDisplayView? MagicDisplay = null);
 
 public sealed record CharacterStateResult(
     CharacterStateAccessStatus Status,
@@ -619,9 +631,39 @@ public sealed class CharacterStateService(
         var art = artStore is null
             ? Array.Empty<CharacterArtAsset>()
             : await artStore.ListAsync(root.CharacterId, cancellationToken);
+        CharacterMagicDisplayView? magic = null;
+        try
+        {
+            var display = await stateStore.GetMagicDisplayAsync(root.CharacterId, root.MutationRevision, cancellationToken);
+            if (display is not null)
+            {
+                var lifecycle = display.Lifecycle;
+                magic = new("recorded", display.Acquisitions
+                    .Select(a => new CharacterSpellAcquisitionDisplayView(a.SpellId!, a.OccurrenceId,
+                        a.ClassId, a.ClassLevel, a.EventId)).ToArray(), lifecycle?.Tick,
+                    (lifecycle?.Occurrences ?? []).Where(o => o.Phase != CharacterMagicEffectPhase.Terminated)
+                    .Select(o =>
+                    {
+                        var payload = lifecycle!.PersistentPayloads.SingleOrDefault(p => p.OccurrenceId == o.Id);
+                        return new CharacterMagicOccurrenceDisplayView(o.Id, o.EffectId, payload?.Plan.SpellId,
+                            o.SourceId, o.SourceOccurrenceId, o.Phase.ToString().ToLowerInvariant(),
+                            o.PaidTier, o.EffectiveMagicalLevel, o.ExpiresAt,
+                            o.Maintenance.Select(m => new CharacterMagicMaintenanceDisplayView(m.Kind,
+                                m.PolicyId, m.Deadline, m.ActionType)).ToArray(),
+                            o.Reservation?.PoolId, o.Reservation?.Amount, o.Suppressions.Length, payload is not null);
+                    }).ToArray());
+            }
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            // Do not present corrupted provenance as an entitlement or
+            // disable unrelated character editing. The execution store
+            // still rejects inconsistent state.
+            magic = new("unavailable", [], null, []);
+        }
         return new(
             CharacterStateAccessStatus.Ready,
-            ToView(root, !character.AllowsOrdinaryEditingByLifecycle, art));
+            ToView(root, !character.AllowsOrdinaryEditingByLifecycle, art) with { MagicDisplay = magic });
     }
 
     private static CharacterStateResult? MapDeniedAccess(SiteCharacterAccessStatus status) => status switch

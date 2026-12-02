@@ -24,6 +24,7 @@ import { renderFeaturesSection } from "../features/features/features-section.js"
 import { renderInventorySection } from "../features/inventory/inventory-section.js";
 import { renderNotesSection } from "../features/notes/notes-section.js";
 import { renderKnownSpellsSection } from "../features/spells/known-spells.js";
+import { renderMagicOccurrences } from "../features/spells/magic-occurrences.js";
 import { renderProfileSection } from "../features/profile/profile-section.js";
 import { renderHarvestingLauncher } from "../features/harvesting/harvesting-workspace.js";
 
@@ -51,7 +52,8 @@ export function renderPrimaryContent(
             input.kind === "choice" && input.key.startsWith("native-spell.learned.")) === true;
     const castingExplicitlyAbsent =
         Array.isArray(mechanics?.spellcastingProfiles) &&
-        mechanics.spellcastingProfiles.length === 0 && !hasRecordedSpells;
+        mechanics.spellcastingProfiles.length === 0 && !hasRecordedSpells &&
+        !(routine.state?.magicDisplay?.occurrences.length);
     const visibleSections = SHEET_SECTIONS.filter(section =>
         section.id !== "spells" || !castingExplicitlyAbsent);
     const displayedSection = visibleSections.some(section =>
@@ -217,6 +219,8 @@ export function renderPrimaryContent(
                     header));
             if (innateManagement && handlers.renderInnateLedger)
                 innateManagement.append(handlers.renderInnateLedger(innate, readOnly || routine.state?.readOnly !== false, innateUsageTargets));
+            const ongoing = renderMagicOccurrences(routine.state?.magicDisplay);
+            if (ongoing) presentation.append(ongoing);
             body.append(presentation);
             break;
         }

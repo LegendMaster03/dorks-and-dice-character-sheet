@@ -545,6 +545,69 @@ public sealed class CharacterStatePersistenceTests
     }
 
     [Fact]
+    public async Task PersistentPayloadCommitsWithCastAndSurvivesTermination()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = database.CreateOptions();
+        var characterId = Guid.NewGuid();
+        var owner = characterId.ToString("D");
+        var now = DateTimeOffset.UtcNow;
+        await using var db = new CharacterSheetDbContext(options);
+        await db.Database.MigrateAsync();
+        await new PostgresCharacterSheetStore(db).GetOrCreateAsync(characterId);
+        var store = new PostgresCharacterStateStore(db);
+        var root = (await store.GetAsync(characterId))!;
+        var fingerprint = new string('a', 64);
+        var identity = new CharacterMagicCastIdentity(owner, "cast", "first-party-001", fingerprint,
+            "grant", "class-occurrence", "spell.bless", "base", 0, 1, 0, owner, null, 0);
+        var context = new CharacterMagicCastContext(identity, "class.example", "wisdom", 1, 1, new("action", 1, 0));
+        var initial = new CharacterOrdinaryCastingState("spell-points", 7, 0);
+        root = (await store.CommitVerifiedIntegerBatchAsync(characterId, new(root.MutationRevision,
+            ["initial"], [], OrdinaryCasting: new(null, initial)), now))!;
+        var begun = new CharacterMagicCastEvent(context, CharacterMagicCastState.Initiated,
+            root.MutationRevision, "action", "payment");
+        var start = new CharacterMagicCastReceipt(root.MutationRevision, begun);
+        root = (await store.CommitVerifiedIntegerBatchAsync(characterId, new(root.MutationRevision,
+            [start.ReceiptId], [], MagicCast: new(null, start)), now))!;
+        var complete = new CharacterMagicCastReceipt(root.MutationRevision, begun with { State = CharacterMagicCastState.Completed });
+        var scope = new CharacterMagicLifecycleState("first-party-001", fingerprint, owner, 0, 10, [], [], []);
+        var occurrence = new CharacterMagicOccurrence("effect", "effect.bless", "class.example", "class-occurrence",
+            "establish", owner, [owner], 1, 1, CharacterMagicEffectPhase.Active, 10, 70,
+            [new("concentration", 0, owner, "policy")], null, null, []);
+        var payload = new CharacterMagicPersistentPayload(occurrence.Id, "grant", "class.example", "srd", 113, "base",
+            new("cast", "effect.bless", "spell.bless", "class-occurrence", owner, owner, 1, 1, 60, true,
+                [new("attack-bonus", 5, 1, 0, new(new(1), 4, new(0)), "attack-roll", 0)]));
+        var receipt = new CharacterMagicLifecycleReceipt("establish", new string('A', 64), null);
+        var active = scope with { Revision = 1, Occurrences = [occurrence], Receipts = [receipt],
+            PersistentPayloads = [payload] };
+        var batch = new CharacterVerifiedIntegerBatch(root.MutationRevision,
+            [complete.ReceiptId, CharacterMagicLifecycleState.ReceiptId(receipt.EventId)], [],
+            OrdinaryCasting: new(initial, initial with { Points = 5 }), MagicCast: new(begun, complete),
+            MagicLifecycle: new(null, scope, active));
+        await Assert.ThrowsAsync<ArgumentException>(() => store.CommitVerifiedIntegerBatchAsync(characterId,
+            batch with { MagicLifecycle = new(null, scope, active with {
+                PersistentPayloads = [payload with { GrantId = "different" }] }) }, now));
+        Assert.Null(await store.GetMagicLifecycleAsync(characterId));
+        Assert.Equal(begun, await store.GetMagicCastAsync(characterId, "cast"));
+        root = (await store.CommitVerifiedIntegerBatchAsync(characterId, batch, now))!;
+        var display = (await store.GetMagicDisplayAsync(characterId, root.MutationRevision))!;
+        Assert.Equal(active.EncodeStored(), display.Lifecycle!.EncodeStored());
+        Assert.Null(await store.GetMagicDisplayAsync(characterId, root.MutationRevision - 1));
+        var end = new CharacterMagicLifecycleReceipt("expire", new string('B', 64), null);
+        var ended = active with { Tick = 70, Revision = 2, Receipts = [receipt, end],
+            Occurrences = [occurrence with { Phase = CharacterMagicEffectPhase.Terminated, EndReason = "duration-expired" }] };
+        var expiration = new CharacterVerifiedIntegerBatch(root.MutationRevision,
+            [CharacterMagicLifecycleState.ReceiptId(end.EventId)], [], MagicLifecycle: new(active, active, ended));
+        await Assert.ThrowsAsync<ArgumentException>(() => store.CommitVerifiedIntegerBatchAsync(characterId,
+            expiration with { MagicLifecycle = new(active, active, ended with { PersistentPayloads = [] }) }, now));
+        await store.CommitVerifiedIntegerBatchAsync(characterId, expiration, now);
+        await using var freshDb = new CharacterSheetDbContext(options);
+        var fresh = (await new PostgresCharacterStateStore(freshDb).GetMagicLifecycleAsync(characterId))!;
+        Assert.Equal(ended.EncodeStored(), fresh.EncodeStored());
+        Assert.Equal("attack-bonus", Assert.Single(Assert.Single(fresh.PersistentPayloads).Plan.Components).Id);
+    }
+
+    [Fact]
     public async Task MagicalLifecycleScopePersistsWithRootCasAndRetainsTombstones()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();

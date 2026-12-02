@@ -75,6 +75,37 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         return state;
     }
 
+    public async Task<CharacterMagicDisplaySnapshot?> GetMagicDisplayAsync(Guid characterId,
+        long expectedRevision, CancellationToken cancellationToken = default)
+    {
+        // One statement uses the same PostgreSQL MVCC snapshot for the root
+        // revision and both ledgers. Never present newer receipts alongside
+        // older ordinary state.
+        var rows = await dbContext.Database.SqlQuery<string>(
+            $"""
+            SELECT jsonb_build_object('snapshot',
+                (SELECT "Snapshot" FROM character_magic_lifecycle WHERE "CharacterId" = r."CharacterId"),
+                'acquisitions', COALESCE((SELECT jsonb_agg(CASE WHEN ("SpellAcquisition"::jsonb->>'eventId') = "EventId"
+                    THEN "SpellAcquisition" ELSE '' END)
+                    FROM character_verified_state_events WHERE "CharacterId" = r."CharacterId" AND "SpellAcquisition" IS NOT NULL),
+                    '[]'::jsonb))::text AS "Value"
+            FROM character_sheet_roots r WHERE r."CharacterId" = {characterId} AND r."MutationRevision" = {expectedRevision}
+            """).ToArrayAsync(cancellationToken);
+        if (rows.Length == 0) return null;
+        using var document = JsonDocument.Parse(rows.Single());
+        var root = document.RootElement;
+        var receipts = root.GetProperty("acquisitions").EnumerateArray()
+            .Select(x => CharacterSpellAcquisitionReceipt.Decode(x.GetString()!)).ToArray();
+        var active = CharacterSpellAcquisitionReceipt.Replay(receipts);
+        if (receipts.Any(x => x.ExpectedRevision >= expectedRevision))
+            throw new InvalidOperationException("Acquisition display revision mismatch.");
+        var stored = root.GetProperty("snapshot").GetString();
+        var lifecycle = stored is null ? null : CharacterMagicLifecycleState.DecodeStored(stored);
+        if (lifecycle is not null && lifecycle.ScopeId != characterId.ToString("D"))
+            throw new InvalidOperationException("Magical display scope mismatch.");
+        return new(active, lifecycle);
+    }
+
     public async Task<CharacterSheetRoot?> SetAdvancementProgressAsync(
         Guid characterId,
         int? value,

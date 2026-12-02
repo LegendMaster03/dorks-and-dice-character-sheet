@@ -219,7 +219,20 @@ export interface CharacterProfileResponse {
 
 export type CharacterProfileInput = Omit<CharacterProfileResponse, "createdAt" | "updatedAt">;
 
+export interface CharacterMagicDisplayResponse {
+    status: string;
+    acquisitions: { spellId: string; occurrenceId: string; classId: string; classLevel: number; eventId: string }[];
+    gameTick: number | null;
+    occurrences: {
+        id: string; effectId: string; spellId: string | null; sourceId: string; sourceOccurrenceId: string;
+        phase: string; paidTier: number | null; effectiveTier: number; expiresAt: number | null;
+        maintenance: { kind: number; policyId: string; deadline: number | null; actionType: string | null }[];
+        reservedPoolId: string | null; reservedAmount: number | null; suppressionCount: number; payloadRecorded: boolean;
+    }[];
+}
+
 export interface CharacterStateResponse {
+    magicDisplay?: CharacterMagicDisplayResponse | null;
     characterId: string;
     readOnly: boolean;
     currentHitPoints: number | null;

@@ -105,6 +105,12 @@ public interface ICharacterStateStore
         CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("Verified magical lifecycle state is unavailable.");
 
+    /// <summary>Read display evidence at the exact supplied root revision.
+    /// Null means the read is unavailable or the root changed.</summary>
+    Task<CharacterMagicDisplaySnapshot?> GetMagicDisplayAsync(Guid characterId, long expectedRevision,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<CharacterMagicDisplaySnapshot?>(null);
+
     Task<CharacterSheetRoot?> AddInventoryItemOccurrenceAsync(
         Guid characterId,
         string ruleConceptKey,

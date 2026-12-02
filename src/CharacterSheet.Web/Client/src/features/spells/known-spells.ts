@@ -25,6 +25,7 @@ interface SpellEntry {
     remove?: () => void;
     pending?: boolean;
     scopedSelections?: readonly string[];
+    acquisitionEvidence?: readonly string[];
 }
 
 function levelLabel(level: number): string {
@@ -99,6 +100,7 @@ function renderSpellRow(entry: SpellEntry, innateUsageTargets?: Map<string, HTML
     };
     addFact("Source", entry.source);
     for (const occurrence of entry.scopedSelections ?? []) addFact("Source occurrence", occurrence);
+    for (const evidence of entry.acquisitionEvidence ?? []) addFact("Recorded acquisition", evidence);
     addFact("Level", facts?.level == null ? undefined : levelLabel(facts.level));
     addFact("School", facts?.school);
     addFact("Casting time", facts?.castingTime);
@@ -147,7 +149,8 @@ function renderSpellRow(entry: SpellEntry, innateUsageTargets?: Map<string, HTML
         }
     } else {
         accessCell.append(createElement("span", "dd-spell-access-label",
-            entry.scopedSelections?.length ? "Scoped selection" : "Recorded"));
+            entry.acquisitionEvidence?.length ? "Acquisition recorded" :
+                entry.scopedSelections?.length ? "Scoped selection" : "Recorded"));
     }
     const hit = textCell(referenceAttack(facts), "dd-spell-row__hit");
     const effect = textCell(referenceDamage(facts), "dd-spell-row__effect");
@@ -199,6 +202,10 @@ export function renderKnownSpellsSection(
     if (innateManagement) toolbar.append(innateManagement);
     (toolbarHost ?? section).append(toolbar);
     if (routine.spellChooser.kind === "open" && editable) section.append(renderSpellChooser(routine, handlers));
+    section.append(createElement("p", "dd-routine-meta",
+        "Native acquisition and casting execution are unavailable. Manual spell records are reference entries, not verified entitlements."));
+    if (routine.state.magicDisplay?.status === "unavailable")
+        section.append(createInlineState("Saved magical provenance is unavailable.", "error"));
     const entries: SpellEntry[] = known.map(input => {
         const reference = routine.references[input.id] ?? { status: "loading" as const, conceptKey: input.key };
         const display = toRuleReferenceDisplay(reference);
@@ -227,11 +234,17 @@ export function renderKnownSpellsSection(
         // Reuse resolved reference facts only if the exact manual record is
         // also present. No new fetch-per-spell or local rules calculation.
         const reference = entries.find(entry => entry.key === spell);
+        const evidence = (routine.state.magicDisplay?.acquisitions ?? []).filter(a =>
+            a.spellId === spell && occurrences.includes(a.occurrenceId));
         entries.push({
             key: "scoped:" + spell, name: reference?.name ?? spell,
             source: occurrences.length === 1 ? "1 source-scoped selection" : occurrences.length + " source-scoped selections",
-            status: "Recorded source selections · verified entitlement and execution unavailable",
-            facts: reference?.facts, scopedSelections: occurrences
+            status: evidence.length > 0 ?
+                evidence.length + " recorded acquisition(s) · current entitlement and execution unresolved" :
+                "Recorded source selections · verified entitlement and execution unavailable",
+            facts: reference?.facts, scopedSelections: occurrences,
+            acquisitionEvidence: evidence.map(a => a.classId + " · level " + a.classLevel +
+                " · " + a.occurrenceId + " · " + a.eventId)
         });
     }
     for (const profile of innateProfiles) {
