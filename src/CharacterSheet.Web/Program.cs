@@ -140,6 +140,15 @@ builder.Services.AddScoped<CharacterStartingEquipmentService>();
 builder.Services.AddScoped<CharacterArtService>();
 builder.Services.AddScoped<CharacterRecoveryService>();
 builder.Services.AddScoped<NativeCharacterResourceService>();
+builder.Services.AddScoped<ICompletedRestEvidenceIssuer, SiteCompletedRestEvidenceIssuer>();
+builder.Services.AddScoped<NativeCharacterRestService>();
+// Explicit table-adjudication option, not a selected global healing policy.
+builder.Services.AddSingleton(new NativeOwnerShortRestPolicy(
+    string.Equals(builder.Configuration["CharacterAuthority:AllowOwnerShortRestDeclaration"],
+        "true", StringComparison.OrdinalIgnoreCase),
+    int.TryParse(builder.Configuration["CharacterAuthority:ShortRestMinimumDieHealing"], out var restMinimumHealing)
+        ? restMinimumHealing : null));
+builder.Services.AddScoped<NativeOwnerShortRestService>();
 builder.Services.AddScoped<CharacterCraftingService>();
 builder.Services.AddScoped<CharacterPresentationService>();
 builder.Services.AddHealthChecks();
@@ -211,6 +220,7 @@ app.MapCharacterEstablishmentEndpoints();
 app.MapCustomOriginEstablishmentEndpoints();
 app.MapCharacterLifeExperienceDraftEndpoints();
 app.MapNativeCharacterResourceEndpoints();
+app.MapNativeOwnerShortRestEndpoints();
 app.MapInnateSpellLedgerEndpoints();
 
 app.MapGet("/api/characters/{characterId:guid}/sheet", async (

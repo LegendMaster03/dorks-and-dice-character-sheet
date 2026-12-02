@@ -281,6 +281,7 @@ export interface SpellcastingResourceView {
     current?: number;
     maximum?: number;
     recoveryProcedureKey?: string;
+    readOnlyPreview?: boolean;
     sourceAttributions?: readonly SourceAttributionView[];
 }
 

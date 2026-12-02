@@ -152,6 +152,29 @@ Ensure(withOptions.Status != "unavailable", "Character Sheet rejected native cho
 Ensure(gateway.LastSelectedOptions.SequenceEqual(knownOptions),
     "Character Sheet omitted native options from the real Core request.");
 
+#if MAGIC_SHARED_FOUNDATION
+// Exercise the actual selected class against the extracted shared candidate,
+// not a simulated response or an activated draft caster.
+var magicState = state with { RulesInputs = state.RulesInputs!.Append(
+    new CharacterRulesInputStateView(Guid.NewGuid(), CharacterRulesInputKinds.Resource,
+        "resource.pact-magic", 0, null, null, now, now)).ToArray() };
+var magicSheet = await NativeCharacterPresentationBridge.ProjectAsync(
+    gateway, build, magicState, CancellationToken.None);
+var magicProfiles = magicSheet.Mechanics?.SpellcastingProfiles;
+Ensure(magicProfiles is not null, "Real Core spellcasting preview did not reach the Sheet.");
+Ensure(magicProfiles!.Any(p => p.Key == "native.pact-magic" &&
+    p.Resources?.Single().Current == 0), "Independent saved Pact balance was lost.");
+Ensure(magicProfiles!.All(p => p.Key is not ("native.spell-slots" or "native.resource.spell-points")),
+    "Pact Magic created an unauthorized ordinary pool.");
+Ensure(magicProfiles!.Any(p => p.Key == "native.casting-source." + occurrence.ToString("D") &&
+    p.CastingAbility == "charisma" && p.Metadata?.Any(f => f.Key == "fixed:spell.eldritch-blast") == true),
+    "Canonical fixed cantrip did not reach the exact class source profile.");
+var actualDice = projection.HitDieEntitlements;
+Ensure(actualDice?.Status == "resolved" && actualDice.Pools.Single().OccurrenceId == occurrence.ToString("D") &&
+    actualDice.Pools.Single().Faces == 8, "Shared class Hit Die projection is unavailable.");
+Console.WriteLine("Exact shared magic/health candidate passed real Core and Sheet projection checks.");
+#endif
+
 // Test the current native action contract when supplied by the checked-out
 // kernel. Historical pinned Core revisions legitimately omit it.
 if (Environment.GetEnvironmentVariable("REQUIRE_NATIVE_ACTION_PROJECTION") == "1")
@@ -873,7 +896,13 @@ sealed class RealEngineGateway(NativeCatalogSnapshot catalog) : INativeRulesCore
                 nativeSkillModifierComposition = typeof(NativeCharacterRequest).GetProperty("EarnedSkillModifiers") is not null,
                 nativeOriginHitPointComposition = typeof(NativeCharacterRequest).GetProperty("OriginHitPointContribution") is not null,
                 inventoryProjection = typeof(NativeCharacterRequest).GetProperty("InventoryOccurrences") is not null
-                    ? "occurrence-mass-v1" : null }
+                    ? "occurrence-mass-v1" : null,
+#if MAGIC_SHARED_FOUNDATION
+                spellcastingPreview = "read-only-source-scoped-subset"
+#else
+                spellcastingPreview = (string?)null
+#endif
+            }
         }, Options)!);
 
     public Task<JsonNode> SearchNativeOptionsAsync(
@@ -903,6 +932,29 @@ sealed class RealEngineGateway(NativeCatalogSnapshot catalog) : INativeRulesCore
         return Task.FromResult(JsonSerializer.SerializeToNode(
             new NativeAdvancementEligibility(catalog).Evaluate(request), Options)!);
     }
+
+#if MAGIC_SHARED_FOUNDATION
+    public Task<JsonNode> PreviewNativeSpellcastingAsync(JsonElement json, CancellationToken ct)
+    {
+        var character = json.GetProperty("character").Deserialize<NativeCharacterRequest>(Options)
+            ?? throw new InvalidOperationException("Invalid spellcasting request.");
+        NativeOrdinaryCastingProfile? profile = json.GetProperty("ordinaryProfile").GetString() switch
+        {
+            "spell-points" => NativeOrdinaryCastingProfile.SpellPoints,
+            "spell-slots" => NativeOrdinaryCastingProfile.SpellSlots,
+            _ => null
+        };
+        int? mask = json.TryGetProperty("highTierMask", out var history) &&
+            history.ValueKind == JsonValueKind.Number ? history.GetInt32() : null;
+        var result = NativeCharacterSpellAccess.ProjectCasting(catalog, character, profile, mask,
+            cancellationToken: ct);
+        return Task.FromResult(JsonSerializer.SerializeToNode(new
+        {
+            contractVersion = 1, rulesetId = catalog.RulesetId, fingerprint = catalog.Fingerprint,
+            committed = false, effectiveMechanicsReady = false, result
+        }, Options)!);
+    }
+#endif
 
     public Task<JsonNode> ProjectNativeCharacterAsync(
         JsonElement json, CancellationToken ct)

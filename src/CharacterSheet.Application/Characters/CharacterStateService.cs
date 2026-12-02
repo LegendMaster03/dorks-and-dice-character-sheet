@@ -273,6 +273,18 @@ public sealed class CharacterStateService(
                 token),
             cancellationToken);
 
+    // No HTTP endpoint accepts a verified batch. A server-side evaluator
+    // must establish source/event evidence before calling this boundary.
+    internal Task<CharacterStateResult> CommitVerifiedIntegerBatchAsync(
+        Guid characterId,
+        CharacterVerifiedIntegerBatch batch,
+        CancellationToken cancellationToken = default) =>
+        MutateAsync(
+            characterId,
+            (changedAt, token) => stateStore.CommitVerifiedIntegerBatchAsync(
+                characterId, batch, changedAt, token),
+            cancellationToken);
+
     public Task<CharacterStateResult> AddInventoryItemOccurrenceAsync(
         Guid characterId,
         string ruleConceptKey,
@@ -364,6 +376,11 @@ public sealed class CharacterStateService(
         CancellationToken cancellationToken = default)
     {
         RejectSystemOwnedRulesInput(kind, key);
+        if (CharacterNativeMagicKeys.IsLearned(key) &&
+            (kind?.Trim() != CharacterRulesInputKinds.Choice ||
+             !CharacterNativeMagicKeys.TryReadLearned(key?.Trim().ToLowerInvariant(),
+                 out _, out _) || textValue != CharacterNativeMagicKeys.Selected))
+            throw new ArgumentException("A recorded native spell choice requires an exact source occurrence and canonical spell identity.");
         // The native owner-facing state API must not create new retired training
         // records. Deletion remains available for old records; the generic
         // storage model and historical profile contracts are not changed.
@@ -416,6 +433,8 @@ public sealed class CharacterStateService(
     // idempotency; accepting arbitrary client edits would permit re-granting.
     private static void RejectSystemOwnedRulesInput(string kind, string key)
     {
+        if (CharacterNativeHealthKeys.IsManaged(key) || CharacterNativeMagicKeys.IsManaged(key))
+            throw new ArgumentException("Managed native inputs require a verified transition.");
         if (string.Equals(kind, CharacterRulesInputKinds.BooleanFact,
                 StringComparison.OrdinalIgnoreCase) &&
             string.Equals(key?.Trim(), CharacterStartingEquipmentReceipt.Key,

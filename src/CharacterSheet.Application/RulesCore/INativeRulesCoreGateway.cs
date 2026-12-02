@@ -43,6 +43,10 @@ public interface INativeRulesCoreGateway
     Task<JsonNode> ProjectNativeCharacterAsync(
         JsonElement request, CancellationToken cancellationToken);
 
+    // Detached read-only casting preview. No saved-state authorization.
+    Task<JsonNode> PreviewNativeSpellcastingAsync(JsonElement request, CancellationToken cancellationToken) =>
+        Task.FromException<JsonNode>(new RulesCoreGatewayException("Native spellcasting preview is unsupported."));
+
     // These operations require trusted server-owned input; the full state and
     // training routes also require independently configured authority providers.
     Task<JsonNode> ProjectNativeEffectiveStateBaselineAsync(JsonElement request, CancellationToken cancellationToken) =>
@@ -155,6 +159,9 @@ public interface INativeRulesCoreGateway
         JsonElement request, CancellationToken cancellationToken) =>
         Task.FromException<JsonNode>(new RulesCoreGatewayException(
             "Native condition roll resolution is not supported by this gateway."));
+    // Independently authorized rest plan, not a generic health mutation.
+    Task<JsonNode> PlanVerifiedNativeRestAsync(JsonElement request, CancellationToken cancellationToken) =>
+        Task.FromException<JsonNode>(new RulesCoreGatewayException("Native verified rest authority is unavailable."));
     Task<JsonNode> ResolveNativeResourceAsync(
         JsonElement request, CancellationToken cancellationToken) =>
         Task.FromException<JsonNode>(new RulesCoreGatewayException(

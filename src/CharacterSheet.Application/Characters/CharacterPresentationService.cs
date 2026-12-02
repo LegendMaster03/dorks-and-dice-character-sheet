@@ -309,7 +309,13 @@ public sealed class CharacterPresentationService(
                 projection.Mechanics,
                 MechanicsStatus: projection.Status,
                 MechanicsMessage: projection.Message),
-            diagnostics);
+            diagnostics,
+            mutationRevisions is not null && build.MutationRevision is long restRevision &&
+                state?.MutationRevision == restRevision && projection.RestProjection is { } restProjection &&
+                projection.NativeFingerprint is { } restFingerprint
+                ? new(characterId, restRevision, origin.SavedState?.Revision ?? 0,
+                    restFingerprint, restProjection)
+                : null);
     }
 
     // A native-only Biological construction does not require a new creation

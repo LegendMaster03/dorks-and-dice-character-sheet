@@ -68,6 +68,19 @@ public interface ICharacterStateStore
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Trusted server-side evaluated batch only. The caller captures the root
+    /// revision before evaluation and independently verifies event/source
+    /// evidence. All integer changes and event receipts commit together.
+    /// Not a client-facing mutation contract.
+    /// </summary>
+    Task<CharacterSheetRoot?> CommitVerifiedIntegerBatchAsync(
+        Guid characterId,
+        CharacterVerifiedIntegerBatch batch,
+        DateTimeOffset changedAt,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Verified integer batch persistence is unavailable.");
+
     Task<CharacterSheetRoot?> AddInventoryItemOccurrenceAsync(
         Guid characterId,
         string ruleConceptKey,

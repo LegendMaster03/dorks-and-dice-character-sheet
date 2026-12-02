@@ -15,7 +15,8 @@ public enum CharacterPresentationAccessStatus
 public sealed record CharacterPresentationResult(
     CharacterPresentationAccessStatus Status,
     CharacterPresentationView? View = null,
-    IReadOnlyList<string>? IntegrationDiagnostics = null);
+    IReadOnlyList<string>? IntegrationDiagnostics = null,
+    [property: JsonIgnore] VerifiedNativeRestPrimarySnapshot? RestPrimary = null);
 
 /// <summary>
 /// Combines always-available saved advancement with optional, separately
@@ -389,7 +390,9 @@ public sealed record SpellcastingResourcePresentationView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyList<SourceAttributionPresentationView>? SourceAttributions = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    int? SpellLevel = null);
+    int? SpellLevel = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool ReadOnlyPreview = false);
 
 // Bounded, non-executable spell reference from the same native snapshot as the grant.
 public sealed record NativeSpellReferencePresentationView(

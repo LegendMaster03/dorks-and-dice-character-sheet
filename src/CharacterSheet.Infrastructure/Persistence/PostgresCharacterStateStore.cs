@@ -144,6 +144,9 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(mutations);
+        if (mutations.Any(value => CharacterNativeHealthKeys.IsManaged(value.ResourceKey) ||
+            CharacterNativeMagicKeys.IsManaged(value.ResourceKey)))
+            throw new InvalidOperationException("Native health inputs require a verified health transition.");
         // Resource transitions already evaluated by Rules Core must compare
         // against persisted PostgreSQL state, not merely an EF-tracked snapshot.
         // ExecuteUpdate compiles to a conditional UPDATE and obtains the row lock
@@ -175,6 +178,8 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
                 throw new InvalidOperationException(
                     "Character Sheet does not exist for this resource mutation.");
 
+            if (CharacterOrdinaryCastingState.IsLegacyOrdinary(key))
+                await RejectManagedOrdinaryAsync(characterId, cancellationToken);
             var changed = await dbContext.CharacterRulesInputs
                 .Where(value => value.CharacterId == characterId &&
                     value.Kind == CharacterRulesInputKind.Resource &&
@@ -220,11 +225,221 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
             throw new InvalidOperationException(
                 "Expected-current mutations must be one native resource Set operation.");
 
+        await using var ordinaryLock = mutations.Any(value =>
+            CharacterOrdinaryCastingState.IsLegacyOrdinary(value.ResourceKey))
+            ? await LockLegacyOrdinaryAsync(characterId, cancellationToken) : null;
         var root = await GetTrackedAsync(characterId, cancellationToken);
         if (root is null) return null;
         root.ApplyIntegerStateMutations(mutations, changedAt);
         await dbContext.SaveChangesAsync(cancellationToken);
+        if (ordinaryLock is not null) await ordinaryLock.CommitAsync(cancellationToken);
         return root;
+    }
+
+    public async Task<CharacterSheetRoot?> CommitVerifiedIntegerBatchAsync(
+        Guid characterId,
+        CharacterVerifiedIntegerBatch batch,
+        DateTimeOffset changedAt,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(batch);
+        if (batch.ExpectedRevision is < 0 or long.MaxValue ||
+            batch.EventIds is null || batch.EventIds.Count is < 1 or > 1200 ||
+            batch.EventIds.Any(id => string.IsNullOrWhiteSpace(id) || id.Length > 160 ||
+                id != id.Trim() || id.Any(char.IsControl)) ||
+            batch.EventIds.Distinct(StringComparer.Ordinal).Count() != batch.EventIds.Count ||
+            batch.Mutations is null || batch.Mutations.Count > 300 ||
+            (batch.HealthInputs?.Count ?? 0) > 300 ||
+            batch.Mutations.Count + (batch.HealthInputs?.Count ?? 0) == 0 && batch.OrdinaryCasting is null)
+            throw new ArgumentException("A bounded verified batch and distinct event IDs are required.", nameof(batch));
+
+        // Copy the plan before asynchronous work. Restrict it to exact Set
+        // transitions of already initialized values, not free-form adjustments.
+        var events = batch.EventIds.ToArray();
+        var mutations = batch.Mutations.ToArray();
+        var healthInputs = batch.HealthInputs?.ToArray() ?? [];
+        // Encode before async work; the exact immutable strings are compared
+        // and committed under the existing root lock.
+        string? previousCasting = batch.OrdinaryCasting?.Expected?.Encode();
+        string? nextCasting = batch.OrdinaryCasting?.Next.Encode();
+        if (batch.OrdinaryCasting is { } casting &&
+            (nextCasting is null || previousCasting == nextCasting ||
+             casting.Expected is { } old && old.Profile != casting.Next.Profile))
+            throw new ArgumentException("Ordinary casting initialization/change must preserve a valid selected profile.", nameof(batch));
+        var healthKeys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var change in healthInputs)
+        {
+            if (change is null || string.IsNullOrWhiteSpace(change.Key) ||
+                change.Key != CharacterRulesInputKey.Normalize(change.Key) ||
+                CharacterNativeHealthKeys.Kind(change.Key) is not { } kind ||
+                !healthKeys.Add(change.Key) || change.Expected == change.Next ||
+                !CharacterNativeHealthKeys.IsManaged(change.Key) && change.Next is not null)
+                throw new ArgumentException("Invalid or duplicate verified health input change.", nameof(batch));
+            foreach (var value in new[] { change.Expected, change.Next }.OfType<CharacterHealthInputValue>())
+            {
+                if (kind == CharacterRulesInputKind.Resource
+                    ? value.IntegerValue is not (>= 0 and <= 1_000_000) || value.TextValue is not null
+                    : value.IntegerValue is not null || string.IsNullOrWhiteSpace(value.TextValue) ||
+                        value.TextValue.Length > 160 || value.TextValue != value.TextValue.Trim() ||
+                        value.TextValue.Any(char.IsControl))
+                    throw new ArgumentException("Invalid health input value.", nameof(batch));
+            }
+        }
+        var targets = new HashSet<(CharacterIntegerStateMutationTarget, string?)>();
+        foreach (var mutation in mutations)
+        {
+            if (mutation is null || mutation.Operation != CharacterIntegerStateMutationOperation.Set ||
+                mutation.ExpectedValue is not int expected || expected < 0 || mutation.Amount < 0 ||
+                !Enum.IsDefined(mutation.Target) ||
+                (mutation.Target == CharacterIntegerStateMutationTarget.Resource) != (mutation.ResourceKey is not null))
+                throw new ArgumentException("Verified batch mutations require bounded nonnegative exact Set inputs.", nameof(batch));
+            var key = mutation.ResourceKey is null ? null : CharacterRulesInputKey.Normalize(mutation.ResourceKey);
+            if (key is not null && (healthKeys.Contains(key) || CharacterNativeHealthKeys.IsManaged(key) ||
+                CharacterNativeHealthKeys.IsLegacyDice(key) || CharacterNativeHealthKeys.IsLegacyTemporary(key) ||
+                CharacterNativeMagicKeys.IsManaged(key)))
+                throw new ArgumentException("Health-owned resources require the typed health input changes.", nameof(batch));
+            if (!targets.Add((mutation.Target, key)))
+                throw new ArgumentException("A verified batch can set each target only once.", nameof(batch));
+        }
+
+        // Do not reuse possibly stale tracked values. The dedicated operation
+        // must never discard pending changes belonging to another operation.
+        if (dbContext.ChangeTracker.HasChanges())
+            throw new InvalidOperationException("Verified batch requires a clean persistence context.");
+        dbContext.ChangeTracker.Clear();
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var locked = await dbContext.CharacterSheets.FromSqlInterpolated(
+            $"""SELECT * FROM character_sheet_roots WHERE "CharacterId" = {characterId} FOR UPDATE""")
+            .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        if (locked is null) return null;
+
+        // Receipts are character-scoped and survive ordinary state edits.
+        // Reject any repeated event, even if a new revision is supplied.
+        // We do not return stale previously computed state as a new result.
+        var replay = await dbContext.Database.SqlQuery<int>(
+            $"""SELECT 1 AS "Value" FROM character_verified_state_events WHERE "CharacterId" = {characterId} AND "EventId" = ANY({events}) LIMIT 1""")
+            .ToArrayAsync(cancellationToken);
+        if (replay.Length != 0)
+            throw new InvalidOperationException("A verified state event was already committed.");
+        if (locked.MutationRevision != batch.ExpectedRevision)
+            throw new InvalidOperationException("Character state changed since the operation was evaluated.");
+
+        // Independently versioned ledgers serialize on the same root lock.
+        if (batch.ExpectedOriginRevision is long expectedOrigin)
+        {
+            var actualOrigin = await dbContext.AuthorizedOrigins.AsNoTracking()
+                .Where(x => x.CharacterId == characterId)
+                .Select(x => (long?)x.Revision).SingleOrDefaultAsync(cancellationToken);
+            if (expectedOrigin < 0 || (actualOrigin ?? 0) != expectedOrigin)
+                throw new InvalidOperationException("Character Origin changed since the operation was evaluated.");
+        }
+        if (batch.RequireNoInnateSpellLedger && await dbContext.InnateSpellLedgers.AsNoTracking()
+            .AnyAsync(x => x.CharacterId == characterId, cancellationToken))
+            throw new InvalidOperationException("A separate innate spell ledger requires coordinated rest recovery.");
+
+        var root = await GetTrackedAsync(characterId, cancellationToken);
+        if (root is null || root.MutationRevision != batch.ExpectedRevision)
+            throw new InvalidOperationException("Character state changed since the operation was evaluated.");
+
+        // Managed casting is one complete saved snapshot, never a second
+        // pool alongside legacy ordinary balances. A legacy migration requires
+        // a separate explicitly verified transition, not this bootstrap path.
+        var magicRows = root.RulesInputs.Where(input =>
+            CharacterNativeMagicKeys.IsManaged(input.Key)).ToArray();
+        if (nextCasting is not null)
+        {
+            if (magicRows.Any(row => row.Key != CharacterOrdinaryCastingState.Key ||
+                    row.Kind != CharacterRulesInputKind.StringFact) ||
+                magicRows.Length > 1 ||
+                root.RulesInputs.Any(row => CharacterOrdinaryCastingState.IsLegacyOrdinary(row.Key)) ||
+                root.RulesInputs.Any(row => row.Kind == CharacterRulesInputKind.Choice &&
+                    row.Key == "spellcasting.resource-system" &&
+                    row.TextValue != batch.OrdinaryCasting!.Next.Profile) ||
+                mutations.Any(m => CharacterOrdinaryCastingState.IsLegacyOrdinary(m.ResourceKey)) ||
+                magicRows.SingleOrDefault()?.TextValue != previousCasting)
+                throw new InvalidOperationException("Ordinary casting state is stale, conflicting, or requires migration.");
+        }
+        if (magicRows.Length > 0 && mutations.Any(m =>
+                CharacterOrdinaryCastingState.IsLegacyOrdinary(m.ResourceKey)))
+            throw new InvalidOperationException("Managed casting excludes legacy ordinary resource transitions.");
+
+        // Check every value against the locked, freshly read aggregate.
+        // Current HP and death saves were not previously supported by the
+        // single-resource ExpectedValue branch.
+        foreach (var mutation in mutations)
+        {
+            int? actual = mutation.Target switch
+            {
+                CharacterIntegerStateMutationTarget.CurrentHitPoints => root.CurrentHitPoints,
+                CharacterIntegerStateMutationTarget.DeathSaveSuccesses => root.DeathSaveSuccesses,
+                CharacterIntegerStateMutationTarget.DeathSaveFailures => root.DeathSaveFailures,
+                CharacterIntegerStateMutationTarget.Resource => root.RulesInputs.SingleOrDefault(input =>
+                    input.Kind == CharacterRulesInputKind.Resource &&
+                    input.Key == CharacterRulesInputKey.Normalize(mutation.ResourceKey!))?.IntegerValue,
+                _ => null
+            };
+            if (actual != mutation.ExpectedValue)
+                throw new InvalidOperationException("A verified state target changed since the operation was evaluated.");
+        }
+
+        // Validate typed health inputs against the same locked aggregate,
+        // and ensure the resulting temporary HP slot has coherent provenance.
+        var healthValues = root.RulesInputs.Where(input =>
+                CharacterNativeHealthKeys.Kind(input.Key) == input.Kind)
+            .ToDictionary(input => input.Key, input =>
+                new CharacterHealthInputValue(input.IntegerValue, input.TextValue), StringComparer.Ordinal);
+        foreach (var change in healthInputs)
+        {
+            if (healthValues.GetValueOrDefault(change.Key) != change.Expected)
+                throw new InvalidOperationException("A verified health input changed since the operation was evaluated.");
+            if (change.Next is null) healthValues.Remove(change.Key);
+            else healthValues[change.Key] = change.Next;
+        }
+        if (healthInputs.Length > 0)
+        {
+            var hasDice = healthValues.Keys.Any(key => key.StartsWith(CharacterNativeHealthKeys.HitDiePrefix,
+                StringComparison.Ordinal));
+            if (hasDice && healthValues.Keys.Any(CharacterNativeHealthKeys.IsLegacyDice))
+                throw new InvalidOperationException("Native and legacy Hit Dice balances can not coexist.");
+            var hasTemp = healthValues.TryGetValue(CharacterNativeHealthKeys.TemporaryHitPoints, out var temp);
+            var hasGrant = healthValues.ContainsKey(CharacterNativeHealthKeys.TemporaryGrant);
+            if (hasGrant != (hasTemp && temp!.IntegerValue > 0) ||
+                hasTemp && healthValues.Keys.Any(CharacterNativeHealthKeys.IsLegacyTemporary))
+                throw new InvalidOperationException("Temporary HP and exact grant identity must be committed together.");
+        }
+
+        try
+        {
+            root.ApplyIntegerStateMutations(mutations, changedAt);
+            foreach (var change in healthInputs)
+            {
+                var kind = CharacterNativeHealthKeys.Kind(change.Key)!.Value;
+                if (change.Next is null) root.RemoveRulesInput(kind, change.Key, changedAt);
+                else root.SetRulesInput(kind, change.Key, change.Next.IntegerValue, null,
+                    change.Next.TextValue, changedAt);
+            }
+            if (nextCasting is not null)
+                root.SetRulesInput(CharacterRulesInputKind.StringFact, CharacterOrdinaryCastingState.Key,
+                    null, null, nextCasting, changedAt);
+            await dbContext.SaveChangesAsync(cancellationToken);
+            // The existing PostgreSQL root trigger advances the database
+            // revision once, irrespective of the number of aggregate setters.
+            foreach (var eventId in events)
+                await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                    $"""INSERT INTO character_verified_state_events ("CharacterId", "EventId", "CreatedAt") VALUES ({characterId}, {eventId}, {changedAt})""",
+                    cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            // Disposal rolls back the SQL transaction; discard failed staged
+            // EF state so a later operation cannot publish it.
+            dbContext.ChangeTracker.Clear();
+            throw;
+        }
+
+        dbContext.ChangeTracker.Clear();
+        return await GetAsync(characterId, cancellationToken);
     }
 
     public async Task<CharacterSheetRoot?> AddInventoryItemOccurrenceAsync(
@@ -371,10 +586,16 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default)
     {
+        if (CharacterNativeHealthKeys.IsManaged(key) || CharacterNativeMagicKeys.IsManaged(key))
+            throw new InvalidOperationException("Native health inputs require a verified health transition.");
+        await using var ordinaryLock = CharacterOrdinaryCastingState.IsLegacyOrdinary(key) ||
+            string.Equals(key?.Trim(), "spellcasting.resource-system", StringComparison.OrdinalIgnoreCase)
+            ? await LockLegacyOrdinaryAsync(characterId, cancellationToken) : null;
         var root = await GetTrackedAsync(characterId, cancellationToken);
         if (root is null) return null;
         root.SetRulesInput(kind, key, integerValue, booleanValue, textValue, changedAt);
         await dbContext.SaveChangesAsync(cancellationToken);
+        if (ordinaryLock is not null) await ordinaryLock.CommitAsync(cancellationToken);
         return root;
     }
 
@@ -385,11 +606,49 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default)
     {
+        if (CharacterNativeHealthKeys.IsManaged(key) || CharacterNativeMagicKeys.IsManaged(key))
+            throw new InvalidOperationException("Native health inputs require a verified health transition.");
+        await using var ordinaryLock = CharacterOrdinaryCastingState.IsLegacyOrdinary(key) ||
+            string.Equals(key?.Trim(), "spellcasting.resource-system", StringComparison.OrdinalIgnoreCase)
+            ? await LockLegacyOrdinaryAsync(characterId, cancellationToken) : null;
         var root = await GetTrackedAsync(characterId, cancellationToken);
         if (root is null) return null;
         root.RemoveRulesInput(kind, key, changedAt);
         await dbContext.SaveChangesAsync(cancellationToken);
+        if (ordinaryLock is not null) await ordinaryLock.CommitAsync(cancellationToken);
         return root;
+    }
+
+    // Serialize legacy pool/profile mutations with managed initialization.
+    // This uses the same root-first lock order as the verified state batch.
+    private async Task<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction> LockLegacyOrdinaryAsync(
+        Guid characterId, CancellationToken cancellationToken)
+    {
+        if (dbContext.ChangeTracker.HasChanges())
+            throw new InvalidOperationException("Ordinary resource editing requires a clean persistence context.");
+        dbContext.ChangeTracker.Clear();
+        var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            await dbContext.CharacterSheets.FromSqlInterpolated(
+                $"""SELECT * FROM character_sheet_roots WHERE "CharacterId" = {characterId} FOR UPDATE""")
+                .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+            await RejectManagedOrdinaryAsync(characterId, cancellationToken);
+            return transaction;
+        }
+        catch
+        {
+            await transaction.DisposeAsync();
+            throw;
+        }
+    }
+
+    private async Task RejectManagedOrdinaryAsync(Guid characterId, CancellationToken cancellationToken)
+    {
+        if (await dbContext.CharacterRulesInputs.AsNoTracking().AnyAsync(input =>
+            input.CharacterId == characterId && input.Key == CharacterOrdinaryCastingState.Key,
+            cancellationToken))
+            throw new InvalidOperationException("Managed casting requires a verified ordinary resource transition.");
     }
 
     public async Task<CharacterSheetRoot?> SetHitPointGainAsync(

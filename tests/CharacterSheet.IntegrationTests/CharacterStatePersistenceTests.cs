@@ -482,6 +482,242 @@ public sealed class CharacterStatePersistenceTests
     }
 
     [Fact]
+    public async Task VerifiedRecoveryBatchCommitsOnceAndRejectsChildReplayAcrossRootEvents()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = database.CreateOptions();
+        var characterId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        long revision;
+        await using (var setup = new CharacterSheetDbContext(options))
+        {
+            await setup.Database.MigrateAsync();
+            await new PostgresCharacterSheetStore(setup).GetOrCreateAsync(characterId);
+            var store = new PostgresCharacterStateStore(setup);
+            await store.SetCurrentHitPointsAsync(characterId, 8, now);
+            await store.SetRulesInputAsync(characterId, CharacterRulesInputKind.Resource,
+                "resource.pact-magic", 0, null, null, now);
+            await store.SetRulesInputAsync(characterId, CharacterRulesInputKind.Resource,
+                "resource.example", 3, null, null, now);
+            revision = (await store.GetAsync(characterId))!.MutationRevision;
+        }
+
+        var batch = new CharacterVerifiedIntegerBatch(revision, ["rest", "die", "art"],
+            [new(CharacterIntegerStateMutationTarget.CurrentHitPoints,
+                CharacterIntegerStateMutationOperation.Set, 20, ExpectedValue: 8),
+             new(CharacterIntegerStateMutationTarget.Resource,
+                CharacterIntegerStateMutationOperation.Set, 2, "resource.example", 3),
+             new(CharacterIntegerStateMutationTarget.Resource,
+                CharacterIntegerStateMutationOperation.Set, 2, "resource.pact-magic", 0)]);
+        async Task<bool> Commit()
+        {
+            await using var db = new CharacterSheetDbContext(options);
+            try
+            {
+                var saved = await new PostgresCharacterStateStore(db)
+                    .CommitVerifiedIntegerBatchAsync(characterId, batch, now);
+                Assert.Equal(20, saved!.CurrentHitPoints);
+                return true;
+            }
+            catch (InvalidOperationException e) when (
+                e.Message.Contains("already committed", StringComparison.Ordinal) ||
+                e.Message.Contains("changed since", StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        var outcomes = await Task.WhenAll(Commit(), Commit());
+        Assert.Single(outcomes.Where(x => x));
+        await using var verify = new CharacterSheetDbContext(options);
+        var verifier = new PostgresCharacterStateStore(verify);
+        var root = (await verifier.GetAsync(characterId))!;
+        Assert.Equal(revision + 1, root.MutationRevision);
+        Assert.Equal(20, root.CurrentHitPoints);
+        Assert.Equal(2, root.RulesInputs.Single(x => x.Key == "resource.example").IntegerValue);
+        Assert.Equal(2, root.RulesInputs.Single(x => x.Key == "resource.pact-magic").IntegerValue);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            verifier.CommitVerifiedIntegerBatchAsync(characterId,
+                new(root.MutationRevision, ["another-rest", "art"],
+                    [new(CharacterIntegerStateMutationTarget.CurrentHitPoints,
+                        CharacterIntegerStateMutationOperation.Set, 25, ExpectedValue: 20)]), now));
+        Assert.Equal(20, (await verifier.GetAsync(characterId))!.CurrentHitPoints);
+    }
+
+    [Fact]
+    public async Task OrdinaryCastingStateSharesVerifiedBatchAndReplayBoundary()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = database.CreateOptions();
+        var characterId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        await using var db = new CharacterSheetDbContext(options);
+        await db.Database.MigrateAsync();
+        await new PostgresCharacterSheetStore(db).GetOrCreateAsync(characterId);
+        var store = new PostgresCharacterStateStore(db);
+        await store.SetCurrentHitPointsAsync(characterId, 10, now);
+        await store.SetRulesInputAsync(characterId, CharacterRulesInputKind.Resource,
+            "resource.pact-magic", 0, null, null, now);
+        var root = (await store.GetAsync(characterId))!;
+        var initial = new CharacterOrdinaryCastingState("spell-points", 30, 0);
+        var initialized = (await store.CommitVerifiedIntegerBatchAsync(characterId,
+            new(root.MutationRevision, ["magic-init"], [], OrdinaryCasting: new(null, initial)), now))!;
+        var spent = initial with { Points = 21, HighTierMask = 1 };
+        var spend = new CharacterVerifiedIntegerBatch(initialized.MutationRevision,
+            ["cast", "payment"], [], OrdinaryCasting: new(initial, spent));
+        var committed = (await store.CommitVerifiedIntegerBatchAsync(characterId, spend, now))!;
+        Assert.Equal(spent.Encode(), committed.RulesInputs.Single(
+            x => x.Key == CharacterOrdinaryCastingState.Key).TextValue);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.CommitVerifiedIntegerBatchAsync(characterId,
+                spend with { ExpectedRevision = committed.MutationRevision }, now));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.SetRulesInputAsync(characterId, CharacterRulesInputKind.StringFact,
+                CharacterOrdinaryCastingState.Key, null, null, initial.Encode(), now));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.SetRulesInputAsync(characterId, CharacterRulesInputKind.Resource,
+                "resource.spell-points", 133, null, null, now));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.SetRulesInputAsync(characterId, CharacterRulesInputKind.Choice,
+                "spellcasting.resource-system", null, null, "spell-slots", now));
+
+        var recovered = spent with { Points = 133, HighTierMask = 0 };
+        var rest = new CharacterVerifiedIntegerBatch(committed.MutationRevision,
+            ["long-rest", "ordinary-recovery", "pact-recovery"],
+            [new(CharacterIntegerStateMutationTarget.CurrentHitPoints,
+                CharacterIntegerStateMutationOperation.Set, 20, ExpectedValue: 10),
+             new(CharacterIntegerStateMutationTarget.Resource,
+                CharacterIntegerStateMutationOperation.Set, 2, "resource.pact-magic", 1)],
+            OrdinaryCasting: new(spent, recovered));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.CommitVerifiedIntegerBatchAsync(characterId, rest, now));
+        var unchanged = (await store.GetAsync(characterId))!;
+        Assert.Equal(10, unchanged.CurrentHitPoints);
+        Assert.Equal(spent.Encode(), unchanged.RulesInputs.Single(
+            x => x.Key == CharacterOrdinaryCastingState.Key).TextValue);
+        // Correcting the rejected plan must not encounter a consumed receipt.
+        var fixedRest = rest with { Mutations =
+            [rest.Mutations[0], rest.Mutations[1] with { ExpectedValue = 0 }] };
+        var rested = (await store.CommitVerifiedIntegerBatchAsync(characterId, fixedRest, now))!;
+        Assert.Equal(20, rested.CurrentHitPoints);
+        Assert.Equal(2, rested.RulesInputs.Single(x => x.Key == "resource.pact-magic").IntegerValue);
+        await using var freshDb = new CharacterSheetDbContext(options);
+        var fresh = (await new PostgresCharacterStateStore(freshDb).GetAsync(characterId))!;
+        Assert.Equal(recovered.Encode(), fresh.RulesInputs.Single(
+            x => x.Key == CharacterOrdinaryCastingState.Key).TextValue);
+        Assert.DoesNotContain(fresh.RulesInputs, x => CharacterOrdinaryCastingState.IsLegacyOrdinary(x.Key));
+    }
+
+    [Fact]
+    public async Task OrdinaryCastingInitializationRefusesExistingLegacyBalance()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = database.CreateOptions();
+        var characterId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        await using var db = new CharacterSheetDbContext(options);
+        await db.Database.MigrateAsync();
+        await new PostgresCharacterSheetStore(db).GetOrCreateAsync(characterId);
+        var store = new PostgresCharacterStateStore(db);
+        await store.SetRulesInputAsync(characterId, CharacterRulesInputKind.Resource,
+            "resource.spell-points", 1, null, null, now);
+        var root = (await store.GetAsync(characterId))!;
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.CommitVerifiedIntegerBatchAsync(characterId,
+                new(root.MutationRevision, ["magic-init"], [], OrdinaryCasting:
+                    new(null, new CharacterOrdinaryCastingState("spell-points", 27, 0))), now));
+        var saved = (await store.GetAsync(characterId))!;
+        Assert.Equal(1, saved.RulesInputs.Single(x => x.Key == "resource.spell-points").IntegerValue);
+        Assert.DoesNotContain(saved.RulesInputs, x => x.Key == CharacterOrdinaryCastingState.Key);
+    }
+
+    [Fact]
+    public async Task VerifiedRecoveryBatchRejectsChangedValueWithoutRecordingEvents()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = database.CreateOptions();
+        var characterId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        await using var db = new CharacterSheetDbContext(options);
+        await db.Database.MigrateAsync();
+        await new PostgresCharacterSheetStore(db).GetOrCreateAsync(characterId);
+        var store = new PostgresCharacterStateStore(db);
+        await store.SetCurrentHitPointsAsync(characterId, 10, now);
+        await store.SetRulesInputAsync(characterId, CharacterRulesInputKind.Resource,
+            "resource.pact-magic", 1, null, null, now);
+        var revision = (await store.GetAsync(characterId))!.MutationRevision;
+        var batch = new CharacterVerifiedIntegerBatch(revision, ["rest"],
+            [new(CharacterIntegerStateMutationTarget.CurrentHitPoints,
+                CharacterIntegerStateMutationOperation.Set, 18, ExpectedValue: 10),
+             new(CharacterIntegerStateMutationTarget.Resource,
+                CharacterIntegerStateMutationOperation.Set, 2, "resource.pact-magic", 0)]);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.CommitVerifiedIntegerBatchAsync(characterId, batch, now));
+        var after = (await store.GetAsync(characterId))!;
+        Assert.Equal(revision, after.MutationRevision);
+        Assert.Equal(10, after.CurrentHitPoints);
+        Assert.Equal(1, after.RulesInputs.Single(x => x.Key == "resource.pact-magic").IntegerValue);
+        // Same event remains available after the rejected candidate.
+        var corrected = batch with { Mutations =
+            [batch.Mutations[0], batch.Mutations[1] with { ExpectedValue = 1 }] };
+        Assert.Equal(18, (await store.CommitVerifiedIntegerBatchAsync(characterId, corrected, now))!.CurrentHitPoints);
+    }
+
+    [Fact]
+    public async Task NativeHealthMigrationConservesBalancesAndPersistsGrantAtomically()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = database.CreateOptions();
+        var characterId = Guid.NewGuid();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        await using var db = new CharacterSheetDbContext(options);
+        await db.Database.MigrateAsync();
+        await new PostgresCharacterSheetStore(db).GetOrCreateAsync(characterId);
+        var store = new PostgresCharacterStateStore(db);
+        await store.SetRulesInputAsync(characterId, CharacterRulesInputKind.Resource,
+            CharacterNativeHealthKeys.LegacyAggregate, 3, null, null, now);
+        await store.SetRulesInputAsync(characterId, CharacterRulesInputKind.Resource,
+            CharacterNativeHealthKeys.LegacyTemporary, 4, null, null, now);
+        var root = (await store.GetAsync(characterId))!;
+        CharacterHealthStoredInput[] saved =
+        [
+            new(CharacterNativeHealthKeys.LegacyAggregate, new(3)),
+            new(CharacterNativeHealthKeys.LegacyTemporary, new(4))
+        ];
+        CharacterHealthPoolEntitlement[] pools =
+        [
+            new(first, "class.warlock", 8, 3),
+            new(second, "class.other", 10, 2)
+        ];
+        var dice = CharacterNativeHealthMigration.PlanDice(saved, pools, [new(first, 2), new(second, 1)]);
+        var temp = CharacterNativeHealthMigration.PlanTemporary(saved, "blessing-event");
+        Assert.Equal("resolved", dice.Status);
+        Assert.Equal("resolved", temp.Status);
+        var batch = new CharacterVerifiedIntegerBatch(root.MutationRevision, ["migration"], [],
+            dice.Changes.Concat(temp.Changes).ToArray());
+        var migrated = (await store.CommitVerifiedIntegerBatchAsync(characterId, batch, now))!;
+        Assert.DoesNotContain(migrated.RulesInputs, x => x.Key == CharacterNativeHealthKeys.LegacyAggregate ||
+            x.Key == CharacterNativeHealthKeys.LegacyTemporary);
+        Assert.Equal(2, migrated.RulesInputs.Single(x => x.Key == CharacterNativeHealthKeys.HitDie(first)).IntegerValue);
+        Assert.Equal(1, migrated.RulesInputs.Single(x => x.Key == CharacterNativeHealthKeys.HitDie(second)).IntegerValue);
+        Assert.Equal(4, migrated.RulesInputs.Single(x => x.Key == CharacterNativeHealthKeys.TemporaryHitPoints).IntegerValue);
+        Assert.Equal("blessing-event", migrated.RulesInputs.Single(x => x.Key == CharacterNativeHealthKeys.TemporaryGrant).TextValue);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.SetRulesInputAsync(characterId,
+            CharacterRulesInputKind.Resource, CharacterNativeHealthKeys.HitDie(first), 3, null, null, now));
+        var invalid = new CharacterVerifiedIntegerBatch(migrated.MutationRevision, ["bad-expiry"], [],
+            [new(CharacterNativeHealthKeys.TemporaryHitPoints, new(4), new(0))]);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.CommitVerifiedIntegerBatchAsync(characterId, invalid, now));
+        var expiry = invalid with { HealthInputs =
+            [invalid.HealthInputs![0], new(CharacterNativeHealthKeys.TemporaryGrant, new(TextValue: "blessing-event"), null)] };
+        var expired = (await store.CommitVerifiedIntegerBatchAsync(characterId, expiry, now))!;
+        Assert.Equal(0, expired.RulesInputs.Single(x => x.Key == CharacterNativeHealthKeys.TemporaryHitPoints).IntegerValue);
+        Assert.DoesNotContain(expired.RulesInputs, x => x.Key == CharacterNativeHealthKeys.TemporaryGrant);
+    }
+
+    [Fact]
     public async Task CharacterDeletionCascadesRoutineStateWhileCampaignDeletionDoesNot()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();

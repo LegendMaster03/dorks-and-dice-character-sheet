@@ -48,6 +48,11 @@ public sealed class DelegatedRulesCoreGateway(
         SendJsonAsync<JsonArray>(HttpMethod.Post, "/api/mechanics/v1/advancements/eligibility/batch",
             JsonContent.Create(request, options: JsonOptions), cancellationToken);
 
+    public Task<JsonNode> PreviewNativeSpellcastingAsync(
+        JsonElement request, CancellationToken cancellationToken = default) =>
+        SendJsonAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/characters/spells/preview",
+            JsonContent.Create(request, options: JsonOptions), cancellationToken);
+
     public Task<JsonNode> ProjectNativeCharacterAsync(
         JsonElement request, CancellationToken cancellationToken = default) =>
         SendJsonAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/characters/project",
@@ -176,6 +181,11 @@ public sealed class DelegatedRulesCoreGateway(
     public Task<JsonNode> ResolveNativeConditionRollModeAsync(
         JsonElement request, CancellationToken cancellationToken = default) =>
         SendJsonAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/conditions/roll-mode",
+            JsonContent.Create(request, options: JsonOptions), cancellationToken);
+
+    public Task<JsonNode> PlanVerifiedNativeRestAsync(
+        JsonElement request, CancellationToken cancellationToken = default) =>
+        SendJsonAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/characters/rest/plan",
             JsonContent.Create(request, options: JsonOptions), cancellationToken);
 
     public Task<JsonNode> ResolveNativeResourceAsync(

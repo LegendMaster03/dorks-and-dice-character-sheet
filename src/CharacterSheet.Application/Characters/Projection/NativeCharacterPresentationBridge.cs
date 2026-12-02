@@ -1,3 +1,4 @@
+using CharacterSheet.Domain.Characters;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -141,7 +142,8 @@ public static class NativeCharacterPresentationBridge
         IReadOnlyDictionary<string, string>? NativeClassNames = null,
         IReadOnlyList<string>? Diagnostics = null,
         int? VerifiedTotalLevel = null,
-        string? NativeFingerprint = null);
+        string? NativeFingerprint = null,
+        [property: System.Text.Json.Serialization.JsonIgnore] JsonNode? RestProjection = null);
 
     public static async Task<Outcome> ProjectAsync(
         INativeRulesCoreGateway gateway,
@@ -469,7 +471,9 @@ public static class NativeCharacterPresentationBridge
         // dependencies of the native base-score calculation. Class-option
         // configuration reports its own errors; unidentified effects remain
         // table-adjudicated rather than withholding every statistic.
-        var manualRulesInputs = state?.RulesInputs?.Any(input => input.Kind is not (
+        var manualRulesInputs = state?.RulesInputs?.Any(input => !CharacterNativeHealthKeys.IsManaged(input.Key) &&
+            !CharacterNativeMagicKeys.IsManaged(input.Key) &&
+            input.Kind is not (
                 CharacterRulesInputKinds.Resource or
                 CharacterRulesInputKinds.CompetencyRank or
                 CharacterRulesInputKinds.Training or
@@ -559,7 +563,8 @@ public static class NativeCharacterPresentationBridge
                 StringComparer.Ordinal);
 
         var currentResources = (state?.RulesInputs ?? [])
-            .Where(input => input.Kind == CharacterRulesInputKinds.Resource &&
+            .Where(input => !CharacterNativeHealthKeys.IsManaged(input.Key) &&
+                input.Kind == CharacterRulesInputKinds.Resource &&
                 input.IntegerValue is not null)
             .GroupBy(input => input.Key, StringComparer.Ordinal)
             .ToDictionary(group => group.Key,
@@ -605,6 +610,15 @@ public static class NativeCharacterPresentationBridge
             conditionIds = (state?.Conditions ?? []).Select(condition => condition.RuleConceptKey)
                 .Where(id => id is not null && id.StartsWith("condition.", StringComparison.Ordinal)).Distinct().ToArray(),
             selectedOptions = nativeChoices.Ids,
+            learnedSpellSelections = (state?.RulesInputs ?? [])
+                .Where(input => input.Kind == CharacterRulesInputKinds.Choice &&
+                    input.TextValue == CharacterNativeMagicKeys.Selected &&
+                    CharacterNativeMagicKeys.TryReadLearned(input.Key, out _, out _))
+                .Select(input =>
+                {
+                    CharacterNativeMagicKeys.TryReadLearned(input.Key, out var occurrence, out var spell);
+                    return new { occurrenceId = occurrence.ToString("D"), spellId = spell };
+                }).ToArray(),
             currentResources,
             skills,
             competencies,
@@ -708,6 +722,127 @@ public static class NativeCharacterPresentationBridge
             : null;
 
         var spellcasting = ProjectNativeResources(projection["resources"] as JsonArray);
+        string? spellPreviewIssue = null;
+        JsonNode? managedOrdinaryProjection = null;
+        var managedMagicRows = (state?.RulesInputs ?? [])
+            .Where(input => CharacterNativeMagicKeys.IsManaged(input.Key)).ToArray();
+        if (!routineStateUnavailable && ReadText(metadata["capabilities"], "spellcastingPreview") ==
+            "read-only-source-scoped-subset")
+        {
+            try
+            {
+                var profile = (state?.RulesInputs ?? []).Where(input =>
+                        input.Kind == CharacterRulesInputKinds.Choice &&
+                        input.Key == "spellcasting.resource-system")
+                    .OrderByDescending(input => input.UpdatedAt).FirstOrDefault()?.TextValue;
+                int? mask = null;
+                var castingRequest = request;
+                if (managedMagicRows.Length > 0)
+                {
+                    if (managedMagicRows.Length != 1 ||
+                        managedMagicRows[0].Key != CharacterOrdinaryCastingState.Key ||
+                        managedMagicRows[0].Kind != CharacterRulesInputKinds.StringFact ||
+                        managedMagicRows[0].TextValue is not string encoded ||
+                        (state?.RulesInputs ?? []).Any(row => CharacterOrdinaryCastingState.IsLegacyOrdinary(row.Key)))
+                        throw new RulesCoreGatewayException("Conflicting managed ordinary casting state.");
+                    var managed = CharacterOrdinaryCastingState.Decode(encoded);
+                    if (profile is not null && profile != managed.Profile)
+                        throw new RulesCoreGatewayException("Saved ordinary casting profile is inconsistent.");
+                    profile = managed.Profile;
+                    mask = managed.HighTierMask;
+                    // Only the scoped casting projection receives managed balances;
+                    // the old generic resource projection is not a second pool.
+                    var balances = new Dictionary<string, int>(currentResources, StringComparer.Ordinal);
+                    if (managed.Profile == "spell-points")
+                        balances.Add("resource.spell-points", managed.Points!.Value);
+                    else
+                        for (int i = 0; i < managed.SlotsByTier!.Count; i++)
+                            balances.Add("resource.spell-slot." + (i + 1), managed.SlotsByTier[i]);
+                    var input = JsonNode.Parse(request.GetRawText())!.AsObject();
+                    input["currentResources"] = JsonSerializer.SerializeToNode(balances, JsonOptions);
+                    castingRequest = JsonSerializer.SerializeToElement(input, JsonOptions);
+                }
+                var previewInput = new JsonObject
+                {
+                    ["character"] = JsonNode.Parse(castingRequest.GetRawText()),
+                    ["ordinaryProfile"] = profile
+                };
+                if (mask is int usageMask) previewInput["highTierMask"] = usageMask;
+                var preview = await gateway.PreviewNativeSpellcastingAsync(
+                    JsonSerializer.SerializeToElement(previewInput, JsonOptions), cancellationToken);
+                if (ReadText(preview, "rulesetId") != rulesetId ||
+                    ReadText(preview, "fingerprint") != fingerprint ||
+                    ReadInt(preview, "contractVersion") != 1 ||
+                    preview["committed"]?.GetValue<bool>() != false ||
+                    preview["effectiveMechanicsReady"]?.GetValue<bool>() != false ||
+                    preview["result"] is not JsonObject casting ||
+                    casting["previewOnly"]?.GetValue<bool>() != true)
+                    throw new RulesCoreGatewayException("Invalid native spellcasting preview.");
+                var ordinary = casting["ordinary"];
+                if (managedMagicRows.Length > 0 &&
+                    ReadText(ordinary, "status") == "resolved" &&
+                    ordinary?["ordinary"] is JsonObject ordinaryState &&
+                    NativeOrdinaryCastingPlanTranslator.MatchesProjection(
+                        CharacterOrdinaryCastingState.Decode(managedMagicRows[0].TextValue!), ordinaryState))
+                    managedOrdinaryProjection = ordinaryState.DeepClone();
+                // Replace legacy ordinary projections rather than display two
+                // profiles. Preserve independent Pact/Sorcery resource controls.
+                var independent = (spellcasting ?? []).Where(p =>
+                    p.Key != "native.spell-slots" && p.Key != "native.resource.spell-points").ToList();
+                if (ReadText(ordinary, "status") is "resolved" or "unresolved" &&
+                    ordinary?["ordinary"]?["resources"] is JsonArray ordinaryResources)
+                    independent.AddRange(ProjectNativeResources(ordinaryResources,
+                        readOnlyPreview: true) ?? []);
+                if (ReadText(ordinary, "status") != "resolved")
+                    spellPreviewIssue = ReadText(ordinary, "reason") ?? "ordinary-casting-unresolved";
+                // Fixed grant summaries retain their source occurrence. Do not
+                // turn them into editable known-spell entries or innate grants.
+                if (casting["access"]?["classProfiles"] is JsonArray classProfiles)
+                    foreach (var classProfile in classProfiles.OfType<JsonObject>())
+                    {
+                        var occurrence = ReadText(classProfile, "occurrenceId");
+                        var classId = ReadText(classProfile, "classId");
+                        if (string.IsNullOrWhiteSpace(occurrence) || string.IsNullOrWhiteSpace(classId))
+                            continue;
+                        var fields = new List<DisplayFieldPresentationView>();
+                        if (ReadInt(classProfile, "maximumOrdinaryAccessLevel") is int tier)
+                            fields.Add(new("access-tier", "Maximum spell access level", tier.ToString()));
+                        if (ReadInt(classProfile, "ordinarySpellsKnown") is int known)
+                            fields.Add(new("known-limit", "Ordinary spells known", known.ToString()));
+                        if (ReadText(classProfile, "repertoireStatus") is string repertoire)
+                            fields.Add(new("repertoire", "Repertoire", repertoire == "host-repertoire-unresolved"
+                                ? "Host repertoire unresolved" : repertoire));
+                        if (casting["access"]?["fixedClassSpells"] is JsonArray fixedSpells)
+                            foreach (var spell in fixedSpells.OfType<JsonObject>().Where(spell =>
+                                ReadText(spell, "occurrenceId") == occurrence &&
+                                ReadText(spell, "status") == "eligible"))
+                                if (ReadText(spell, "spellId") is string spellId)
+                                    fields.Add(new("fixed:" + spellId, "Granted spell",
+                                        Display(spellId.Replace("spell.", "").Replace('-', ' '))));
+                        independent.Add(new("native.casting-source." + occurrence,
+                            Display(classId.Replace("class.", "").Replace('-', ' ')) + " Spellcasting",
+                            CastingSource: classId, CastingAbility: ReadText(classProfile, "castingAbility"),
+                            Metadata: fields));
+                    }
+                spellcasting = independent.Count == 0 ? null : independent.ToArray();
+            }
+            catch (Exception ex) when (ex is RulesCoreGatewayException or InvalidOperationException
+                or System.Text.Json.JsonException or ArgumentException)
+            {
+                managedOrdinaryProjection = null;
+                spellPreviewIssue = "preview-unavailable";
+                // A claimed capability with an unavailable response must not
+                // silently restore legacy writable ordinary resource controls.
+                spellcasting = spellcasting?.Where(p => p.Key != "native.spell-slots" &&
+                    p.Key != "native.resource.spell-points").ToArray();
+            }
+        }
+        if (managedMagicRows.Length > 0 && managedOrdinaryProjection is null)
+        {
+            spellPreviewIssue ??= "managed-casting-projection-unavailable";
+            spellcasting = spellcasting?.Where(p => p.Key != "native.spell-slots" &&
+                p.Key != "native.resource.spell-points").ToArray();
+        }
         var presentedTraining = ReadTrainingPresentation(projection, trainingCatalog);
         var classSkillChoices = ReadClassSkillChoices(projection, classSkillPrefix);
         var duplicateSkillChoices = ReadDuplicateSkillChoices(projection, duplicateSkillPrefix);
@@ -1004,6 +1139,7 @@ public static class NativeCharacterPresentationBridge
             NativeClassConfiguration: configuration,
             UnavailableChecks: unavailableChecks);
         var diagnosticCodes = new List<string>();
+        if (spellPreviewIssue is not null) diagnosticCodes.Add("spellcasting:" + spellPreviewIssue);
         if (originCatalogChanged) diagnosticCodes.Add("ruleset-fingerprint-mismatch:origin");
         if (hasCommittedOrigin && coverage is null) diagnosticCodes.Add("unverified-authority:origin-coverage");
         if (originIntrinsics is { BaseWalkingSpeedFeet: null })
@@ -1062,6 +1198,39 @@ public static class NativeCharacterPresentationBridge
             ReadText(projection, "status") != "resolved" ||
             (projection["issues"] is JsonArray issues && issues.Count != 0) ||
             (projection["requiredChoices"] is JsonArray choices && choices.Count != 0);
+        // Only retain exact, nonprovisional health dependencies for the
+        // server-side recovery consumer. This is not a client display baseline.
+        JsonNode? restProjection = null;
+        if (state is not null && state.MutationRevision is >= 0 &&
+            state.MutationRevision == build.MutationRevision &&
+            !hpUnresolved && !abilityUnresolved && !classAbilityAllocationUnresolved &&
+            !manualRuleBaseline && !manualConditions && state.Conditions.Count == 0 &&
+            (managedMagicRows.Length == 0 || managedOrdinaryProjection is not null) &&
+            maximumHp is > 0 && !invalidHitPointHistory &&
+            configuration.Status == "resolved" &&
+            ReadText(values["hit-points.maximum"], "status") == "resolved" &&
+            ReadText(values["ability.constitution.modifier"], "status") == "resolved" &&
+            ReadText(projection["hitDieEntitlements"], "status") == "resolved")
+        {
+            restProjection = new JsonObject
+            {
+                ["contractVersion"] = projection["contractVersion"]?.DeepClone(),
+                ["rulesetId"] = projection["rulesetId"]?.DeepClone(),
+                ["fingerprint"] = projection["fingerprint"]?.DeepClone(),
+                ["status"] = projection["status"]?.DeepClone(),
+                ["values"] = new JsonObject
+                {
+                    ["hit-points.maximum"] = values["hit-points.maximum"]?.DeepClone(),
+                    ["ability.constitution.modifier"] = values["ability.constitution.modifier"]?.DeepClone()
+                },
+                ["featureIds"] = projection["featureIds"]?.DeepClone(),
+                ["resources"] = projection["resources"]?.DeepClone(),
+                ["requiredChoices"] = projection["requiredChoices"]?.DeepClone(),
+                ["issues"] = projection["issues"]?.DeepClone(),
+                ["hitDieEntitlements"] = projection["hitDieEntitlements"]?.DeepClone(),
+                ["ordinaryCasting"] = managedOrdinaryProjection?.DeepClone()
+            };
+        }
         return new(partial ? "partial" : "resolved", mechanics,
             partial
                 ? manualRuleBaseline || manualNativeCondition
@@ -1083,7 +1252,7 @@ public static class NativeCharacterPresentationBridge
                     : "Native Rules Core calculated only supported values. Unmapped selections, missing inputs, or rule effects remain unresolved."
                 : null,
             classNames, diagnosticCodes.Distinct(StringComparer.Ordinal).ToArray(),
-            Numeric(values, "advancement.total-level"), fingerprint);
+            Numeric(values, "advancement.total-level"), fingerprint, restProjection);
     }
 
     private static IReadOnlyList<CalculatedMechanicalValuePresentationView>
@@ -1196,7 +1365,7 @@ public static class NativeCharacterPresentationBridge
     /// inferred for resources whose native schedule is unsupported.
     /// </summary>
     private static IReadOnlyList<SpellcastingProfilePresentationView>? ProjectNativeResources(
-        JsonArray? resources)
+        JsonArray? resources, bool readOnlyPreview = false)
     {
         if (resources is null || resources.Count == 0) return null;
         var groups = new Dictionary<string, List<SpellcastingResourcePresentationView>>(
@@ -1232,7 +1401,8 @@ public static class NativeCharacterPresentationBridge
                 Current: current, Maximum: maximum,
                 RecoveryProcedureKey: recovery is "short-rest" or "long-rest" or "short-or-long-rest"
                     ? recovery : null,
-                SpellLevel: level is >= 0 and <= 100 ? level : null));
+                SpellLevel: level is >= 0 and <= 100 ? level : null,
+                ReadOnlyPreview: readOnlyPreview));
         }
         if (groups.Count == 0) return null;
         return groups.Select(group => new SpellcastingProfilePresentationView(

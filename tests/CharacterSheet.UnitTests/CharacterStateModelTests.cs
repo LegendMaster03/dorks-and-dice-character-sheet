@@ -6,6 +6,34 @@ namespace CharacterSheet.UnitTests;
 public sealed class CharacterStateModelTests
 {
     [Fact]
+    public void ScopedSpellSelectionsPersistIndependentlyOfUnscopedRecords()
+    {
+        var root = Root();
+        var now = DateTimeOffset.UtcNow;
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var key1 = CharacterNativeMagicKeys.Learned(first, "spell.darkness");
+        var key2 = CharacterNativeMagicKeys.Learned(second, "spell.darkness");
+        root.SetRulesInput(CharacterRulesInputKind.Choice, key1, null, null,
+            CharacterNativeMagicKeys.Selected, now);
+        root.SetRulesInput(CharacterRulesInputKind.Choice, key2, null, null,
+            CharacterNativeMagicKeys.Selected, now);
+        root.SetRulesInput(CharacterRulesInputKind.KnownSpell, "spell.darkness", null, null, null, now);
+        Assert.Equal(3, root.RulesInputs.Count);
+        Assert.True(CharacterNativeMagicKeys.TryReadLearned(key1, out var id, out var spell));
+        Assert.Equal(first, id);
+        Assert.Equal("spell.darkness", spell);
+        Assert.False(CharacterNativeMagicKeys.TryReadLearned("spell.darkness", out _, out _));
+        Assert.False(CharacterNativeMagicKeys.TryReadLearned(
+            CharacterNativeMagicKeys.LearnedPrefix + Guid.Empty.ToString("D") + ".spell.darkness", out _, out _));
+        Assert.True(CharacterNativeMagicKeys.IsManaged(" NATIVE-MAGIC.HIGH-TIER-MASK "));
+        Assert.True(root.RemoveRulesInput(CharacterRulesInputKind.Choice, key1, now));
+        Assert.Equal(2, root.RulesInputs.Count);
+        Assert.Contains(root.RulesInputs, value => value.Key == key2);
+        Assert.Contains(root.RulesInputs, value => value.Kind == CharacterRulesInputKind.KnownSpell);
+    }
+
+    [Fact]
     public void CurrencyBalancesAreGenericCharacterOwnedStateWithoutDenominationRules()
     {
         var root = Root();

@@ -663,6 +663,49 @@ public sealed class NativeCharacterPresentationBridgeTests
         Assert.Equal(1, gateway.LastCurrentResources["resource.pact-magic"]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CastingPreviewReplacesLegacyOrdinaryPoolsWithoutMutatingState(bool fail)
+    {
+        var gateway = new FixtureGateway
+        {
+            IncludeResources = true, IncludeSpellPreview = true, FailSpellPreview = fail
+        };
+        var occurrence = new CharacterAdvancementEntryView(
+            Guid.NewGuid(), 0, "class", "class.warlock", null, Now, Now, 1);
+        var state = new CharacterStateView(Guid.NewGuid(), false, null,
+            new CharacterDeathSavesView(0, 0), [], [], [],
+            RulesInputs: [
+                new CharacterRulesInputStateView(Guid.NewGuid(), CharacterRulesInputKinds.Choice,
+                    "spellcasting.resource-system", null, null, "spell-points", Now, Now),
+                new CharacterRulesInputStateView(Guid.NewGuid(), CharacterRulesInputKinds.Resource,
+                    "resource.pact-magic", 1, null, null, Now, Now)
+            ]);
+        var result = await NativeCharacterPresentationBridge.ProjectAsync(
+            gateway, Build(occurrence), state, CancellationToken.None);
+        var profiles = result.Mechanics!.SpellcastingProfiles!;
+        Assert.DoesNotContain(profiles, p => p.Key == "native.spell-slots");
+        Assert.Equal(1, Assert.Single(Assert.Single(profiles, p =>
+            p.Key == "native.pact-magic").Resources!).Current);
+        Assert.Equal("spell-points", gateway.LastSpellPreview.GetProperty("ordinaryProfile").GetString());
+        Assert.False(gateway.LastSpellPreview.TryGetProperty("highTierMask", out _));
+        if (fail)
+            Assert.DoesNotContain(profiles, p => p.Key == "native.resource.spell-points");
+        else
+        {
+            var points = Assert.Single(Assert.Single(profiles, p =>
+                p.Key == "native.resource.spell-points").Resources!);
+            Assert.True(points.ReadOnlyPreview);
+            Assert.Equal(27, points.Maximum);
+            Assert.Null(points.Current);
+            var source = Assert.Single(profiles, p => p.Key == "native.casting-source." + occurrence.Id.ToString("D"));
+            Assert.Null(source.SpellConceptKey);
+            Assert.Equal("charisma", source.CastingAbility);
+            Assert.Contains(source.Metadata!, m => m.Key == "fixed:spell.eldritch-blast");
+        }
+    }
+
     [Fact]
     public async Task KnownOriginSkillProficiencyAndLifeFeatureReachOrdinaryProjection()
     {
@@ -1040,6 +1083,45 @@ public sealed class NativeCharacterPresentationBridgeTests
         public int Calls { get; private set; }
         public bool ReturnClass { get; init; } = true;
         public bool IncludeResources { get; init; }
+        public bool IncludeSpellPreview { get; init; }
+        public bool FailSpellPreview { get; init; }
+        public JsonElement LastSpellPreview { get; private set; }
+
+        public Task<JsonNode> PreviewNativeSpellcastingAsync(JsonElement request, CancellationToken token)
+        {
+            LastSpellPreview = request;
+            if (FailSpellPreview)
+                return Task.FromException<JsonNode>(new RulesCoreGatewayException("Preview unavailable."));
+            var occurrence = request.GetProperty("character").GetProperty("advancements")[0]
+                .GetProperty("occurrenceId").GetString();
+            // Synthetic combined resource response for testing presentation
+            // only. It does not make Warlock an ordinary caster.
+            return Task.FromResult<JsonNode>(JsonSerializer.SerializeToNode(new
+            {
+                contractVersion = 1, rulesetId = "first-party-001", fingerprint = Fingerprint,
+                committed = false, effectiveMechanicsReady = false,
+                result = new
+                {
+                    previewOnly = true,
+                    ordinary = new
+                    {
+                        status = "unresolved", reason = "ordinary-resource-state-incomplete",
+                        ordinary = new { resources = new[] {
+                            new { id = "resource.spell-points", maximum = 27,
+                                current = (int?)null, recovery = "long-rest" }
+                        }}
+                    },
+                    access = new
+                    {
+                        classProfiles = new[] { new { classId = "class.warlock", occurrenceId = occurrence,
+                            castingAbility = "charisma", maximumOrdinaryAccessLevel = 1,
+                            ordinarySpellsKnown = 2, repertoireStatus = "host-repertoire-unresolved" }},
+                        fixedClassSpells = new[] { new { occurrenceId = occurrence,
+                            spellId = "spell.eldritch-blast", status = "eligible" }}
+                    }
+                }
+            })!);
+        }
         public string PactRecovery { get; init; } = "short-or-long-rest";
         public bool IncludeHierarchy { get; init; }
         public Dictionary<string, int> LastCurrentResources { get; private set; } = [];
@@ -1066,7 +1148,8 @@ public sealed class NativeCharacterPresentationBridgeTests
                 contractVersion = 1, rulesetId = "first-party-001", fingerprint = Fingerprint,
                 capabilities = new { characterProjection = true, conditionValueIsolation = IncludeConditionValueIsolation,
                     nativeCompetencySourceComposition = IncludeCompetencyComposition,
-                    nativeSkillModifierComposition = IncludeSkillModifierComposition }
+                    nativeSkillModifierComposition = IncludeSkillModifierComposition,
+                    spellcastingPreview = IncludeSpellPreview ? "read-only-source-scoped-subset" : null }
             }))!);
         }
 
