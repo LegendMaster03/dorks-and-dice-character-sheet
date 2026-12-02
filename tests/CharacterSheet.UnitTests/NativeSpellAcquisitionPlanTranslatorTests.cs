@@ -37,9 +37,9 @@ public sealed class NativeSpellAcquisitionPlanTranslatorTests
             NativeSpellAcquisitionPlanTranslator.Translate(saved, owner, receipt, [], ["rest"], plan));
         Assert.Equal(receipt, batch.SpellAcquisition!.Receipt);
         var unmatched = saved with { RulesInputs = [
-            new(Guid.NewGuid(), CharacterRulesInputKinds.Choice,
+            new(Guid.NewGuid(), CharacterRulesInputKinds.KnownSpell,
                 CharacterNativeMagicKeys.Learned(occurrence, "spell.light"), null, null,
-                CharacterNativeMagicKeys.Selected, now, now)] };
+                null, now, now)] };
         Assert.Null(NativeSpellAcquisitionPlanTranslator.Translate(unmatched, owner, receipt, [], ["rest"], plan));
         plan["previousDecisions"] = plan["nextDecisions"]!.DeepClone();
         Assert.Null(NativeSpellAcquisitionPlanTranslator.Translate(unmatched, owner, receipt, [], ["rest"], plan));
