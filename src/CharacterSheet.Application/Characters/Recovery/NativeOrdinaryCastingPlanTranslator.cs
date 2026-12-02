@@ -54,6 +54,93 @@ public static class NativeOrdinaryCastingPlanTranslator
         { return false; }
     }
 
+    /// <summary>Translate an independently authorized, exact Core operation
+    /// response into the existing root-revision transaction. Not a public
+    /// request translator or a source of verified operation evidence.</summary>
+    public static CharacterVerifiedIntegerBatch? TranslateOperation(CharacterStateView saved,
+        string fingerprint, string eventId, int operation, JsonNode response)
+    {
+        try
+        {
+            if (saved.ReadOnly || saved.MutationRevision is not long revision || revision < 0 ||
+                revision == long.MaxValue || string.IsNullOrWhiteSpace(eventId) ||
+                eventId.Length > 160 || eventId != eventId.Trim() || eventId.Any(char.IsControl) ||
+                fingerprint.Length != 64 || !fingerprint.All(char.IsAsciiHexDigitLower) ||
+                operation is not (0 or 1) ||
+                response["status"]?.GetValue<string>() != "resolved" ||
+                response["committed"]?.GetValue<bool>() != false ||
+                response["ownerId"]?.GetValue<string>() != saved.CharacterId.ToString("D") ||
+                response["rulesetId"]?.GetValue<string>() != "first-party-001" ||
+                response["fingerprint"]?.GetValue<string>() != fingerprint ||
+                response["eventId"]?.GetValue<string>() != eventId ||
+                response["expectedRevision"]?.GetValue<long>() != revision ||
+                response["operation"]?.GetValue<int>() != operation ||
+                response["next"] is not JsonObject nextNode)
+                return null;
+            var inputs = saved.RulesInputs ?? [];
+            if (inputs.Any(row => CharacterOrdinaryCastingState.IsLegacyOrdinary(row.Key)))
+                return null;
+            var managed = inputs.Where(row => CharacterNativeMagicKeys.IsManaged(row.Key)).ToArray();
+            CharacterOrdinaryCastingChange? change;
+            if (operation == 0)
+            {
+                // The owning authority has already verified the first-
+                // entitlement event. No implicit initialization from a missing row.
+                if (managed.Length != 0 || response["previous"] is not null ||
+                    response["expenditure"] is not null || response["grantId"] is not null)
+                    return null;
+                var next = nextNode.Deserialize<Projection>(Wire);
+                if (next?.Resources is not { Length: >= 1 and <= 9 } resources ||
+                    resources.Any(r => r is null || r.Maximum is not (> 0 and <= 1_000_000) ||
+                        r.Current != r.Maximum))
+                    return null;
+                var initial = next.Profile switch
+                {
+                    0 when resources.Length == 1 => new CharacterOrdinaryCastingState(
+                        "spell-points", resources[0].Current, next.HighTierMask),
+                    1 => new CharacterOrdinaryCastingState("spell-slots",
+                        SlotsByTier: resources.Select(r => r.Current!.Value).ToArray()),
+                    _ => null
+                };
+                if (initial is null || !MatchesProjection(initial, nextNode) ||
+                    initial.Profile == "spell-points" && initial.HighTierMask != 0)
+                    return null;
+                var profiles = inputs.Where(i => i.Kind == CharacterRulesInputKinds.Choice &&
+                    i.Key == "spellcasting.resource-system").ToArray();
+                if (profiles.Length > 1 || (profiles.Length == 1
+                    ? profiles[0].TextValue != initial.Profile : initial.Profile != "spell-points"))
+                    return null;
+                change = new(null, initial);
+            }
+            else
+            {
+                if (managed.Length != 1 || managed[0].Key != CharacterOrdinaryCastingState.Key ||
+                    managed[0].Kind != CharacterRulesInputKinds.StringFact ||
+                    managed[0].TextValue is not string encoded ||
+                    response["grantId"]?.GetValue<string>() is not { Length: > 0 } ||
+                    response["expenditure"] is not JsonObject expense ||
+                    expense["previewOnly"]?.GetValue<bool>() != true)
+                    return null;
+                var current = CharacterOrdinaryCastingState.Decode(encoded);
+                if (!MatchesProjection(current, response["previous"])) return null;
+                var plan = expense.Deserialize<OrdinaryCastingPlan>(Wire);
+                if (plan is null || plan.Mutations is not { Count: 1 } ||
+                    plan.Mutations[0].Next >= plan.Mutations[0].Expected ||
+                    plan.TierUsage is { } tier && (tier.NextMask & tier.ExpectedMask) != tier.ExpectedMask)
+                    return null;
+                var result = Translate(current, plan);
+                if (result.Status != "resolved" || result.Change is not { } paid ||
+                    !MatchesProjection(paid.Next, nextNode))
+                    return null;
+                change = paid;
+            }
+            return new CharacterVerifiedIntegerBatch(revision, [eventId], [], OrdinaryCasting: change);
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentException
+            or FormatException or OverflowException)
+        { return null; }
+    }
+
     public static OrdinaryCastingTranslation TranslateRest(CharacterOrdinaryCastingState saved,
         JsonNode? previous, JsonNode? result, int? rest)
     {
