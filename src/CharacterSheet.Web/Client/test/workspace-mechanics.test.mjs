@@ -281,6 +281,24 @@ test("spellcasting tab is absent only for a confirmed noncaster", () => {
     assert.equal(byAttribute(unresolved, "data-sheet-section-tab", "spells").length, 1);
 });
 
+test("Unavailable acquired provenance is not rendered as a confirmed empty repertoire", () => {
+    const current = routine([], {}, false);
+    current.state.rulesInputs = [{
+        id: "native-learned", kind: "knownSpell",
+        key: "native-spell.learned.8f62ed58-0f5f-4e71-9a18-8d9dcfe71dc7.spell.light",
+        integerValue: null, booleanValue: null, textValue: null
+    }];
+    for (const display of [null, { status: "unavailable", acquisitions: [], occurrences: [], gameTick: null }]) {
+        current.state.magicDisplay = display;
+        const rendered = render("spells", { spellcastingProfiles: [] }, current);
+        assert.equal(byAttribute(rendered, "data-sheet-section-tab", "spells").length, 1);
+        assert.match(visibleText(rendered), /Saved magical provenance is unavailable/);
+        assert.match(visibleText(byAttribute(rendered, "data-sheet-section-summary", "spells")[0]), /Acquired spells unavailable/);
+        assert.doesNotMatch(visibleText(rendered), /No acquired spells or projected innate entitlements/);
+        assert.equal(byAttribute(rendered, "data-known-spell-key", "spell.light").length, 0);
+    }
+});
+
 test("primary sheet tabs use roving tabindex and horizontal arrow-key selection", () => {
     let selectedSection = null;
     const keyboardHandlers = {
