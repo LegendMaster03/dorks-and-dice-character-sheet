@@ -90,7 +90,8 @@ try
             NativeSpellAcquisitionOperation.Acquire, "spell.false-life") });
     Check(acquired.Status == "resolved", "actual acquisition: " + acquired.Reason);
     var receipt = new CharacterSpellAcquisitionReceipt("learn", 7, fingerprint, "class.fixture",
-        occurrenceId, opportunity.Id, 1, "spell.false-life");
+        occurrenceId, opportunity.Id, 1, "spell.false-life", GrantSourceId: opportunity.GrantSourceId,
+        GrantOccurrenceId: opportunity.GrantOccurrenceId);
     var acquisitionBatch = NativeSpellAcquisitionPlanTranslator.Translate(saved, owner, receipt, [], [], Node(acquired));
     Check(acquisitionBatch?.SpellAcquisition?.Receipt == receipt, "actual A result translation");
     saved = saved with { MutationRevision = 8, RulesInputs = saved.RulesInputs!.Append(
