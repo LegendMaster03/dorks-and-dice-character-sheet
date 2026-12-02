@@ -2562,3 +2562,35 @@ button.dd-inspiration__indicator[aria-pressed="true"] {
 .dd-floating-card__heading h4 { margin: 0; font-size: 1rem; min-width: 0; overflow-wrap: anywhere; }
 .dd-floating-card__close { justify-self: end; }
 .dd-floating-card:not([popover]) > .dd-floating-card__close { display: none; }
+
+/* Shared, naturally sized sheet viewport. Override the custom property at
+   sheet or panel scope; no independent per-tab hardcoded height. */
+.dd-primary-content {
+    --dd-primary-default-max-height: min(44rem, max(18rem, 65dvh));
+}
+.dd-primary-content__panel {
+    display: grid;
+    gap: .5rem;
+    min-width: 0;
+}
+.dd-primary-content__header {
+    display: grid;
+    gap: .5rem;
+    min-width: 0;
+}
+.dd-primary-content__scroll {
+    min-width: 0;
+    max-height: var(--dd-primary-tab-max-height, var(--dd-primary-max-height, var(--dd-primary-default-max-height)));
+    overflow-y: auto;
+    overflow-x: auto;
+    scrollbar-gutter: stable;
+}
+.dd-primary-content__scroll:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+}
+@media (max-width: 600px) {
+    .dd-primary-content {
+        --dd-primary-default-max-height: min(36rem, max(14rem, 60dvh));
+    }
+}

@@ -27,6 +27,10 @@ import { renderKnownSpellsSection } from "../features/spells/known-spells.js";
 import { renderProfileSection } from "../features/profile/profile-section.js";
 import { renderHarvestingLauncher } from "../features/harvesting/harvesting-workspace.js";
 
+// Presentation-only state, bounded to the active character and six tabs.
+let scrollCharacter: string | undefined;
+const scrollPositions = new Map<SheetSection, number>();
+
 export function renderPrimaryContent(
     activeSection: SheetSection,
     builder: CharacterBuilderUiState,
@@ -106,11 +110,34 @@ export function renderPrimaryContent(
     panel.setAttribute("role", "tabpanel");
     panel.setAttribute("aria-labelledby", `dd-sheet-tab-${definition.id}`);
     panel.setAttribute("data-sheet-section", definition.id);
-    panel.append(createElement("h2", "dd-primary-content__title", definition.label));
+    const header = createElement("div", "dd-primary-content__header");
+    header.append(createElement("h2", "dd-primary-content__title", definition.label));
+    const body = createElement("div", "dd-primary-content__scroll");
+    body.setAttribute("data-sheet-scroll", definition.id);
+    body.setAttribute("role", "region");
+    body.setAttribute("aria-label", definition.label + " content");
+    body.tabIndex = 0;
+    const character = routine.state?.characterId;
+    if (character !== scrollCharacter) {
+        scrollPositions.clear();
+        scrollCharacter = character;
+    }
+    const previousScroll = scrollPositions.get(definition.id) ?? 0;
+    body.addEventListener("scroll", () => {
+        if (body.isConnected && character === scrollCharacter)
+            scrollPositions.set(definition.id, body.scrollTop);
+    });
+    // Restore only after the new workspace has been inserted and laid out.
+    if (previousScroll > 0 && typeof requestAnimationFrame === "function")
+        requestAnimationFrame(() => {
+            if (body.isConnected && character === scrollCharacter)
+                body.scrollTop = previousScroll;
+        });
+    panel.append(header, body);
 
     switch (definition.id) {
         case "details":
-            panel.append(
+            body.append(
                 renderBackgroundIdentity(builder),
                 renderProfileSection(
                     routine,
@@ -119,17 +146,18 @@ export function renderPrimaryContent(
                     mechanics?.characterMetadata));
             break;
         case "notes":
-            panel.append(renderNotesSection(routine, readOnly, handlers.routine));
+            body.append(renderNotesSection(routine, readOnly, handlers.routine));
             break;
         case "inventory":
-            panel.append(renderInventorySection(
+            body.append(renderInventorySection(
                 routine,
                 readOnly,
                 handlers.routine,
-                mechanics?.inventory));
+                mechanics?.inventory,
+                header));
             break;
         case "features":
-            panel.append(renderFeaturesSection(
+            body.append(renderFeaturesSection(
                 builder,
                 structuralEditing,
                 readOnly,
@@ -145,7 +173,8 @@ export function renderPrimaryContent(
                     coverageStatus: mechanics?.actionProjectionStatus,
                     readOnly: readOnly || structuralEditing || routine.status !== "ready" || routine.state === null,
                     resourceMutationPending: routine.mutation !== undefined && routine.mutation !== null,
-                    onSpendResource: handlers.rules.spendResource
+                    onSpendResource: handlers.rules.spendResource,
+                    toolbarHost: header
                 }),
                 renderChecksAndProceduresPresentation(
                     mechanics?.checks,
@@ -155,7 +184,7 @@ export function renderPrimaryContent(
                     handlers.harvestingCrafting,
                     readOnly));
             }
-            panel.append(presentation);
+            body.append(presentation);
             break;
         }
         case "spells": {
@@ -192,14 +221,15 @@ export function renderPrimaryContent(
                     innate,
                     levelResources,
                     innateUsageTargets,
-                    innateManagement));
+                    innateManagement,
+                    header));
             if (innateManagement && handlers.renderInnateLedger)
                 innateManagement.append(handlers.renderInnateLedger(innate, readOnly || routine.state?.readOnly !== false, innateUsageTargets));
-            panel.append(presentation);
+            body.append(presentation);
             break;
         }
         default:
-            panel.append(
+            body.append(
                 createElement(
                     "h3",
                     "dd-primary-content__empty-title",

@@ -21,6 +21,7 @@ interface ActionPresentationOptions {
     readOnly?: boolean;
     resourceMutationPending?: boolean;
     onSpendResource?: (key: string, amount: number) => void;
+    toolbarHost?: HTMLElement;
 }
 
 interface Entry {
@@ -208,7 +209,8 @@ export function renderActionsPresentation(
         groups.push({ section, rows, tableRows, table });
         content.append(section);
     }
-    root.append(bar, content);
+    (options.toolbarHost ?? root).append(bar);
+    root.append(content);
     return root;
 }
 

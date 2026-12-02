@@ -28,7 +28,8 @@ export function renderInventorySection(
     routine: CharacterRoutineUiState,
     readOnly: boolean,
     handlers: RoutineCharacterHandlers,
-    mechanics: InventoryMechanicsView | undefined
+    mechanics: InventoryMechanicsView | undefined,
+    toolbarHost?: HTMLElement
 ): HTMLElement {
     const content = createElement("div", "dd-routine-section dd-inventory");
     if (routine.status === "idle" || routine.status === "loading") {
@@ -86,7 +87,7 @@ export function renderInventorySection(
     search.placeholder = "Search inventory";
     search.setAttribute("aria-label", "Search inventory");
     search.setAttribute("data-inventory-search", "true");
-    content.append(search);
+    (toolbarHost ?? content).append(search);
 
     const actions = createElement("div", "dd-inventory-toolbar");
     const filters = createElement("div", "dd-inventory-filters");
@@ -102,7 +103,7 @@ export function renderInventorySection(
         manage.setAttribute("data-inventory-manage", "true");
         actions.append(manage);
     }
-    content.append(actions);
+    (toolbarHost ?? content).append(actions);
 
     if (routine.inventoryChooser.kind === "open" && editable) {
         const management = createElement("section", "dd-inventory-management");
