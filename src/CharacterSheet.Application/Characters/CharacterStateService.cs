@@ -388,6 +388,8 @@ public sealed class CharacterStateService(
         CancellationToken cancellationToken = default)
     {
         RejectSystemOwnedRulesInput(kind, key);
+        if (string.Equals(kind?.Trim(), CharacterRulesInputKinds.KnownSpell, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Manual spell records are retired; use verified spell acquisition.");
         // The native owner-facing state API must not create new retired training
         // records. Deletion remains available for old records; the generic
         // storage model and historical profile contracts are not changed.
