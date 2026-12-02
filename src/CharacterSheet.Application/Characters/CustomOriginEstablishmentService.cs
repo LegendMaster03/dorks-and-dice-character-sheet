@@ -26,7 +26,8 @@ public sealed class CustomOriginEstablishmentService(
     public sealed record Result(CharacterEstablishmentStatus Status,
         long? OriginRevision = null, IReadOnlyList<string>? Issues = null);
     public sealed record Verification(CharacterEstablishmentStatus Status,
-        VerifiedOriginPersistenceCommand? Command = null, IReadOnlyList<string>? Issues = null);
+        VerifiedOriginPersistenceCommand? Command = null, IReadOnlyList<string>? Issues = null,
+        [property: System.Text.Json.Serialization.JsonIgnore] VerifiedOriginProjectionContext? PlannedProjection = null);
 
     /// <summary>
     /// Establish the exact reviewed draft without requiring the browser to
@@ -286,7 +287,9 @@ public sealed class CustomOriginEstablishmentService(
             "construction:" + proposalId, "rule.creature-origination", methodId!,
             "first-party", "native-creation:" + request.RequestId.ToString("D") + ":" + request.Fingerprint,
             clock.GetUtcNow(), ExpectedCharacterRevision: request.ExpectedCharacterRevision,
-            ConstructionEvidenceJson: constructionEvidence, RequireCreationCandidate: true));
+            ConstructionEvidenceJson: constructionEvidence, RequireCreationCandidate: true),
+            PlannedProjection: VerifiedOriginProjectionContext.ReadPlanned(envelope, request.RulesetId,
+                request.Fingerprint, profile.GetRawText(), construct));
     }
 
     private static JsonElement? OptionalProperty(JsonElement source, string name) =>

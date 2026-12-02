@@ -321,6 +321,39 @@ public sealed class CharacterPresentationService(
             mutationRevisions is not null ? projection.DecisionPrimary : null);
     }
 
+    /// <summary>Compose the same ordinary source inputs against an authorized
+    /// but not yet committed starting Origin. Only the establishment verifier
+    /// supplies this detached plan; it is not used for ordinary presentation.
+    /// The resulting evidence remains bound to the actual precommit revision 0.</summary>
+    internal async Task<NativeClassDecisionPrimarySnapshot?> PrepareInitialDecisionPrimaryAsync(
+        Guid characterId, CharacterEstablishmentRequest request,
+        VerifiedOriginPersistenceCommand command, VerifiedOriginProjectionContext planned,
+        CancellationToken token)
+    {
+        if (command.CharacterId != characterId || command.ExpectedOriginRevision != 0 ||
+            command.ExpectedCharacterRevision != request.ExpectedCharacterRevision ||
+            command.ExpectedDraftRevision != request.ExpectedDraftRevision ||
+            command.Fingerprint != request.Fingerprint || command.RulesetId != request.RulesetId ||
+            planned.CommittedRevision != 1 || planned.Fingerprint != request.Fingerprint ||
+            planned.RulesetId != request.RulesetId || planned.SkillProficiencies is null ||
+            mutationRevisions is null) return null;
+        var build = await buildService.GetAsync(characterId, token);
+        var state = await stateService.GetAsync(characterId, token);
+        if (build.View is not { ReadOnly: false } b || state.View is not { ReadOnly: false } s ||
+            b.MutationRevision != request.ExpectedCharacterRevision || s.MutationRevision != b.MutationRevision)
+            return null;
+        var life = lifeExperiences is null ? null : await lifeExperiences.ReadSavedTrainingAsync(
+            characterId, request.ExpectedCharacterRevision, 0, token);
+        var projection = await NativeCharacterPresentationBridge.ProjectAsync(nativeRulesCoreGateway,
+            b, s, token, hasCommittedOrigin: true, originProjection: planned,
+            committedOriginRevision: 1, savedLifeTraining: life);
+        if (projection.DecisionPrimary is not { TrainingSourcesComplete: true } primary ||
+            primary.Fingerprint != request.Fingerprint || primary.RulesetId != request.RulesetId ||
+            await mutationRevisions.GetRevisionAsync(characterId, token) != request.ExpectedCharacterRevision ||
+            (await origins.GetAsync(characterId, token)).SavedState is not null) return null;
+        return primary with { OriginRevision = 0 };
+    }
+
     // A native-only Biological construction does not require a new creation
     // proof. The stored proposal is immutable and the complete reconstructed
     // profile must match the established profile, including configured grants.

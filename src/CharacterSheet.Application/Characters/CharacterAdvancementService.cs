@@ -238,11 +238,24 @@ public sealed class CharacterAdvancementService(
         }
     }
 
+    internal async Task<CharacterAdvancementPlanView?> ReviewEstablishmentAsync(
+        Guid characterId, CharacterClassAdvancementRequest request,
+        NativeClassDecisionPrimarySnapshot source, CancellationToken token)
+    {
+        var build = await buildService.GetAsync(characterId, token);
+        var state = await stateService.GetAsync(characterId, token);
+        if (build.View is not { ReadOnly: false } b || state.View is not { ReadOnly: false } s ||
+            b.MutationRevision != source.CharacterRevision || s.MutationRevision != b.MutationRevision ||
+            source.CharacterId != characterId || !source.TrainingSourcesComplete) return null;
+        return await BuildPlanAsync(b, s, request, token, source);
+    }
+
     private async Task<CharacterAdvancementPlanView> BuildPlanAsync(
         CharacterBuildView build,
         CharacterStateView? state,
         CharacterClassAdvancementRequest request,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        NativeClassDecisionPrimarySnapshot? establishmentSource = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.PrestigeClassAdvancementEntryId is not null ||
@@ -502,7 +515,7 @@ public sealed class CharacterAdvancementService(
                     JsonNode? response = null;
                     if (classDecisionAuthority is not null && presentation is not null &&
                         state is not null && build.MutationRevision == state.MutationRevision &&
-                        (await presentation.GetAsync(build.CharacterId, cancellationToken)).DecisionPrimary is { } source &&
+                        (establishmentSource ?? (await presentation.GetAsync(build.CharacterId, cancellationToken)).DecisionPrimary) is { } source &&
                         source.CharacterId == build.CharacterId && source.CharacterRevision == state.MutationRevision &&
                         source.Fingerprint == fingerprint && source.RulesetId == rulesetId &&
                         (!advancing || source.TrainingSourcesComplete))
