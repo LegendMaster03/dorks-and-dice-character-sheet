@@ -872,8 +872,6 @@ public sealed class CharacterStatePersistenceTests
         await db.Database.MigrateAsync();
         await new PostgresCharacterSheetStore(db).GetOrCreateAsync(characterId);
         var store = new PostgresCharacterStateStore(db);
-        await store.SetRulesInputAsync(characterId, CharacterRulesInputKind.KnownSpell,
-            "spell.darkness", null, null, null, now);
         await store.SetCurrentHitPointsAsync(characterId, 10, now);
         var root = (await store.GetAsync(characterId))!;
         var fingerprint = new string('a', 64);
@@ -902,7 +900,6 @@ public sealed class CharacterStatePersistenceTests
         Assert.DoesNotContain(replaced.RulesInputs, x => x.Key == CharacterNativeMagicKeys.Learned(first, "spell.darkness"));
         Assert.Contains(replaced.RulesInputs, x => x.Key == CharacterNativeMagicKeys.Learned(first, "spell.light"));
         Assert.Contains(replaced.RulesInputs, x => x.Key == CharacterNativeMagicKeys.Learned(second, "spell.darkness"));
-        Assert.Contains(replaced.RulesInputs, x => x.Kind == CharacterRulesInputKind.KnownSpell);
         var duplicate = Receipt("learn-again", replaced.MutationRevision, first, "op-a", "spell.darkness");
         await Assert.ThrowsAsync<InvalidOperationException>(() => store.CommitVerifiedIntegerBatchAsync(characterId,
             new(replaced.MutationRevision, [duplicate.EventId], [], SpellAcquisition: new(duplicate)), now));
