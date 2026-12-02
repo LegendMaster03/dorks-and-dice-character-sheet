@@ -99,6 +99,12 @@ public interface ICharacterStateStore
         CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("Verified casting history is unavailable.");
 
+    /// <summary>Read the independently revisioned same-character magical
+    /// scope. Null means absent, never an initialized empty snapshot.</summary>
+    Task<CharacterMagicLifecycleState?> GetMagicLifecycleAsync(Guid characterId,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Verified magical lifecycle state is unavailable.");
+
     Task<CharacterSheetRoot?> AddInventoryItemOccurrenceAsync(
         Guid characterId,
         string ruleConceptKey,

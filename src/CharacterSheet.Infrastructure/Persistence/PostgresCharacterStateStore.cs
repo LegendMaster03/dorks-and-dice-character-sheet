@@ -62,6 +62,19 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         return current;
     }
 
+    public async Task<CharacterMagicLifecycleState?> GetMagicLifecycleAsync(Guid characterId,
+        CancellationToken cancellationToken = default)
+    {
+        var rows = await dbContext.Database.SqlQuery<string>(
+            $"""SELECT "Snapshot" AS "Value" FROM character_magic_lifecycle WHERE "CharacterId" = {characterId}""")
+            .ToArrayAsync(cancellationToken);
+        if (rows.Length == 0) return null;
+        var state = CharacterMagicLifecycleState.Decode(rows.Single());
+        if (state.ScopeId != characterId.ToString("D"))
+            throw new InvalidOperationException("Magical lifecycle scope does not match the character.");
+        return state;
+    }
+
     public async Task<CharacterSheetRoot?> SetAdvancementProgressAsync(
         Guid characterId,
         int? value,
@@ -294,7 +307,7 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
             batch.Mutations is null || batch.Mutations.Count > 300 ||
             (batch.HealthInputs?.Count ?? 0) > 300 ||
             batch.Mutations.Count + (batch.HealthInputs?.Count ?? 0) == 0 &&
-                batch.OrdinaryCasting is null && batch.SpellAcquisition is null && batch.MagicCast is null)
+                batch.OrdinaryCasting is null && batch.SpellAcquisition is null && batch.MagicCast is null && batch.MagicLifecycle is null)
             throw new ArgumentException("A bounded verified batch and distinct event IDs are required.", nameof(batch));
 
         // Copy the plan before asynchronous work. Restrict it to exact Set
@@ -340,6 +353,20 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
                 next.Event.State == CharacterMagicCastState.Completed &&
                     batch.OrdinaryCasting is { Expected: null })
                 throw new ArgumentException("Invalid verified cast transaction shape.", nameof(batch));
+        }
+        var lifecycle = batch.MagicLifecycle;
+        string? expectedLifecycle = null;
+        string? nextLifecycle = null;
+        if (lifecycle is not null)
+        {
+            var lifecycleEvents = lifecycle.Validate(characterId);
+            expectedLifecycle = lifecycle.Expected?.Encode();
+            nextLifecycle = lifecycle.Next.Encode();
+            if (lifecycleEvents.Any(id => !events.Contains(id, StringComparer.Ordinal)) ||
+                acquisition is not null ||
+                cast is not null && (cast.Next.Event.State != CharacterMagicCastState.Completed ||
+                    cast.Next.Event.Context.Identity.Fingerprint != lifecycle.Next.Fingerprint))
+                throw new ArgumentException("Magical lifecycle change must bind its events and compatible transaction.", nameof(batch));
         }
         var healthKeys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var change in healthInputs)
@@ -477,6 +504,10 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
             }
         }
 
+        if (lifecycle is not null &&
+            (await GetMagicLifecycleAsync(characterId, cancellationToken))?.Encode() != expectedLifecycle)
+            throw new InvalidOperationException("Magical lifecycle scope changed since evaluation.");
+
         // Check every value against the locked, freshly read aggregate.
         // Current HP and death saves were not previously supported by the
         // single-resource ExpectedValue branch.
@@ -547,9 +578,19 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
                 if (materials.Length > 0)
                     root.ApplyInventoryTransaction(materials.Select(m => new CharacterInventoryConsumption(
                         m.OccurrenceId, m.ExpectedQuantity - m.NextQuantity)).ToArray(), [], changedAt);
-                root.RecordVerifiedStateChange(changedAt);
             }
+            if (cast is not null || lifecycle is not null)
+                root.RecordVerifiedStateChange(changedAt);
             await dbContext.SaveChangesAsync(cancellationToken);
+            if (lifecycle is not null)
+            {
+                var count = expectedLifecycle is null
+                    ? await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                        $"""INSERT INTO character_magic_lifecycle ("CharacterId", "Snapshot") VALUES ({characterId}, {nextLifecycle})""", cancellationToken)
+                    : await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                        $"""UPDATE character_magic_lifecycle SET "Snapshot" = {nextLifecycle} WHERE "CharacterId" = {characterId} AND "Snapshot" = {expectedLifecycle}""", cancellationToken);
+                if (count != 1) throw new InvalidOperationException("Magical lifecycle scope changed before commit.");
+            }
             // The existing PostgreSQL root trigger advances the database
             // revision once, irrespective of the number of aggregate setters.
             foreach (var eventId in events)

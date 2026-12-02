@@ -14,4 +14,5 @@ public sealed record CharacterVerifiedIntegerBatch(
     long? ExpectedOriginRevision = null, bool RequireNoInnateSpellLedger = false,
     CharacterOrdinaryCastingChange? OrdinaryCasting = null,
     CharacterSpellAcquisitionChange? SpellAcquisition = null,
-    CharacterMagicCastChange? MagicCast = null);
+    CharacterMagicCastChange? MagicCast = null,
+    CharacterMagicLifecycleChange? MagicLifecycle = null);
