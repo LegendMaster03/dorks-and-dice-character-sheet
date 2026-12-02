@@ -142,6 +142,14 @@ builder.Services.AddScoped<CharacterRecoveryService>();
 builder.Services.AddScoped<NativeCharacterResourceService>();
 builder.Services.AddScoped<ICompletedRestEvidenceIssuer, SiteCompletedRestEvidenceIssuer>();
 builder.Services.AddScoped<NativeCharacterRestService>();
+builder.Services.AddScoped<SiteNativeMagicPlanClient>();
+builder.Services.AddScoped<SiteNativeMagicAuthority>();
+builder.Services.AddScoped<INativeMagicOwnerAuthority>(services => services.GetRequiredService<SiteNativeMagicAuthority>());
+builder.Services.AddScoped<NativeMagicOwnerService>();
+// The existing non-managed advancement flow must remain usable when no
+// independently trusted gameplay evidence source is installed.
+builder.Services.AddScoped<INativeMagicAdvancementAuthority>(services =>
+    services.GetRequiredService<SiteNativeMagicAuthority>());
 // Explicit table-adjudication option, not a selected global healing policy.
 builder.Services.AddSingleton(new NativeOwnerShortRestPolicy(
     string.Equals(builder.Configuration["CharacterAuthority:AllowOwnerShortRestDeclaration"],

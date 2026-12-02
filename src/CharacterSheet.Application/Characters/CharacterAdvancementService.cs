@@ -141,7 +141,7 @@ public sealed class CharacterAdvancementService(
             if (saved.View is not { ReadOnly: false } state)
                 return new(CharacterAdvancementAccessStatus.ProjectionUnavailable, preview.Plan);
             var managed = (state.RulesInputs ?? []).Any(r => CharacterNativeMagicKeys.IsManaged(r.Key));
-            if (magicAdvancement is not null && !request.ConfigureCurrentLevel)
+            if (magicAdvancement is { IsConfigured: true } && !request.ConfigureCurrentLevel)
             {
                 var build = await buildService.GetAsync(characterId, cancellationToken);
                 if (build.Status != CharacterBuildAccessStatus.Ready || build.View is not { ReadOnly: false } current ||

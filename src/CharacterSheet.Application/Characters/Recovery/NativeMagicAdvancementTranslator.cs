@@ -9,6 +9,7 @@ namespace CharacterSheet.Application.Characters;
 /// No production implementation is registered on this branch.</summary>
 public interface INativeMagicAdvancementAuthority
 {
+    bool IsConfigured => true;
     Task<NativeMagicAdvancementDecision?> PlanAsync(CharacterBuildView build, CharacterStateView state,
         CharacterAdvancementPlanView reviewed, CharacterClassAdvancementRequest request,
         Guid occurrenceId, string eventId, CancellationToken token);
