@@ -946,7 +946,9 @@ def run_browser():
             expect(panel.locator('[data-feature-group="life"]')).to_be_visible()
             # Make the overflow deterministic without fake records or fabricated
             # character grants. The height setting must be honored by the real UI.
-            panel.evaluate("(el) => el.style.setProperty('--dd-primary-tab-max-height', '80px')")
+            # Use a document-level setting so replacement of the panel during
+            # tab changes exercises the same shared configuration.
+            height_style = page.add_style_tag(content=".dd-primary-content { --dd-primary-max-height: 80px; }")
             assert scroll.evaluate("(el) => el.scrollHeight > el.clientHeight"), "Features viewport did not overflow"
             assert search.evaluate("(el) => !el.closest('[data-sheet-scroll]')"), "Toolbar is inside scroll viewport"
             search.fill("Urban Navigation")
@@ -959,8 +961,52 @@ def run_browser():
             search.fill("not-a-real-feature-123")
             expect(panel.get_by_text("No features match these filters.", exact=True)).to_be_visible()
             search.fill("")
+            # Every visible destination uses the same shared scroll body.
+            # Verify a genuine scroll position survives navigation, rather
+            # than just asserting the CSS property is present.
+            expect(scroll).to_have_attribute("data-sheet-scroll-ready", "true")
+            scroll.evaluate("(el) => { el.scrollTop = el.scrollHeight; }")
+            saved_top = scroll.evaluate("(el) => el.scrollTop")
+            assert saved_top > 0
+            tabs = page.locator("[data-sheet-section-tab]").evaluate_all(
+                "(nodes) => nodes.map(node => node.getAttribute('data-sheet-section-tab'))")
+            assert set(tabs) == {"actions", "spells", "inventory", "features", "details", "notes"}, tabs
+            for tab in tabs:
+                if tab == "features":
+                    continue
+                page.locator('[data-sheet-section-tab="' + tab + '"]').click()
+                body = page.locator('[data-sheet-scroll="' + tab + '"]')
+                expect(body).to_be_visible()
+                assert body.evaluate("(el) => getComputedStyle(el).maxHeight") == "80px"
+                assert body.evaluate("(el) => getComputedStyle(el).overflowY") == "auto"
+            page.locator('[data-sheet-section-tab="features"]').click()
+            page.wait_for_function(
+                "(top) => document.querySelector('[data-sheet-scroll=features]')?.scrollTop === top",
+                arg=saved_top)
+            # When the scrollport moves an invoker entirely out of view,
+            # its top-layer card must close rather than float detached.
+            scroll.evaluate("(el) => { el.scrollTop = 0; }")
+            first = panel.locator('[data-feature-key] .dd-feature-row__name').first
+            first.click()
+            opened = panel.locator('[data-floating-card]:popover-open')
+            expect(opened).to_be_visible()
+            scroll.evaluate("(el) => { el.scrollTop = el.scrollHeight; }")
+            assert first.evaluate("(el) => el.getBoundingClientRect().bottom <= el.closest('[data-sheet-scroll]').getBoundingClientRect().top")
+            expect(opened).to_have_count(0)
+            # Search and category persist while navigating away and back.
+            search.fill("Urban Navigation")
+            panel.locator('[data-feature-filter="life"]').click()
+            page.locator('[data-sheet-section-tab="notes"]').click()
+            page.locator('[data-sheet-section-tab="features"]').click()
+            expect(search).to_have_value("Urban Navigation")
+            expect(panel.locator('[data-feature-filter="life"]')).to_have_attribute("aria-pressed", "true")
+            expect(row).to_be_visible()
+            search.fill("")
+            panel.locator('[data-feature-filter="all"]').click()
+            height_style.evaluate("(el) => el.remove()")
             snapshot("functional-e-features-workspace")
             event("features-group-search-card-and-bounded-scroll", True)
+            event("shared-tab-navigation-scroll-and-floating-card-restoration", True)
 
 
 
