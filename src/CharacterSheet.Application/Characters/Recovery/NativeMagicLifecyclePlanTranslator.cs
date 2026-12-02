@@ -42,7 +42,8 @@ public static class NativeMagicLifecyclePlanTranslator
 
     public static NativeMagicLifecycleTranslation Translate(CharacterStateView saved, string fingerprint,
         CharacterMagicLifecycleState? persisted, CharacterMagicLifecycleState evaluatedPrior,
-        IReadOnlyList<VerifiedMagicLifecycleStep> steps, CharacterVerifiedIntegerBatch? enclosing = null)
+        IReadOnlyList<VerifiedMagicLifecycleStep> steps, CharacterVerifiedIntegerBatch? enclosing = null,
+        CharacterMagicPersistentPayload? persistentPayload = null)
     {
         NativeMagicLifecycleTranslation Fail(string reason) => new("unresolved", Reason: reason);
         try
@@ -58,7 +59,10 @@ public static class NativeMagicLifecyclePlanTranslator
                     enclosing.MagicCast is { Next.Event.State: not CharacterMagicCastState.Completed }))
                 return Fail("lifecycle-scope-mismatch");
 
+            if (persistentPayload is not null && enclosing?.MagicCast is null)
+                return Fail("persistent-cast-required");
             var current = evaluatedPrior;
+            bool payloadAttached = false;
             foreach (var step in steps)
             {
                 var command = step.Command;
@@ -70,10 +74,9 @@ public static class NativeMagicLifecyclePlanTranslator
                 if (command.Kind is VerifiedMagicLifecycleKind.Trigger or VerifiedMagicLifecycleKind.Sustain ||
                     command.ActionReceiptId is not null || command.ActionType is not null)
                     return Fail("external-action-or-activation-unavailable");
-                // Establishment from C must also preserve its frozen payload.
-                // Until that composition exists, do not establish an ordinary
-                // cast's ongoing effects from a D occurrence reference alone.
-                if (command.Kind == VerifiedMagicLifecycleKind.Establish && enclosing?.MagicCast is not null)
+                if (command.Kind == VerifiedMagicLifecycleKind.Establish && enclosing?.MagicCast is not null &&
+                    (persistentPayload is null || payloadAttached ||
+                        persistentPayload.OccurrenceId != command.Establishment?.Id))
                     return Fail("persistent-cast-payload-unavailable");
                 var response = step.Response;
                 if (response["status"]?.GetValue<string>() != "resolved" ||
@@ -81,6 +84,22 @@ public static class NativeMagicLifecyclePlanTranslator
                     response["snapshot"]?.Deserialize<CharacterMagicLifecycleState>(Wire) is not { } next ||
                     next.Tick != command.Tick || next.Revision != current.Revision + 1)
                     return Fail("lifecycle-result-unresolved");
+                // D does not carry consumer-owned frozen C payloads.
+                next = next with { PersistentPayloads = current.PersistentPayloads };
+                if (command.Kind == VerifiedMagicLifecycleKind.Establish && persistentPayload is not null)
+                {
+                    var cast = enclosing!.MagicCast!.Next.Event.Context;
+                    var plan = persistentPayload.Plan;
+                    if (plan.CastId != cast.Identity.EventId || plan.SpellId != cast.Identity.SpellId ||
+                        plan.SourceOccurrenceId != cast.Identity.OccurrenceId ||
+                        plan.CasterId != cast.Identity.CasterId || plan.TargetId != cast.Identity.TargetRef ||
+                        plan.ActualTier != cast.Identity.ActualTier || plan.EffectiveTier != cast.EffectiveTier ||
+                        persistentPayload.GrantId != cast.Identity.GrantId ||
+                        persistentPayload.SourceId != cast.SourceId || persistentPayload.FormId != cast.Identity.FormId)
+                        return Fail("persistent-payload-cast-mismatch");
+                    next = next with { PersistentPayloads = current.PersistentPayloads.Append(persistentPayload).ToArray() };
+                    payloadAttached = true;
+                }
                 var added = CharacterMagicLifecycleState.ValidateTransition(current, next);
                 if (added.Length != 1 || next.Receipts[^1] is not { } receipt ||
                     receipt.EventId != command.EventId || receipt.Digest != Digest(command) ||
@@ -101,6 +120,8 @@ public static class NativeMagicLifecyclePlanTranslator
                     return Fail("unexpected-lifecycle-establishment");
                 current = next;
             }
+            if (persistentPayload is not null && !payloadAttached)
+                return Fail("persistent-payload-not-established");
             var change = new CharacterMagicLifecycleChange(persisted, evaluatedPrior, current);
             var events = change.Validate(saved.CharacterId);
             var allEvents = (enclosing?.EventIds ?? []).Concat(events).ToArray();

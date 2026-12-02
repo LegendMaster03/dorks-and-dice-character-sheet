@@ -32,7 +32,7 @@ public static class NativeLocalMagicEffectTranslator
     private static string ChildId(string castId, string targetId, string component) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
             JsonSerializer.Serialize(new[] { castId, targetId, component }))));
-    private static string OutcomeId(string castId, string definitionId) =>
+    internal static string OutcomeId(string castId, string definitionId) =>
         "native-effect:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
             JsonSerializer.Serialize(new[] { castId, definitionId }))));
 

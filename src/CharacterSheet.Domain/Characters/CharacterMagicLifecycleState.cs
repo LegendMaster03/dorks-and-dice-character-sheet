@@ -28,6 +28,10 @@ public sealed record CharacterMagicLifecycleState(string RulesetId, string Finge
     string ScopeId, long Revision, long Tick, CharacterMagicOccurrence[] Occurrences,
     CharacterMagicCapacityBudget[] CapacityBudgets, CharacterMagicLifecycleReceipt[] Receipts)
 {
+    // Keep this outside D's wire shape and semantic digest.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public CharacterMagicPersistentPayload[] PersistentPayloads { get; init; } = [];
+    private sealed record StoredState(CharacterMagicLifecycleState Snapshot, CharacterMagicPersistentPayload[] Payloads);
     private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
     private const int MaxEntries = 100_000;
     private const int MaxBytes = 4 * 1024 * 1024;
@@ -104,6 +108,40 @@ public sealed record CharacterMagicLifecycleState(string RulesetId, string Finge
         catch (JsonException e) { throw new ArgumentException("Invalid magical lifecycle snapshot.", e); }
     }
 
+    public string EncodeStored()
+    {
+        var snapshot = Encode();
+        if (PersistentPayloads is null || PersistentPayloads.Length > Occurrences.Length ||
+            PersistentPayloads.Any(p => p is null) ||
+            !Unique(PersistentPayloads.Select(p => p.OccurrenceId)))
+            throw new ArgumentException("Invalid persistent spell payload associations.");
+        foreach (var payload in PersistentPayloads)
+            payload.Encode(Occurrences.SingleOrDefault(x => x.Id == payload.OccurrenceId)
+                ?? throw new ArgumentException("Persistent payload occurrence is missing."));
+        // Retain the existing snapshot encoding when no payload is present.
+        if (PersistentPayloads.Length == 0) return snapshot;
+        var stored = JsonSerializer.Serialize(new StoredState(this, PersistentPayloads), Wire);
+        if (Encoding.UTF8.GetByteCount(stored) > MaxBytes)
+            throw new ArgumentException("Magical lifecycle snapshot and payloads exceed the storage limit.");
+        return stored;
+    }
+
+    public static CharacterMagicLifecycleState DecodeStored(string encoded)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(encoded);
+            if (!document.RootElement.TryGetProperty("snapshot", out _)) return Decode(encoded);
+            var stored = JsonSerializer.Deserialize<StoredState>(encoded, Wire)
+                ?? throw new ArgumentException("Invalid stored magical lifecycle state.");
+            var state = stored.Snapshot with { PersistentPayloads = stored.Payloads };
+            if (state.EncodeStored() != encoded)
+                throw new ArgumentException("Noncanonical stored magical lifecycle state.");
+            return state;
+        }
+        catch (JsonException e) { throw new ArgumentException("Invalid stored magical lifecycle state.", e); }
+    }
+
     public static string ReceiptId(string eventId) => "native-lifecycle:" +
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(eventId)));
 
@@ -112,13 +150,18 @@ public sealed record CharacterMagicLifecycleState(string RulesetId, string Finge
     public static string[] ValidateTransition(CharacterMagicLifecycleState before,
         CharacterMagicLifecycleState next)
     {
-        before.Encode();
-        next.Encode();
+        before.EncodeStored();
+        next.EncodeStored();
         var added = next.Receipts.Skip(before.Receipts.Length).ToArray();
         if (before.RulesetId != next.RulesetId || before.Fingerprint != next.Fingerprint ||
             before.ScopeId != next.ScopeId || next.Tick < before.Tick ||
             added.Length is < 1 or > 1200 || next.Revision - before.Revision != added.Length ||
             !before.CapacityBudgets.SequenceEqual(next.CapacityBudgets) ||
+            before.PersistentPayloads.Any(p => !next.PersistentPayloads.Any(n =>
+                n.OccurrenceId == p.OccurrenceId &&
+                JsonSerializer.Serialize(n, Wire) == JsonSerializer.Serialize(p, Wire))) ||
+            next.PersistentPayloads.Where(p => !before.PersistentPayloads.Any(o => o.OccurrenceId == p.OccurrenceId))
+                .Any(p => before.Occurrences.Any(o => o.Id == p.OccurrenceId)) ||
             !before.Receipts.SequenceEqual(next.Receipts.Take(before.Receipts.Length)) ||
             before.Occurrences.Any(old =>
             {
@@ -150,12 +193,12 @@ public sealed record CharacterMagicLifecycleChange(CharacterMagicLifecycleState?
 {
     public string[] Validate(Guid characterId)
     {
-        var prior = EvaluatedPrior.Encode();
+        var prior = EvaluatedPrior.EncodeStored();
         if (characterId == Guid.Empty || EvaluatedPrior.ScopeId != characterId.ToString("D") ||
             (Expected is null
                 ? EvaluatedPrior.Revision != 0 || EvaluatedPrior.Occurrences.Length != 0 ||
                     EvaluatedPrior.Receipts.Length != 0
-                : Expected.Encode() != prior))
+                : Expected.EncodeStored() != prior))
             throw new ArgumentException("Magical lifecycle change does not bind the saved scope.");
         return CharacterMagicLifecycleState.ValidateTransition(EvaluatedPrior, Next);
     }

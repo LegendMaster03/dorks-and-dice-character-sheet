@@ -69,7 +69,7 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
             $"""SELECT "Snapshot" AS "Value" FROM character_magic_lifecycle WHERE "CharacterId" = {characterId}""")
             .ToArrayAsync(cancellationToken);
         if (rows.Length == 0) return null;
-        var state = CharacterMagicLifecycleState.Decode(rows.Single());
+        var state = CharacterMagicLifecycleState.DecodeStored(rows.Single());
         if (state.ScopeId != characterId.ToString("D"))
             throw new InvalidOperationException("Magical lifecycle scope does not match the character.");
         return state;
@@ -360,8 +360,22 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         if (lifecycle is not null)
         {
             var lifecycleEvents = lifecycle.Validate(characterId);
-            expectedLifecycle = lifecycle.Expected?.Encode();
-            nextLifecycle = lifecycle.Next.Encode();
+            expectedLifecycle = lifecycle.Expected?.EncodeStored();
+            nextLifecycle = lifecycle.Next.EncodeStored();
+            var payloads = lifecycle.Next.PersistentPayloads.Where(p =>
+                !lifecycle.EvaluatedPrior.PersistentPayloads.Any(o => o.OccurrenceId == p.OccurrenceId)).ToArray();
+            if (payloads.Length > 0 &&
+                (cast is null || cast.Next.Event.State != CharacterMagicCastState.Completed ||
+                    payloads.Any(p => p.Plan.CastId != cast.Next.Event.Context.Identity.EventId ||
+                        p.Plan.SpellId != cast.Next.Event.Context.Identity.SpellId ||
+                        p.GrantId != cast.Next.Event.Context.Identity.GrantId ||
+                        p.Plan.SourceOccurrenceId != cast.Next.Event.Context.Identity.OccurrenceId ||
+                        p.SourceId != cast.Next.Event.Context.SourceId ||
+                        p.FormId != cast.Next.Event.Context.Identity.FormId ||
+                        p.Plan.ActualTier != cast.Next.Event.Context.Identity.ActualTier ||
+                        p.Plan.EffectiveTier != cast.Next.Event.Context.EffectiveTier ||
+                        p.Plan.TargetId != cast.Next.Event.Context.Identity.TargetRef)))
+                throw new ArgumentException("Persistent payload must bind the same completed cast.", nameof(batch));
             if (lifecycleEvents.Any(id => !events.Contains(id, StringComparer.Ordinal)) ||
                 acquisition is not null ||
                 cast is not null && (cast.Next.Event.State != CharacterMagicCastState.Completed ||
@@ -505,7 +519,7 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         }
 
         if (lifecycle is not null &&
-            (await GetMagicLifecycleAsync(characterId, cancellationToken))?.Encode() != expectedLifecycle)
+            (await GetMagicLifecycleAsync(characterId, cancellationToken))?.EncodeStored() != expectedLifecycle)
             throw new InvalidOperationException("Magical lifecycle scope changed since evaluation.");
 
         // Check every value against the locked, freshly read aggregate.

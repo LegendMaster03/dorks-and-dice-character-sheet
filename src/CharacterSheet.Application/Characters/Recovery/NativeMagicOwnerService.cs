@@ -19,6 +19,8 @@ public sealed record NativeCastingIntent(string CastId, string GrantId, string O
 public sealed record NativeAcquisitionAuthorityResult(CharacterSpellAcquisitionReceipt Expected, JsonNode Response);
 public sealed record NativeLocalEffectAuthorityResult(string DefinitionId, string SourceRelease,
     int SourcePage, JsonNode Response, JsonNode? PriorHealth);
+public sealed record NativePersistentEffectAuthorityResult(CharacterMagicLifecycleState EvaluatedPrior,
+    IReadOnlyList<VerifiedMagicLifecycleStep> Steps);
 public sealed record NativeLifecycleAuthorityResult(CharacterMagicLifecycleState EvaluatedPrior,
     VerifiedMagicLifecycleStep Step);
 
@@ -41,6 +43,12 @@ public interface INativeMagicOwnerAuthority
     Task<NativeLocalEffectAuthorityResult?> PlanLocalEffectAsync(NativeMagicOwnerCapabilities authority,
         CharacterStateView saved, CharacterMagicCastContext context,
         VerifiedCastingTransitionInput input, JsonNode stagedCastingResult, CancellationToken token);
+    // Optional supported scope: independently verified C/D establishment
+    // before completion. No default duration or concentration policy.
+    Task<NativePersistentEffectAuthorityResult?> PlanPersistentEffectAsync(NativeMagicOwnerCapabilities authority,
+        CharacterStateView saved, CharacterMagicCastContext context, NativeLocalEffectAuthorityResult effect,
+        CharacterMagicLifecycleState? persisted, CancellationToken token) =>
+        Task.FromResult<NativePersistentEffectAuthorityResult?>(null);
     Task<NativeLifecycleAuthorityResult?> PlanLifecycleAsync(NativeMagicOwnerCapabilities authority,
         CharacterStateView saved, CharacterMagicLifecycleState? persisted,
         string verifiedEventReference, CancellationToken token);
@@ -152,6 +160,9 @@ public sealed class NativeMagicOwnerService(CharacterStateService states, IChara
             var plan = await authority!.PlanCastingAsync(context.Capabilities, context.Saved, input, token);
             if (plan is null) return new("unresolved");
             VerifiedLocalCastingOutcome? outcome = null;
+            NativePersistentEffectAuthorityResult? establishment = null;
+            CharacterMagicPersistentPayload? payload = null;
+            CharacterMagicLifecycleState? persisted = null;
             if (intent.Phase == 2)
             {
                 if (plan["status"]?.GetValue<string>() != "resolved" ||
@@ -166,14 +177,39 @@ public sealed class NativeMagicOwnerService(CharacterStateService states, IChara
                 if (effect is null) return new("effect-unavailable");
                 outcome = NativeLocalMagicEffectTranslator.Translate(context.Saved, cast, effect.DefinitionId,
                     effect.SourceRelease, effect.SourcePage, effect.Response, effect.PriorHealth);
+                if (outcome is null && effect.Response["persistent"] is JsonArray { Count: 1 })
+                {
+                    if (!context.Capabilities.Lifecycle) return new("persistent-effect-unavailable");
+                    persisted = await store.GetMagicLifecycleAsync(characterId, token);
+                    establishment = await authority.PlanPersistentEffectAsync(context.Capabilities, context.Saved,
+                        cast, effect, persisted, token);
+                    if (establishment?.Steps is not { Count: 1 } ||
+                        establishment.Steps[0].Command.Kind != VerifiedMagicLifecycleKind.Establish ||
+                        establishment.Steps[0].Command.Establishment is not { } occurrence)
+                        return new("persistent-effect-unavailable");
+                    payload = NativePersistentMagicEffectTranslator.Translate(context.Saved, cast, effect.DefinitionId,
+                        effect.SourceRelease, effect.SourcePage, effect.Response, occurrence);
+                    if (payload is null) return new("persistent-effect-unresolved");
+                    // Only stage the terminal cast here. The service refuses
+                    // to commit this batch without the D payload composition.
+                    outcome = new(cast, input.ExpectedRevision,
+                        [NativeLocalMagicEffectTranslator.OutcomeId(cast.Identity.EventId, effect.DefinitionId)], []);
+                }
                 if (outcome is null) return new("effect-unresolved");
             }
             var translated = NativeCastingTransitionTranslator.Translate(context.Saved,
                 context.Capabilities.Fingerprint, input, plan, outcome);
-            return translated.Status == "preview"
-                ? new("preview", Preview: translated.Context)
-                : translated.Batch is null ? new("unresolved", Reason: translated.Reason)
-                : await CommitAsync(characterId, translated.Batch, token);
+            if (translated.Status == "preview") return new("preview", Preview: translated.Context);
+            if (translated.Batch is not { } batch) return new("unresolved", Reason: translated.Reason);
+            if (payload is not null)
+            {
+                var composed = NativeMagicLifecyclePlanTranslator.Translate(context.Saved,
+                    context.Capabilities.Fingerprint, persisted, establishment!.EvaluatedPrior,
+                    establishment.Steps, batch, payload);
+                if (composed.Batch is null) return new("unresolved", Reason: composed.Reason);
+                batch = composed.Batch;
+            }
+            return await CommitAsync(characterId, batch, token);
         }
         catch (RulesCoreGatewayException) { return new("casting-unavailable"); }
         catch (NotSupportedException) { return new("casting-unavailable"); }
