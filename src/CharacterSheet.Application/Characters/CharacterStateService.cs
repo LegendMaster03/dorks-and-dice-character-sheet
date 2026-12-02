@@ -273,6 +273,18 @@ public sealed class CharacterStateService(
                 token),
             cancellationToken);
 
+    // No HTTP endpoint accepts a verified batch. A server-side evaluator
+    // must establish source/event evidence before calling this boundary.
+    internal Task<CharacterStateResult> CommitVerifiedIntegerBatchAsync(
+        Guid characterId,
+        CharacterVerifiedIntegerBatch batch,
+        CancellationToken cancellationToken = default) =>
+        MutateAsync(
+            characterId,
+            (changedAt, token) => stateStore.CommitVerifiedIntegerBatchAsync(
+                characterId, batch, changedAt, token),
+            cancellationToken);
+
     public Task<CharacterStateResult> AddInventoryItemOccurrenceAsync(
         Guid characterId,
         string ruleConceptKey,

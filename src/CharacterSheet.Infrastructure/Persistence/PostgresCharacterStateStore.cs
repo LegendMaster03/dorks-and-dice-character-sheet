@@ -227,6 +227,107 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         return root;
     }
 
+    public async Task<CharacterSheetRoot?> CommitVerifiedIntegerBatchAsync(
+        Guid characterId,
+        CharacterVerifiedIntegerBatch batch,
+        DateTimeOffset changedAt,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(batch);
+        if (batch.ExpectedRevision is < 0 or long.MaxValue ||
+            batch.EventIds is null || batch.EventIds.Count is < 1 or > 1200 ||
+            batch.EventIds.Any(id => string.IsNullOrWhiteSpace(id) || id.Length > 160 ||
+                id != id.Trim() || id.Any(char.IsControl)) ||
+            batch.EventIds.Distinct(StringComparer.Ordinal).Count() != batch.EventIds.Count ||
+            batch.Mutations is null || batch.Mutations.Count is < 1 or > 300)
+            throw new ArgumentException("A bounded verified batch and distinct event IDs are required.", nameof(batch));
+
+        // Copy the plan before asynchronous work. Restrict it to exact Set
+        // transitions of already initialized values, not free-form adjustments.
+        var events = batch.EventIds.ToArray();
+        var mutations = batch.Mutations.ToArray();
+        var targets = new HashSet<(CharacterIntegerStateMutationTarget, string?)>();
+        foreach (var mutation in mutations)
+        {
+            if (mutation is null || mutation.Operation != CharacterIntegerStateMutationOperation.Set ||
+                mutation.ExpectedValue is not int expected || expected < 0 || mutation.Amount < 0 ||
+                !Enum.IsDefined(mutation.Target) ||
+                (mutation.Target == CharacterIntegerStateMutationTarget.Resource) != (mutation.ResourceKey is not null))
+                throw new ArgumentException("Verified batch mutations require bounded nonnegative exact Set inputs.", nameof(batch));
+            var key = mutation.ResourceKey is null ? null : CharacterRulesInputKey.Normalize(mutation.ResourceKey);
+            if (!targets.Add((mutation.Target, key)))
+                throw new ArgumentException("A verified batch can set each target only once.", nameof(batch));
+        }
+
+        // Do not reuse possibly stale tracked values. The dedicated operation
+        // must never discard pending changes belonging to another operation.
+        if (dbContext.ChangeTracker.HasChanges())
+            throw new InvalidOperationException("Verified batch requires a clean persistence context.");
+        dbContext.ChangeTracker.Clear();
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var locked = await dbContext.CharacterSheets.FromSqlInterpolated(
+            $"""SELECT * FROM character_sheet_roots WHERE "CharacterId" = {characterId} FOR UPDATE""")
+            .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        if (locked is null) return null;
+
+        // Receipts are character-scoped and survive ordinary state edits.
+        // Reject any repeated event, even if a new revision is supplied.
+        // We do not return stale previously computed state as a new result.
+        var replay = await dbContext.Database.SqlQuery<int>(
+            $"""SELECT 1 AS "Value" FROM character_verified_state_events WHERE "CharacterId" = {characterId} AND "EventId" = ANY({events}) LIMIT 1""")
+            .ToArrayAsync(cancellationToken);
+        if (replay.Length != 0)
+            throw new InvalidOperationException("A verified state event was already committed.");
+        if (locked.MutationRevision != batch.ExpectedRevision)
+            throw new InvalidOperationException("Character state changed since the operation was evaluated.");
+
+        var root = await GetTrackedAsync(characterId, cancellationToken);
+        if (root is null || root.MutationRevision != batch.ExpectedRevision)
+            throw new InvalidOperationException("Character state changed since the operation was evaluated.");
+
+        // Check every value against the locked, freshly read aggregate.
+        // Current HP and death saves were not previously supported by the
+        // single-resource ExpectedValue branch.
+        foreach (var mutation in mutations)
+        {
+            int? actual = mutation.Target switch
+            {
+                CharacterIntegerStateMutationTarget.CurrentHitPoints => root.CurrentHitPoints,
+                CharacterIntegerStateMutationTarget.DeathSaveSuccesses => root.DeathSaveSuccesses,
+                CharacterIntegerStateMutationTarget.DeathSaveFailures => root.DeathSaveFailures,
+                CharacterIntegerStateMutationTarget.Resource => root.RulesInputs.SingleOrDefault(input =>
+                    input.Kind == CharacterRulesInputKind.Resource &&
+                    input.Key == CharacterRulesInputKey.Normalize(mutation.ResourceKey!))?.IntegerValue,
+                _ => null
+            };
+            if (actual != mutation.ExpectedValue)
+                throw new InvalidOperationException("A verified state target changed since the operation was evaluated.");
+        }
+
+        try
+        {
+            root.ApplyIntegerStateMutations(mutations, changedAt);
+            await dbContext.SaveChangesAsync(cancellationToken);
+            // The existing PostgreSQL root trigger advances the database
+            // revision once, irrespective of the number of aggregate setters.
+            foreach (var eventId in events)
+                await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                    $"""INSERT INTO character_verified_state_events ("CharacterId", "EventId", "CreatedAt") VALUES ({characterId}, {eventId}, {changedAt})""",
+                    cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            // Disposal rolls back the SQL transaction; discard failed staged
+            // EF state so a later operation cannot publish it.
+            dbContext.ChangeTracker.Clear();
+            throw;
+        }
+
+        dbContext.ChangeTracker.Clear();
+        return await GetAsync(characterId, cancellationToken);
+    }
+
     public async Task<CharacterSheetRoot?> AddInventoryItemOccurrenceAsync(
         Guid characterId,
         string ruleConceptKey,
