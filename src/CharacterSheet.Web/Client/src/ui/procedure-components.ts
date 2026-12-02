@@ -309,7 +309,9 @@ function renderSpellcastingResources(
         detail.append(createElement("h4", undefined, resource.label));
         if (!configured && resource.maximum !== undefined) {
             detail.append(createElement("span", "dd-routine-meta",
-                "Balance not initialized. Set a starting balance or initialize to the displayed capacity."));
+                resource.readOnlyPreview
+                    ? "Balance not initialized. Verified resource initialization is unavailable."
+                    : "Balance not initialized. Set a starting balance or initialize to the displayed capacity."));
         }
 
         if (resource.recoveryProcedureKey !== undefined) {
@@ -319,7 +321,11 @@ function renderSpellcastingResources(
                 `Recovery: ${resource.recoveryProcedureKey}`));
         }
 
-        if (control.readOnly !== true && control.onSetResource !== undefined) {
+        if (resource.readOnlyPreview) {
+            detail.append(createElement("span", "dd-routine-meta",
+                "Read-only Rules Core preview. Verified expenditure and recovery are not available."));
+        }
+        if (!resource.readOnlyPreview && control.readOnly !== true && control.onSetResource !== undefined) {
             const editor = createElement("div", "dd-spellcasting-profile__resource-editor");
             const input = createElement("input", "dd-sheet-screen__input");
             input.type = "number";
