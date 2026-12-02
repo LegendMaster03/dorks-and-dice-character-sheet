@@ -1,15 +1,14 @@
 namespace CharacterSheet.Domain.Characters;
 
 /// <summary>
-/// Source-scoped recorded spell selections use the existing owned rule-input
-/// store. They are choices, not proof of learned entitlement. A verified
-/// casting transaction must establish the applicable canonical grant separately.
+/// Source-scoped acquired spells use the existing KnownSpell flag in the
+/// owned rule-input store. Their active acquisition receipts establish
+/// provenance; current casting entitlement is independently resolved.
 /// </summary>
 public static class CharacterNativeMagicKeys
 {
     public const string LearnedPrefix = "native-spell.learned.";
     public const string HighTierMask = "native-magic.high-tier-mask";
-    public const string Selected = "selected";
 
     public static bool IsLearned(string? key) => key?.Trim().StartsWith(
         LearnedPrefix, StringComparison.OrdinalIgnoreCase) == true;
