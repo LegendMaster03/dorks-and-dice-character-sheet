@@ -226,7 +226,7 @@ public sealed class CharacterRulesProjectionRequestBuilderTests
         Assert.Equal(["condition.enlarged"], request.ConditionKeys);
         Assert.Equal(["item.long-sword"], request.ItemConceptKeys);
         Assert.Equal(["item.long-sword"], request.EquippedItemConceptKeys);
-        Assert.Equal(["spell.magic-missile"], request.KnownSpellConceptKeys);
+        Assert.Null(request.KnownSpellConceptKeys); // Retired manual records are not native spell evidence.
         Assert.Equal(4, request.CompetencyRanks!["skill.climb"]);
         Assert.Equal(
             "spell-points",
