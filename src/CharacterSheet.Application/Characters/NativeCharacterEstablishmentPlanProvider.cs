@@ -253,6 +253,20 @@ public sealed class NativeCharacterEstablishmentPlanProvider(
                 deferred.AddRange(reviewed.DeferredContent);
                 if (reviewed.Issues.Count == 0 && participants.Count == 0)
                     issues.Add("mandatory-life-experiences-plan-missing");
+                if (reviewed.Issues.Count == 0 && participants.Count > 0)
+                {
+                    var sourcePlans = participants.Where(p => p.ParticipantId ==
+                        NativeLifeExperienceEstablishmentVerifier.ParticipantId).ToArray();
+                    var projection = initialDecisionPrimary?.TrainingProjection;
+                    if (initialDecisions is not null && classes.Length == 1 &&
+                        reviewedClasses.TryGetValue(classes[0].Id, out var reviewedClass))
+                        projection = reviewedClass.ClassDecisionResponse?["result"]?["projection"];
+                    if (initialDecisionPrimary is null || sourcePlans.Length != 1 ||
+                        NativeLifeExperienceEstablishmentVerifier.ReadParticipant(sourcePlans[0]) is not { } sourcePlan ||
+                        !NativeEstablishmentTrainingVerification.Matches(initialDecisionPrimary, sourcePlan,
+                            request, id, projection))
+                        issues.Add("whole-character-training-composition-unverified");
+                }
             }
 
             // Participate only in the existing aggregate creation workflow.

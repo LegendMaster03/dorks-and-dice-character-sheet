@@ -18,7 +18,8 @@ public sealed record NativeClassDecisionContext(Guid CharacterId, long Character
 /// Incomplete source training is not acquisition-time evidence.</summary>
 public sealed record NativeClassDecisionPrimarySnapshot(Guid CharacterId, long CharacterRevision,
     long OriginRevision, string RulesetId, string Fingerprint, JsonElement Primary,
-    bool TrainingSourcesComplete);
+    bool TrainingSourcesComplete, JsonNode? TrainingProjection = null,
+    JsonNode? LifeTraining = null);
 
 public interface INativeClassDecisionAuthority
 {

@@ -658,9 +658,14 @@ public static class NativeCharacterPresentationBridge
                 savedSourceResult?["unresolvedTrainingTargetIds"];
             var completeLife = !lifeExperiencePending || pendingTraining is JsonArray { Count: 0 };
             var completeOrigin = !hasCommittedOrigin || originProjection?.SkillProficiencies is not null;
-            var completeTraining = composeSourceSkills && composeSourceCompetencies && completeLife && completeOrigin;
+            var completeTraining = composeSourceSkills && composeSourceCompetencies && completeLife && completeOrigin &&
+                (savedSourceResult?["resolvedTrainingGrants"] is not JsonArray rawGrants ||
+                    rawGrants.Count == sourceGrants.Length) &&
+                (originProjection?.SkillProficiencies is null ||
+                    originProjection.SkillProficiencies.Count == originSkillGrants.Length);
             decisionPrimary = new(build.CharacterId, decisionRevision, committedOriginRevision ?? 0,
-                rulesetId, fingerprint, request, completeTraining);
+                rulesetId, fingerprint, request, completeTraining,
+                projection.DeepClone(), savedSourceResult?["resolvedTrainingGrants"]?.DeepClone());
         }
         // A Core-discovered track may require independently verified receipt
         // restoration. Only replace the whole ordinary projection with the

@@ -8,7 +8,7 @@ namespace CharacterSheet.Application.Characters;
 /// <summary>
 /// Bridges the independently verified Life Experiences source plan to the
 /// aggregate establishment boundary. A source plan is not a whole-character
-/// training composition; the latter remains a mandatory unresolved dependency.
+/// training composition; the aggregate verifier must independently verify that composition.
 /// </summary>
 public sealed class NativeLifeExperienceEstablishmentVerifier(CharacterLifeExperienceNativePlans plans)
     : IEstablishmentLifeExperienceVerifier
@@ -51,10 +51,9 @@ public sealed class NativeLifeExperienceEstablishmentVerifier(CharacterLifeExper
         if (!Matches(grant, characterId, request) || !grant.TryReadGrants(out _))
             return new(["life-experiences-grant-binding-conflict"], [], []);
 
-        // Native verified-plan covers the two Life Experiences sources only.
-        // Until prospective whole-character composition is independently
-        // authorized, do not claim that all establishment requirements passed.
-        return new(["whole-character-training-composition-unverified"], [CreateParticipant(grant)], []);
+        // This is source-only success. The aggregate verifier independently
+        // requires exact whole-character training evidence before committing.
+        return new([], [CreateParticipant(grant)], []);
     }
 
     public static bool Matches(VerifiedLifeExperienceGrantPlan plan, Guid characterId,
