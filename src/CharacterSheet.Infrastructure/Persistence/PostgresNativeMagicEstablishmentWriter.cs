@@ -25,7 +25,7 @@ public sealed class PostgresNativeMagicEstablishmentWriter(TimeProvider clock) :
             root.AdvancementEntries.Single() is not { Kind: CharacterAdvancementKind.Class, Level: 1, Ordinal: 0 } track ||
             track.Id != plan.EarnedLevel.OccurrenceId || track.RuleConceptKey != plan.EarnedLevel.ClassId ||
             root.RulesInputs.Any(r => CharacterOrdinaryCastingState.IsManagedOrLegacy(r.Key) ||
-                CharacterNativeMagicKeys.IsLearned(r.Key))) return false;
+                r.Kind == CharacterRulesInputKind.KnownSpell || CharacterNativeMagicKeys.IsLearned(r.Key))) return false;
         var existing = await db.Database.SqlQuery<int>(
             $"""SELECT 1 AS "Value" FROM character_verified_state_events WHERE "CharacterId" = {characterId} AND ("EventId" = {plan.EarnedLevel.EventId} OR "EarnedClassLevel" IS NOT NULL OR "SpellAcquisition" IS NOT NULL) LIMIT 1""")
             .ToArrayAsync(cancellationToken);
