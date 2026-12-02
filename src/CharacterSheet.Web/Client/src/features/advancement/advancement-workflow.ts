@@ -289,9 +289,8 @@ export function createAdvancementWorkflow(
             ...state.inventoryItemOccurrences
                 .filter(value => value.ruleConceptKey !== null)
                 .map(value => ({ id: value.id, conceptKey: value.ruleConceptKey! })),
-            ...(state.rulesInputs ?? [])
-                .filter(value => value.kind === "knownSpell")
-                .map(value => ({ id: value.id, conceptKey: value.key })),
+            ...Array.from(new Set((state.magicDisplay?.acquisitions ?? []).map(value => value.spellId)))
+                .map(conceptKey => ({ id: "acquired-spell:" + conceptKey, conceptKey })),
             ...(state.conditions ?? [])
                 .filter(value => value.ruleConceptKey !== null)
                 .map(value => ({ id: value.id, conceptKey: value.ruleConceptKey! }))
