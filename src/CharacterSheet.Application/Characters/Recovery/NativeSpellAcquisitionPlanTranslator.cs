@@ -75,7 +75,8 @@ public static class NativeSpellAcquisitionPlanTranslator
                     !decisions.Add(new(occurrence.ToString("D"), spell)))
                     return null;
             }
-            if (active.Any(a => !decisions.Contains(new(a.OccurrenceId.ToString("D"), a.SpellId!))) ||
+            if (decisions.Count != active.Count ||
+                active.Any(a => !decisions.Contains(new(a.OccurrenceId.ToString("D"), a.SpellId!))) ||
                 !SetMatches(decisions, response["previousDecisions"]) ||
                 !SetMatches(active.Select(ToAcquired), before["acquired"]) ||
                 !SetMatches(nextActive.Select(ToAcquired), after["acquired"]) ||
@@ -93,12 +94,11 @@ public static class NativeSpellAcquisitionPlanTranslator
                 var removed = active.Single(a => a.EventId == prior);
                 decisions.Remove(new(removed.OccurrenceId.ToString("D"), removed.SpellId!));
             }
-            bool alreadyRecorded = false;
-            if (expected.SpellId is { } newSpell)
-                alreadyRecorded = !decisions.Add(new(expected.OccurrenceId.ToString("D"), newSpell));
+            if (expected.SpellId is { } newSpell &&
+                !decisions.Add(new(expected.OccurrenceId.ToString("D"), newSpell))) return null;
             if (!SetMatches(decisions, response["nextDecisions"])) return null;
             return new(expected.ExpectedRevision, [expected.EventId], [],
-                SpellAcquisition: new(expected, alreadyRecorded));
+                SpellAcquisition: new(expected));
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentException or
             FormatException or OverflowException)
