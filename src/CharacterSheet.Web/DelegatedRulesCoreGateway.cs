@@ -48,6 +48,11 @@ public sealed class DelegatedRulesCoreGateway(
         SendJsonAsync<JsonArray>(HttpMethod.Post, "/api/mechanics/v1/advancements/eligibility/batch",
             JsonContent.Create(request, options: JsonOptions), cancellationToken);
 
+    public Task<JsonNode> PreviewNativeSpellcastingAsync(
+        JsonElement request, CancellationToken cancellationToken = default) =>
+        SendJsonAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/characters/spells/preview",
+            JsonContent.Create(request, options: JsonOptions), cancellationToken);
+
     public Task<JsonNode> ProjectNativeCharacterAsync(
         JsonElement request, CancellationToken cancellationToken = default) =>
         SendJsonAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/characters/project",

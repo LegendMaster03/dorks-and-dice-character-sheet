@@ -376,6 +376,11 @@ public sealed class CharacterStateService(
         CancellationToken cancellationToken = default)
     {
         RejectSystemOwnedRulesInput(kind, key);
+        if (CharacterNativeMagicKeys.IsLearned(key) &&
+            (kind?.Trim() != CharacterRulesInputKinds.Choice ||
+             !CharacterNativeMagicKeys.TryReadLearned(key?.Trim().ToLowerInvariant(),
+                 out _, out _) || textValue != CharacterNativeMagicKeys.Selected))
+            throw new ArgumentException("A recorded native spell choice requires an exact source occurrence and canonical spell identity.");
         // The native owner-facing state API must not create new retired training
         // records. Deletion remains available for old records; the generic
         // storage model and historical profile contracts are not changed.

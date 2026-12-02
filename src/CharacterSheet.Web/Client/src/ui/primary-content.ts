@@ -34,7 +34,8 @@ export function renderPrimaryContent(
     structuralEditing: boolean,
     readOnly: boolean,
     mechanics: CharacterMechanicsView | null,
-    handlers: CharacterSheetHandlers
+    handlers: CharacterSheetHandlers,
+    characterId?: string
 ): HTMLElement {
     const card = createElement("section", "dd-primary-content");
     const nav = createElement("nav", "dd-primary-nav");
@@ -106,11 +107,27 @@ export function renderPrimaryContent(
     panel.setAttribute("role", "tabpanel");
     panel.setAttribute("aria-labelledby", `dd-sheet-tab-${definition.id}`);
     panel.setAttribute("data-sheet-section", definition.id);
-    panel.append(createElement("h2", "dd-primary-content__title", definition.label));
+    const header = createElement("div", "dd-primary-content__header");
+    header.append(createElement("h2", "dd-primary-content__title", definition.label));
+    const body = createElement("div", "dd-primary-content__scroll");
+    body.setAttribute("data-sheet-scroll", definition.id);
+    body.setAttribute("role", "region");
+    body.setAttribute("aria-label", definition.label + " content");
+    body.tabIndex = 0;
+    const character = characterId ?? routine.state?.characterId ?? builder.build?.characterId;
+    if (character) body.setAttribute("data-sheet-scroll-character", character);
+    // A temporary loading/error placeholder is not the character's scroll
+    // destination. The application restores saved view state on ready renders.
+    const ready = definition.id === "features" ? mechanics !== null && builder.status === "ready"
+        : definition.id === "actions" ? mechanics !== null
+        : definition.id === "spells" ? mechanics !== null && routine.status === "ready"
+        : routine.status === "ready";
+    body.setAttribute("data-sheet-scroll-ready", String(ready));
+    panel.append(header, body);
 
     switch (definition.id) {
         case "details":
-            panel.append(
+            body.append(
                 renderBackgroundIdentity(builder),
                 renderProfileSection(
                     routine,
@@ -119,23 +136,25 @@ export function renderPrimaryContent(
                     mechanics?.characterMetadata));
             break;
         case "notes":
-            panel.append(renderNotesSection(routine, readOnly, handlers.routine));
+            body.append(renderNotesSection(routine, readOnly, handlers.routine));
             break;
         case "inventory":
-            panel.append(renderInventorySection(
+            body.append(renderInventorySection(
                 routine,
                 readOnly,
                 handlers.routine,
-                mechanics?.inventory));
+                mechanics?.inventory,
+                header));
             break;
         case "features":
-            panel.append(renderFeaturesSection(
+            body.append(renderFeaturesSection(
                 builder,
                 structuralEditing,
                 readOnly,
                 mechanics?.features,
                 mechanics?.ruleChoices,
-                handlers.feats));
+                handlers.feats,
+                header));
             break;
         case "actions": {
             const presentation = createElement("div", "dd-action-workflows");
@@ -145,7 +164,8 @@ export function renderPrimaryContent(
                     coverageStatus: mechanics?.actionProjectionStatus,
                     readOnly: readOnly || structuralEditing || routine.status !== "ready" || routine.state === null,
                     resourceMutationPending: routine.mutation !== undefined && routine.mutation !== null,
-                    onSpendResource: handlers.rules.spendResource
+                    onSpendResource: handlers.rules.spendResource,
+                    toolbarHost: header
                 }),
                 renderChecksAndProceduresPresentation(
                     mechanics?.checks,
@@ -155,12 +175,12 @@ export function renderPrimaryContent(
                     handlers.harvestingCrafting,
                     readOnly));
             }
-            panel.append(presentation);
+            body.append(presentation);
             break;
         }
         case "spells": {
             const presentation = createElement("div", "dd-spell-workflows");
-            if (routine.state) presentation.setAttribute("data-spells-character", routine.state.characterId);
+            if (routine.state) panel.setAttribute("data-spells-character", routine.state.characterId);
             const profiles = mechanics?.spellcastingProfiles;
             const innate = profiles?.filter(profile => profile.key.startsWith("innate.")) ?? [];
             const levelResources = routine.status === "ready" && routine.state !== null
@@ -192,14 +212,15 @@ export function renderPrimaryContent(
                     innate,
                     levelResources,
                     innateUsageTargets,
-                    innateManagement));
+                    innateManagement,
+                    header));
             if (innateManagement && handlers.renderInnateLedger)
                 innateManagement.append(handlers.renderInnateLedger(innate, readOnly || routine.state?.readOnly !== false, innateUsageTargets));
-            panel.append(presentation);
+            body.append(presentation);
             break;
         }
         default:
-            panel.append(
+            body.append(
                 createElement(
                     "h3",
                     "dd-primary-content__empty-title",

@@ -43,6 +43,10 @@ public interface INativeRulesCoreGateway
     Task<JsonNode> ProjectNativeCharacterAsync(
         JsonElement request, CancellationToken cancellationToken);
 
+    // Detached read-only casting preview. No saved-state authorization.
+    Task<JsonNode> PreviewNativeSpellcastingAsync(JsonElement request, CancellationToken cancellationToken) =>
+        Task.FromException<JsonNode>(new RulesCoreGatewayException("Native spellcasting preview is unsupported."));
+
     // These operations require trusted server-owned input; the full state and
     // training routes also require independently configured authority providers.
     Task<JsonNode> ProjectNativeEffectiveStateBaselineAsync(JsonElement request, CancellationToken cancellationToken) =>

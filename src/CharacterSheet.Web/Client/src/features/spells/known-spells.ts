@@ -163,7 +163,8 @@ export function renderKnownSpellsSection(
     innateProfiles: readonly SpellcastingProfileView[] = [],
     levelResources: ReadonlyMap<number, readonly HTMLElement[]> = new Map(),
     innateUsageTargets?: Map<string, HTMLElement>,
-    innateManagement?: HTMLElement
+    innateManagement?: HTMLElement,
+    toolbarHost?: HTMLElement
 ): HTMLElement {
     const section = createElement("section", "dd-known-spells dd-spell-list");
     section.append(createElement("h3", "dd-known-spells__title", "Spells"));
@@ -193,7 +194,7 @@ export function renderKnownSpellsSection(
         toolbar.append(manage);
     }
     if (innateManagement) toolbar.append(innateManagement);
-    section.append(toolbar);
+    (toolbarHost ?? section).append(toolbar);
     if (routine.spellChooser.kind === "open" && editable) section.append(renderSpellChooser(routine, handlers));
     const entries: SpellEntry[] = known.map(input => {
         const reference = routine.references[input.id] ?? { status: "loading" as const, conceptKey: input.key };
@@ -300,7 +301,8 @@ export function renderKnownSpellsSection(
         content.append(block);
         views.push({ group, block, hasResources: resources.length > 0, rows });
     }
-    section.append(filters, content, empty,
+    (toolbarHost ?? section).append(filters);
+    section.append(content, empty,
         createElement("p", "dd-routine-meta", "Attack, save, and damage types are reference facts. Character-specific values and casting execution require resolved mechanics."));
     return section;
 }
