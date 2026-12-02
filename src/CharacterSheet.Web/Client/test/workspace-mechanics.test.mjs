@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { renderCharacterWorkspace } from "../.test-dist/ui/sheet.js";
-import { createKnownSpellWorkflow } from "../.test-dist/features/spells/known-spell-workflow.js";
 import { renderInnateLedger } from "../.test-dist/features/spells/innate-ledger.js";
 import { ordinaryCheckTargets, renderContextualCheck, taskCheckEntries } from "../.test-dist/features/checks/ordinary-checks.js";
 
@@ -145,7 +144,6 @@ const routine = (
     },
     references,
     inventoryChooser: { kind: "closed" },
-    spellChooser: { kind: "closed" },
     conditionChooser: { kind: "closed" },
     mutation: null
 });
@@ -327,18 +325,10 @@ test("primary section tabs expose compact overview data for large desktop layout
     currentRoutine.state.notes = [
         { id: "note-1", content: "Fixture", createdAt: "now", updatedAt: "now" }
     ];
-    currentRoutine.state.rulesInputs = [
-        {
-            id: "knownSpell:fixture",
-            kind: "knownSpell",
-            key: "spell.fixture",
-            integerValue: null,
-            booleanValue: null,
-            textValue: null,
-            createdAt: "now",
-            updatedAt: "now"
-        }
-    ];
+    currentRoutine.state.magicDisplay = { status: "resolved", acquisitions: [
+        { spellId: "spell.fixture", occurrenceId: "source", classId: "class.fixture",
+            classLevel: 1, eventId: "learn-fixture" }
+    ], occurrences: [], gameTick: null };
 
     const rendered = render("actions", {
         actions: [{ key: "action.fixture", name: "Fixture Action" }],
@@ -354,7 +344,7 @@ test("primary section tabs expose compact overview data for large desktop layout
 
     const summary = section => byAttribute(nav, "data-sheet-section-summary", section)[0];
     assert.match(visibleText(summary("actions")), /1 action · 2 workflows/);
-    assert.match(visibleText(summary("spells")), /1 known spell · 1 casting profile/);
+    assert.match(visibleText(summary("spells")), /1 acquired spell · 1 casting profile/);
     assert.match(visibleText(summary("inventory")), /1 entry · 1 equipped/);
     assert.match(visibleText(summary("features")), /1 feature/);
     assert.match(visibleText(summary("notes")), /1 note/);
@@ -1298,60 +1288,30 @@ test("Inventory carrying, components, procedures, and crafting render only when 
     assert.doesNotMatch(visibleText(sparse), /Carrying & Load/);
 });
 
-test("Known Spells renders Character-owned spell concepts and delegates add/remove without prepared state", () => {
-    let removed = null;
-    const knownSpellId = "known-spell-input";
-    const currentRoutine = routine([], {
-        [knownSpellId]: resolvedItem("spell.magic-missile", "Magic Missile")
-    }, false);
-    currentRoutine.state.rulesInputs = [{
-        id: knownSpellId,
-        kind: "knownSpell",
-        key: "spell.magic-missile",
-        integerValue: null,
-        booleanValue: null,
-        textValue: null,
-        createdAt: "now",
-        updatedAt: "now"
-    }];
-    currentRoutine.references[knownSpellId] = {
-        status: "resolved",
-        conceptKey: "spell.magic-missile",
-        rule: {
-            id: "spell.magic-missile",
-            name: "Magic Missile",
-            kind: "spell"
-        }
+test("Spells renders receipt-backed canonical references without manual mutation controls", () => {
+    const current = routine([], {}, false);
+    current.state.magicDisplay = { status: "resolved", acquisitions: [
+        { spellId: "spell.magic-missile", occurrenceId: "source-1", classId: "class.fixture",
+            classLevel: 1, eventId: "learn-missile" },
+        { spellId: "spell.magic-missile", occurrenceId: "source-2", classId: "class.other",
+            classLevel: 2, eventId: "learn-other" }
+    ], occurrences: [], gameTick: null };
+    current.state.rulesInputs = [{ id: "old", kind: "knownSpell", key: "spell.darkness" }];
+    current.references["acquired-spell:spell.magic-missile"] = {
+        status: "resolved", conceptKey: "spell.magic-missile",
+        rule: { id: "spell.magic-missile", name: "Magic Missile", kind: "spell" }
     };
-    const spellHandlers = {
-        ...handlers,
-        spells: {
-            ...handlers.spells,
-            remove(conceptKey) { removed = conceptKey; }
-        }
-    };
-    const rendered = renderCharacterWorkspace(
-        character,
-        builder,
-        currentRoutine,
-        "spells",
-        false,
-        "view",
-        guidedBuilder,
-        null,
-        { spellcastingProfiles: [] },
-        spellHandlers
-    );
-
-    const spell = byAttribute(rendered, "data-known-spell-key", "spell.magic-missile")[0];
-    assert.ok(spell);
-    assert.match(visibleText(spell), /Magic Missile/);
-    assert.doesNotMatch(visibleText(rendered), /Prepared Spells/i);
-    const remove = byTag(spell, "button").find(button => button.textContent === "Remove");
-    assert.ok(remove);
-    remove.dispatchEvent({ type: "click" });
-    assert.equal(removed, "spell.magic-missile");
+    const rendered = renderCharacterWorkspace(character, builder, current, "spells", false, "view",
+        guidedBuilder, null, { spellcastingProfiles: [] }, handlers);
+    const spells = byAttribute(rendered, "data-known-spell-key", "spell.magic-missile");
+    assert.equal(spells.length, 1);
+    assert.match(visibleText(spells[0]), /Magic Missile/);
+    assert.match(visibleText(spells[0]), /learn-missile/);
+    assert.match(visibleText(spells[0]), /learn-other/);
+    assert.equal(byAttribute(rendered, "data-known-spell-key", "spell.darkness").length, 0);
+    assert.equal(byTag(rendered, "button").some(button => ["Manage Spells", "Remove", "Add"].includes(button.textContent)), false);
 });
+
 
 test("spellcasting profiles keep independent resource systems and runtime resources", () => {
     const supplied = render("spells", {
@@ -2472,13 +2432,13 @@ test("Spells tab groups known references and innate entitlements with native det
         ["spell.magic-missile", "Magic Missile", { level: 1, castingTime: "Action", range: "120 feet", components: "V, S", sourceRelease: "srd-5.2.1", damageTypes: ["force"] }],
         ["spell.unknown", "Unknown Spell", undefined]
     ];
-    current.state.rulesInputs = spells.map(([key, name, spellPresentation], index) => {
-        const id = "spell-ref-" + index;
-        current.references[id] = { status: "resolved", conceptKey: key,
-            rule: { id: key, name, kind: "spell", spellPresentation } };
-        return { id, key, kind: "knownSpell", integerValue: null, textValue: null, booleanValue: null,
-            createdAt: "now", updatedAt: "now" };
-    });
+    current.state.magicDisplay = { status: "resolved", occurrences: [], gameTick: null,
+        acquisitions: spells.map(([key, name, spellPresentation], index) => {
+            current.references["acquired-spell:" + key] = { status: "resolved", conceptKey: key,
+                rule: { id: key, name, kind: "spell", spellPresentation } };
+            return { spellId: key, occurrenceId: "source-" + index, classId: "class.fixture",
+                classLevel: 1, eventId: "learn-" + index };
+        }) };
     const rendered = renderCharacterWorkspace(character, builder, current, "spells", false, "view",
         guidedBuilder, null, { spellcastingProfiles: [
             { key: "native.pact-magic", label: "Pact Magic",
@@ -2575,44 +2535,6 @@ test("Ordinary spell slots are shown exactly once in their level headers, even w
     byAttribute(rendered, "data-spell-filter", "2")[0].dispatchEvent({ type: "click" });
     assert.equal(first.hidden, true);
     assert.equal(second.hidden, false);
-});
-
-test("Spell management exposes additional catalog pages even when the current page is already recorded", () => {
-    const current = routine([], {}, false);
-    current.spellChooser = { kind: "open", status: "ready", query: "spell", results: [], total: 250, offset: 100 };
-    const requests = [];
-    const rendered = renderCharacterWorkspace(character, builder, current, "spells", false, "view",
-        guidedBuilder, null, { spellcastingProfiles: [{ key: "native.pact-magic", label: "Pact Magic" }] },
-        { ...handlers, spells: { ...handlers.spells, search: (...args) => requests.push(args) } });
-    assert.match(visibleText(rendered), /Catalog matches 101–200 of 250/);
-    assert.match(visibleText(rendered), /All spells on this page are already recorded/);
-    byTag(rendered, "button").find(b => b.textContent === "Next").dispatchEvent({ type: "click" });
-    byTag(rendered, "button").find(b => b.textContent === "Previous").dispatchEvent({ type: "click" });
-    assert.deepEqual(requests, [["spell", 200], ["spell", 0]]);
-});
-
-
-test("A completed spell save does not close a subsequently opened spell chooser", async () => {
-    const current = routine([], {}, false);
-    current.spellChooser = { kind: "open", status: "ready", query: "", results: [
-        { id: "spell.acid-splash", kind: "spell", name: "Acid Splash" }
-    ] };
-    const actions = [];
-    let finish;
-    const workflow = createKnownSpellWorkflow({
-        getState: () => ({ routine: current }),
-        dispatch: action => { actions.push(action); }
-    }, {
-        set: () => new Promise(resolve => { finish = resolve; })
-    }, {});
-    const saving = workflow.add(current.state.characterId, "spell.acid-splash");
-    assert.equal(typeof finish, "function");
-    // The routine reducer closes the original chooser on successful persistence;
-    // the user reopens it before reference/projection refresh returns.
-    current.spellChooser = { kind: "open", status: "ready", query: "magic missile", results: [] };
-    finish(true);
-    await saving;
-    assert.equal(actions.some(action => action.type === "spell-chooser-closed"), false);
 });
 
 test("Innate usage controls are assigned to the corresponding unique spell row", () => {
