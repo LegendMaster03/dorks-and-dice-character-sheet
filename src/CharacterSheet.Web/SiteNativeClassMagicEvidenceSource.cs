@@ -83,11 +83,9 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
         if (!authority.Acquisition || !AcquisitionConfigured || OpenAccess is not bool open) return null;
         var build = await builds.GetAsync(saved.CharacterId, token);
         if (build.Status != CharacterBuildAccessStatus.Ready || build.View is not { } view ||
-            NativeMagicClassInput.Build(view, saved, authority.Fingerprint) is not { } input ||
-            input.VerifiedSpellState(saved, history, accepted, open) is not { } spellState) return null;
+            NativeMagicClassInput.Build(view, saved, authority.Fingerprint) is not { } input) return null;
         var earned = await states.GetEarnedClassLevelReceiptsAsync(saved.CharacterId, token);
-        if (earned.Any(x => x.ExpectedRevision >= saved.MutationRevision ||
-            !accepted.Contains(x.EventId, StringComparer.Ordinal))) return null;
+        if (input.VerifiedSpellState(saved, history, accepted, open, earned) is not { } spellState) return null;
         // Only a previously committed, exact earned level in the currently
         // selected source satisfies this explicitly configured window policy.
         var available = earned.Where(x => x.Fingerprint == authority.Fingerprint &&
@@ -245,7 +243,8 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
         JsonObject? spellState = null;
         if (history.Count > 0 || OpenAccess is not null)
         {
-            if (OpenAccess is not bool open || prior.VerifiedSpellState(saved, history, accepted, open) is not { } verified)
+            var earned = await states.GetEarnedClassLevelReceiptsAsync(saved.CharacterId, token);
+            if (OpenAccess is not bool open || prior.VerifiedSpellState(saved, history, accepted, open, earned) is not { } verified)
                 return null;
             spellState = verified;
         }

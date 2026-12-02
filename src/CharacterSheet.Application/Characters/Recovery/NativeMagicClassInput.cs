@@ -102,7 +102,8 @@ public sealed record NativeMagicClassInput(JsonObject Character, CharacterOrdina
     }
 
     public JsonObject? VerifiedSpellState(CharacterStateView saved,
-        IReadOnlyList<CharacterSpellAcquisitionReceipt> history, IReadOnlyList<string> accepted, bool openSpellAccess)
+        IReadOnlyList<CharacterSpellAcquisitionReceipt> history, IReadOnlyList<string> accepted, bool openSpellAccess,
+        IReadOnlyList<CharacterEarnedClassLevelReceipt>? earned = null)
     {
         try
         {
@@ -115,14 +116,64 @@ public sealed record NativeMagicClassInput(JsonObject Character, CharacterOrdina
             if (active.Any(x => !(saved.RulesInputs ?? []).Any(r => r.Key ==
                 CharacterNativeMagicKeys.Learned(x.OccurrenceId, x.SpellId!) &&
                 r.Kind == CharacterRulesInputKinds.Choice && r.TextValue == CharacterNativeMagicKeys.Selected))) return null;
+            var methodGrants = ReadEarnedMethodGrants(saved, accepted, earned ?? []);
+            if (methodGrants is null) return null;
             return JsonSerializer.SerializeToNode(new {
                 acquired = active.Select(x => new { acquisitionEventId = x.EventId, classId = x.ClassId,
                     occurrenceId = x.OccurrenceId.ToString("D"), spellId = x.SpellId, opportunityId = x.OpportunityId }),
                 consumedOpportunityIds = history.Select(x => x.OpportunityId),
-                acceptedEventIds = accepted, openSpellAccess
+                acceptedEventIds = accepted, openSpellAccess, methodGrants
             }, Wire)!.AsObject();
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or JsonException)
         { return null; }
     }
+
+    // This identity is shared with Core's resolved acquisition decision.
+    // The Sheet never supplies method enums or infers a method from a class.
+    private const string MethodGrantDecision = "casting-method-grant";
+    private sealed record MethodGrant(string SourceId, string GrantOccurrenceId,
+        string TargetClassId, string TargetOccurrenceId, int GrantedAtClassLevel);
+
+    private IReadOnlyList<MethodGrant>? ReadEarnedMethodGrants(CharacterStateView saved,
+        IReadOnlyList<string> accepted, IReadOnlyList<CharacterEarnedClassLevelReceipt> earned)
+    {
+        if (saved.MutationRevision is not long revision || earned.Count > 16384 ||
+            earned.Any(r => r is null || r.ExpectedRevision >= revision ||
+                !accepted.Contains(r.EventId, StringComparer.Ordinal)) ||
+            earned.Select(r => (r.OccurrenceId, r.ClassLevel)).Distinct().Count() != earned.Count ||
+            earned.Select(r => r.EventId).Distinct(StringComparer.Ordinal).Count() != earned.Count ||
+            Character["advancements"] is not JsonArray tracks) return null;
+        var grants = new List<MethodGrant>();
+        foreach (var receipt in earned)
+        {
+            // Decode/Encode validates both legacy receipts and the new payload.
+            // Historical fingerprints are preserved; Core independently
+            // revalidates the source against the currently loaded catalog.
+            _ = receipt.Encode();
+            if (receipt.Decisions is not { } decisions) continue;
+            if (decisions.RulesetId != Character["rulesetId"]?.GetValue<string>()) return null;
+            foreach (var decision in decisions.Outcomes.Where(d => d.DecisionId == MethodGrantDecision))
+            {
+                if (decision.Outcome.Deserialize<MethodGrant>(Wire) is not { } grant ||
+                    decision.Outcome.EnumerateObject().Count() != 5 ||
+                    !Id(grant.SourceId) || !Id(grant.GrantOccurrenceId) ||
+                    grant.TargetClassId != receipt.ClassId ||
+                    grant.TargetOccurrenceId != receipt.OccurrenceId.ToString("D") ||
+                    grant.GrantedAtClassLevel != receipt.ClassLevel ||
+                    !tracks.Any(t => t?["classId"]?.GetValue<string>() == receipt.ClassId &&
+                        t["occurrenceId"]?.GetValue<string>() == grant.TargetOccurrenceId &&
+                        t["level"]?.GetValue<int>() >= receipt.ClassLevel)) return null;
+                grants.Add(grant);
+            }
+        }
+        if (grants.Count > 128 ||
+            grants.Select(g => g.GrantOccurrenceId).Distinct(StringComparer.Ordinal).Count() != grants.Count ||
+            grants.Select(g => (g.SourceId, g.TargetOccurrenceId)).Distinct().Count() != grants.Count)
+            return null;
+        return grants;
+    }
+
+    private static bool Id(string? value) => value is { Length: > 0 and <= 256 } &&
+        value == value.Trim() && !value.Any(char.IsControl);
 }
