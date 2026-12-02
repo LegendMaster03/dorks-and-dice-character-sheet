@@ -96,8 +96,22 @@ public static class NativeOwnerShortRestPreparationBuilder
             var maximum = Int(values["hit-points.maximum"], "value")!.Value;
             if (state.CurrentHitPoints > maximum) return Fail("current-hp-exceeds-maximum");
             var saved = state.RulesInputs ?? [];
-            if (saved.Any(x => CharacterNativeMagicKeys.IsManaged(x.Key)))
-                return Fail("managed-casting-rest-composition-required");
+            var magicRows = saved.Where(x => CharacterNativeMagicKeys.IsManaged(x.Key)).ToArray();
+            JsonNode? ordinaryCasting = null;
+            if (magicRows.Length > 0)
+            {
+                if (magicRows.Length != 1 || magicRows[0].Key != CharacterOrdinaryCastingState.Key ||
+                    magicRows[0].Kind != CharacterRulesInputKinds.StringFact ||
+                    magicRows[0].TextValue is not string encoded ||
+                    saved.Any(x => CharacterOrdinaryCastingState.IsLegacyOrdinary(x.Key)))
+                    return Fail("managed-casting-state-conflict");
+                var managed = CharacterOrdinaryCastingState.Decode(encoded);
+                ordinaryCasting = projection["ordinaryCasting"];
+                if (!NativeOrdinaryCastingPlanTranslator.MatchesProjection(managed, ordinaryCasting))
+                    return Fail("managed-casting-rest-projection-unresolved");
+            }
+            else if (projection["ordinaryCasting"] is not null)
+                return Fail("managed-casting-state-unavailable");
             if (saved.Any(x => CharacterNativeHealthKeys.IsLegacyDice(x.Key) ||
                 CharacterNativeHealthKeys.IsLegacyTemporary(x.Key)))
                 return Fail("health-migration-required");
@@ -144,6 +158,9 @@ public static class NativeOwnerShortRestPreparationBuilder
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var resource in ordinary)
             {
+                if (ordinaryCasting is not null &&
+                    CharacterOrdinaryCastingState.IsLegacyOrdinary(Text(resource, "id")))
+                    continue;
                 if (Text(resource, "id") is not { Length: > 0 and <= 160 } key ||
                     !key.StartsWith("resource.", StringComparison.Ordinal) ||
                     CharacterNativeHealthKeys.IsManaged(key) ||
@@ -166,7 +183,8 @@ public static class NativeOwnerShortRestPreparationBuilder
                     temporaryHitPoints = temporary, dead = false, stableAtZero = false,
                     hitDice = pools
                 },
-                character = projection
+                character = projection,
+                ordinaryCasting
             }, Wire);
             var command = JsonSerializer.SerializeToElement(new
             {
@@ -181,6 +199,7 @@ public static class NativeOwnerShortRestPreparationBuilder
         }
         catch (InvalidOperationException) { return Fail("invalid-native-health-projection"); }
         catch (JsonException) { return Fail("invalid-native-health-projection"); }
+        catch (ArgumentException) { return Fail("invalid-native-health-projection"); }
     }
 
     private static string? Text(JsonNode? node, string key) =>
