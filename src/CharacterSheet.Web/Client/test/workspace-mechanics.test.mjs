@@ -2532,6 +2532,22 @@ test("Spells tab groups known references and innate entitlements with native det
     assert.equal(acid.hidden, true);
 });
 
+test("Read-only native casting previews do not offer balance or recovery controls", () => {
+    const rendered = render("spells", { spellcastingProfiles: [
+        { key: "native.spell-slots", label: "Spell Slots",
+            resourceSystem: { key: "native-resource-system", label: "Resource System", value: "spell-slots" },
+            resources: [{ key: "resource.spell-slot.1", label: "Level 1 Slots",
+                state: "resolved", current: 1, maximum: 4, spellLevel: 1,
+                recoveryProcedureKey: "long-rest", readOnlyPreview: true }] }
+    ] });
+    const resource = byAttribute(rendered, "data-spellcasting-resource-key", "resource.spell-slot.1")[0];
+    assert.ok(resource);
+    assert.equal(byTag(resource, "input").length, 0);
+    assert.equal(byTag(resource, "button").some(button =>
+        /Spend|Recover|Initialize|Save/.test(button.textContent)), false);
+    assert.match(visibleText(resource), /1 \/ 4/);
+});
+
 test("Ordinary spell slots are shown exactly once in their level headers, even without recorded spells", () => {
     const rendered = render("spells", { spellcastingProfiles: [
         { key: "native.spell-slots", label: "Spell Slots",
