@@ -428,6 +428,8 @@ public sealed class CharacterStateService(
     // idempotency; accepting arbitrary client edits would permit re-granting.
     private static void RejectSystemOwnedRulesInput(string kind, string key)
     {
+        if (CharacterNativeHealthKeys.IsManaged(key))
+            throw new ArgumentException("Native health inputs are server-owned and require a verified health transition.");
         if (string.Equals(kind, CharacterRulesInputKinds.BooleanFact,
                 StringComparison.OrdinalIgnoreCase) &&
             string.Equals(key?.Trim(), CharacterStartingEquipmentReceipt.Key,

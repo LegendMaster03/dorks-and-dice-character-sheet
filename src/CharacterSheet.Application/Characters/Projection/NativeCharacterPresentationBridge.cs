@@ -1,3 +1,4 @@
+using CharacterSheet.Domain.Characters;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -469,7 +470,8 @@ public static class NativeCharacterPresentationBridge
         // dependencies of the native base-score calculation. Class-option
         // configuration reports its own errors; unidentified effects remain
         // table-adjudicated rather than withholding every statistic.
-        var manualRulesInputs = state?.RulesInputs?.Any(input => input.Kind is not (
+        var manualRulesInputs = state?.RulesInputs?.Any(input => !CharacterNativeHealthKeys.IsManaged(input.Key) &&
+            input.Kind is not (
                 CharacterRulesInputKinds.Resource or
                 CharacterRulesInputKinds.CompetencyRank or
                 CharacterRulesInputKinds.Training or
@@ -559,7 +561,8 @@ public static class NativeCharacterPresentationBridge
                 StringComparer.Ordinal);
 
         var currentResources = (state?.RulesInputs ?? [])
-            .Where(input => input.Kind == CharacterRulesInputKinds.Resource &&
+            .Where(input => !CharacterNativeHealthKeys.IsManaged(input.Key) &&
+                input.Kind == CharacterRulesInputKinds.Resource &&
                 input.IntegerValue is not null)
             .GroupBy(input => input.Key, StringComparer.Ordinal)
             .ToDictionary(group => group.Key,

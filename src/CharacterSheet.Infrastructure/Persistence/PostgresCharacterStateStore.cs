@@ -144,6 +144,8 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(mutations);
+        if (mutations.Any(value => CharacterNativeHealthKeys.IsManaged(value.ResourceKey)))
+            throw new InvalidOperationException("Native health inputs require a verified health transition.");
         // Resource transitions already evaluated by Rules Core must compare
         // against persisted PostgreSQL state, not merely an EF-tracked snapshot.
         // ExecuteUpdate compiles to a conditional UPDATE and obtains the row lock
@@ -239,13 +241,35 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
             batch.EventIds.Any(id => string.IsNullOrWhiteSpace(id) || id.Length > 160 ||
                 id != id.Trim() || id.Any(char.IsControl)) ||
             batch.EventIds.Distinct(StringComparer.Ordinal).Count() != batch.EventIds.Count ||
-            batch.Mutations is null || batch.Mutations.Count is < 1 or > 300)
+            batch.Mutations is null || batch.Mutations.Count > 300 ||
+            (batch.HealthInputs?.Count ?? 0) > 300 ||
+            batch.Mutations.Count + (batch.HealthInputs?.Count ?? 0) == 0)
             throw new ArgumentException("A bounded verified batch and distinct event IDs are required.", nameof(batch));
 
         // Copy the plan before asynchronous work. Restrict it to exact Set
         // transitions of already initialized values, not free-form adjustments.
         var events = batch.EventIds.ToArray();
         var mutations = batch.Mutations.ToArray();
+        var healthInputs = batch.HealthInputs?.ToArray() ?? [];
+        var healthKeys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var change in healthInputs)
+        {
+            if (change is null || string.IsNullOrWhiteSpace(change.Key) ||
+                change.Key != CharacterRulesInputKey.Normalize(change.Key) ||
+                CharacterNativeHealthKeys.Kind(change.Key) is not { } kind ||
+                !healthKeys.Add(change.Key) || change.Expected == change.Next ||
+                !CharacterNativeHealthKeys.IsManaged(change.Key) && change.Next is not null)
+                throw new ArgumentException("Invalid or duplicate verified health input change.", nameof(batch));
+            foreach (var value in new[] { change.Expected, change.Next }.OfType<CharacterHealthInputValue>())
+            {
+                if (kind == CharacterRulesInputKind.Resource
+                    ? value.IntegerValue is not (>= 0 and <= 1_000_000) || value.TextValue is not null
+                    : value.IntegerValue is not null || string.IsNullOrWhiteSpace(value.TextValue) ||
+                        value.TextValue.Length > 160 || value.TextValue != value.TextValue.Trim() ||
+                        value.TextValue.Any(char.IsControl))
+                    throw new ArgumentException("Invalid health input value.", nameof(batch));
+            }
+        }
         var targets = new HashSet<(CharacterIntegerStateMutationTarget, string?)>();
         foreach (var mutation in mutations)
         {
@@ -255,6 +279,9 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
                 (mutation.Target == CharacterIntegerStateMutationTarget.Resource) != (mutation.ResourceKey is not null))
                 throw new ArgumentException("Verified batch mutations require bounded nonnegative exact Set inputs.", nameof(batch));
             var key = mutation.ResourceKey is null ? null : CharacterRulesInputKey.Normalize(mutation.ResourceKey);
+            if (key is not null && (healthKeys.Contains(key) || CharacterNativeHealthKeys.IsManaged(key) ||
+                CharacterNativeHealthKeys.IsLegacyDice(key) || CharacterNativeHealthKeys.IsLegacyTemporary(key)))
+                throw new ArgumentException("Health-owned resources require the typed health input changes.", nameof(batch));
             if (!targets.Add((mutation.Target, key)))
                 throw new ArgumentException("A verified batch can set each target only once.", nameof(batch));
         }
@@ -304,9 +331,42 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
                 throw new InvalidOperationException("A verified state target changed since the operation was evaluated.");
         }
 
+        // Validate typed health inputs against the same locked aggregate,
+        // and ensure the resulting temporary HP slot has coherent provenance.
+        var healthValues = root.RulesInputs.Where(input =>
+                CharacterNativeHealthKeys.Kind(input.Key) == input.Kind)
+            .ToDictionary(input => input.Key, input =>
+                new CharacterHealthInputValue(input.IntegerValue, input.TextValue), StringComparer.Ordinal);
+        foreach (var change in healthInputs)
+        {
+            if (healthValues.GetValueOrDefault(change.Key) != change.Expected)
+                throw new InvalidOperationException("A verified health input changed since the operation was evaluated.");
+            if (change.Next is null) healthValues.Remove(change.Key);
+            else healthValues[change.Key] = change.Next;
+        }
+        if (healthInputs.Length > 0)
+        {
+            var hasDice = healthValues.Keys.Any(key => key.StartsWith(CharacterNativeHealthKeys.HitDiePrefix,
+                StringComparison.Ordinal));
+            if (hasDice && healthValues.Keys.Any(CharacterNativeHealthKeys.IsLegacyDice))
+                throw new InvalidOperationException("Native and legacy Hit Dice balances can not coexist.");
+            var hasTemp = healthValues.TryGetValue(CharacterNativeHealthKeys.TemporaryHitPoints, out var temp);
+            var hasGrant = healthValues.ContainsKey(CharacterNativeHealthKeys.TemporaryGrant);
+            if (hasGrant != (hasTemp && temp!.IntegerValue > 0) ||
+                hasTemp && healthValues.Keys.Any(CharacterNativeHealthKeys.IsLegacyTemporary))
+                throw new InvalidOperationException("Temporary HP and exact grant identity must be committed together.");
+        }
+
         try
         {
             root.ApplyIntegerStateMutations(mutations, changedAt);
+            foreach (var change in healthInputs)
+            {
+                var kind = CharacterNativeHealthKeys.Kind(change.Key)!.Value;
+                if (change.Next is null) root.RemoveRulesInput(kind, change.Key, changedAt);
+                else root.SetRulesInput(kind, change.Key, change.Next.IntegerValue, null,
+                    change.Next.TextValue, changedAt);
+            }
             await dbContext.SaveChangesAsync(cancellationToken);
             // The existing PostgreSQL root trigger advances the database
             // revision once, irrespective of the number of aggregate setters.
@@ -472,6 +532,8 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default)
     {
+        if (CharacterNativeHealthKeys.IsManaged(key))
+            throw new InvalidOperationException("Native health inputs require a verified health transition.");
         var root = await GetTrackedAsync(characterId, cancellationToken);
         if (root is null) return null;
         root.SetRulesInput(kind, key, integerValue, booleanValue, textValue, changedAt);
@@ -486,6 +548,8 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default)
     {
+        if (CharacterNativeHealthKeys.IsManaged(key))
+            throw new InvalidOperationException("Native health inputs require a verified health transition.");
         var root = await GetTrackedAsync(characterId, cancellationToken);
         if (root is null) return null;
         root.RemoveRulesInput(kind, key, changedAt);

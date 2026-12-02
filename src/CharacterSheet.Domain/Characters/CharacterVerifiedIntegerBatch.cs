@@ -9,4 +9,5 @@ namespace CharacterSheet.Domain.Characters;
 public sealed record CharacterVerifiedIntegerBatch(
     long ExpectedRevision,
     IReadOnlyList<string> EventIds,
-    IReadOnlyList<CharacterIntegerStateMutation> Mutations);
+    IReadOnlyList<CharacterIntegerStateMutation> Mutations,
+    IReadOnlyList<CharacterHealthInputChange>? HealthInputs = null);

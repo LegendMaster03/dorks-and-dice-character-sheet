@@ -1,4 +1,5 @@
 using CharacterSheet.Application.RulesCore;
+using CharacterSheet.Domain.Characters;
 
 namespace CharacterSheet.Application.Characters;
 
@@ -58,7 +59,8 @@ public static class CharacterRulesProjectionRequestBuilder
             .Cast<RulesCoreCharacterAdvancementFactInput>()
             .ToArray();
 
-        var ruleInputs = state?.RulesInputs ?? [];
+        var ruleInputs = (state?.RulesInputs ?? []).Where(input =>
+            !CharacterNativeHealthKeys.IsManaged(input.Key)).ToArray();
         var choices = ruleInputs
             .Where(value =>
                 value.Kind == CharacterRulesInputKinds.Choice
