@@ -219,6 +219,36 @@ try
             "unreviewed contextual modifier");
         var applied = (NativeMagicModifierResult)SignedNativeMagicAuthority.Resolve(catalog, verified, approved);
         Check(applied.Addition == 3, "actual C/D contextual modifier");
+        // The same actual C/D scope also participates in verified rest
+        // recovery; stage all correlated effects and clock before one commit.
+        var restScope = Node(established).Deserialize<CharacterMagicLifecycleState>(wire)! with {
+            PersistentPayloads = [Node(binding).Deserialize<CharacterMagicPersistentPayload>(wire)!] };
+        var restEvent = new VerifiedCompletedRestSnapshot("rest-probe", 9, ruleset, fingerprint,
+            JsonSerializer.SerializeToElement(new { }), JsonSerializer.SerializeToElement(new { }),
+            MagicLifecycle: new(established.Revision, established.Tick, established.Tick + frozen.DurationSeconds,
+                "fixture-clock", [new(ongoing.Id, "fixture-policy", 0)]));
+        var restCommands = NativeRestMagicComposition.Commands(saved, restEvent, restScope)
+            ?? throw new InvalidOperationException("Actual rest commands unresolved");
+        var restCurrent = established;
+        var restSteps = new List<VerifiedMagicLifecycleStep>();
+        foreach (var restCommand in restCommands)
+        {
+            var native = Node(restCommand).Deserialize<NativeMagicLifecycleEvent>(wire)!;
+            var planned = Plan<NativeMagicLifecycleResult>(Envelope(native.EventId, "lifecycle", 9) with {
+                Lifecycle = restCurrent, LifecycleCommand = native });
+            Check(planned.Status == "resolved", "actual rest lifecycle: " + planned.Reason);
+            restSteps.Add(new(restCommand, Node(planned)));
+            restCurrent = planned.Snapshot!;
+        }
+        var recovery = new CharacterVerifiedIntegerBatch(9, ["rest-probe"],
+            [new(CharacterIntegerStateMutationTarget.CurrentHitPoints, CharacterIntegerStateMutationOperation.Set,
+                10, ExpectedValue: 8)]);
+        var restCombined = NativeMagicLifecyclePlanTranslator.Translate(saved, fingerprint, restScope, restScope,
+            restSteps, recovery);
+        Check(restCombined.Batch?.MagicLifecycle?.Next.Occurrences.Single().Phase == CharacterMagicEffectPhase.Terminated &&
+            restCombined.Batch.EventIds.Count == 3 && restCombined.Batch.Mutations.Single().Amount == 10 &&
+            restCombined.Batch.MagicLifecycle.Next.PersistentPayloads.Single().Plan.DefinitionId == blessId,
+            "actual coordinated rest recovery/lifecycle batch: " + restCombined.Reason);
         var end = new NativeMagicLifecycleEvent("bless-end", established.Revision,
             NativeMagicLifecycleEventKind.VoluntaryEnd, established.Tick, caster, "fixture-policy",
             TargetId: ongoing.Id, EvidenceId: "fixture-end");
