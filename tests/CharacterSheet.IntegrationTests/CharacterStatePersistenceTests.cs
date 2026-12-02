@@ -545,6 +545,93 @@ public sealed class CharacterStatePersistenceTests
     }
 
     [Fact]
+    public async Task OrdinaryCastingStateSharesVerifiedBatchAndReplayBoundary()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = database.CreateOptions();
+        var characterId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        await using var db = new CharacterSheetDbContext(options);
+        await db.Database.MigrateAsync();
+        await new PostgresCharacterSheetStore(db).GetOrCreateAsync(characterId);
+        var store = new PostgresCharacterStateStore(db);
+        await store.SetCurrentHitPointsAsync(characterId, 10, now);
+        await store.SetRulesInputAsync(characterId, CharacterRulesInputKind.Resource,
+            "resource.pact-magic", 0, null, null, now);
+        var root = (await store.GetAsync(characterId))!;
+        var initial = new CharacterOrdinaryCastingState("spell-points", 30, 0);
+        var initialized = (await store.CommitVerifiedIntegerBatchAsync(characterId,
+            new(root.MutationRevision, ["magic-init"], [], OrdinaryCasting: new(null, initial)), now))!;
+        var spent = initial with { Points = 21, HighTierMask = 1 };
+        var spend = new CharacterVerifiedIntegerBatch(initialized.MutationRevision,
+            ["cast", "payment"], [], OrdinaryCasting: new(initial, spent));
+        var committed = (await store.CommitVerifiedIntegerBatchAsync(characterId, spend, now))!;
+        Assert.Equal(spent.Encode(), committed.RulesInputs.Single(
+            x => x.Key == CharacterOrdinaryCastingState.Key).TextValue);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.CommitVerifiedIntegerBatchAsync(characterId,
+                spend with { ExpectedRevision = committed.MutationRevision }, now));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.SetRulesInputAsync(characterId, CharacterRulesInputKind.StringFact,
+                CharacterOrdinaryCastingState.Key, null, null, initial.Encode(), now));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.SetRulesInputAsync(characterId, CharacterRulesInputKind.Resource,
+                "resource.spell-points", 133, null, null, now));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.SetRulesInputAsync(characterId, CharacterRulesInputKind.Choice,
+                "spellcasting.resource-system", null, null, "spell-slots", now));
+
+        var recovered = spent with { Points = 133, HighTierMask = 0 };
+        var rest = new CharacterVerifiedIntegerBatch(committed.MutationRevision,
+            ["long-rest", "ordinary-recovery", "pact-recovery"],
+            [new(CharacterIntegerStateMutationTarget.CurrentHitPoints,
+                CharacterIntegerStateMutationOperation.Set, 20, ExpectedValue: 10),
+             new(CharacterIntegerStateMutationTarget.Resource,
+                CharacterIntegerStateMutationOperation.Set, 2, "resource.pact-magic", 1)],
+            OrdinaryCasting: new(spent, recovered));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.CommitVerifiedIntegerBatchAsync(characterId, rest, now));
+        var unchanged = (await store.GetAsync(characterId))!;
+        Assert.Equal(10, unchanged.CurrentHitPoints);
+        Assert.Equal(spent.Encode(), unchanged.RulesInputs.Single(
+            x => x.Key == CharacterOrdinaryCastingState.Key).TextValue);
+        // Correcting the rejected plan must not encounter a consumed receipt.
+        var fixedRest = rest with { Mutations =
+            [rest.Mutations[0], rest.Mutations[1] with { ExpectedValue = 0 }] };
+        var rested = (await store.CommitVerifiedIntegerBatchAsync(characterId, fixedRest, now))!;
+        Assert.Equal(20, rested.CurrentHitPoints);
+        Assert.Equal(2, rested.RulesInputs.Single(x => x.Key == "resource.pact-magic").IntegerValue);
+        await using var freshDb = new CharacterSheetDbContext(options);
+        var fresh = (await new PostgresCharacterStateStore(freshDb).GetAsync(characterId))!;
+        Assert.Equal(recovered.Encode(), fresh.RulesInputs.Single(
+            x => x.Key == CharacterOrdinaryCastingState.Key).TextValue);
+        Assert.DoesNotContain(fresh.RulesInputs, x => CharacterOrdinaryCastingState.IsLegacyOrdinary(x.Key));
+    }
+
+    [Fact]
+    public async Task OrdinaryCastingInitializationRefusesExistingLegacyBalance()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = database.CreateOptions();
+        var characterId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        await using var db = new CharacterSheetDbContext(options);
+        await db.Database.MigrateAsync();
+        await new PostgresCharacterSheetStore(db).GetOrCreateAsync(characterId);
+        var store = new PostgresCharacterStateStore(db);
+        await store.SetRulesInputAsync(characterId, CharacterRulesInputKind.Resource,
+            "resource.spell-points", 1, null, null, now);
+        var root = (await store.GetAsync(characterId))!;
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.CommitVerifiedIntegerBatchAsync(characterId,
+                new(root.MutationRevision, ["magic-init"], [], OrdinaryCasting:
+                    new(null, new CharacterOrdinaryCastingState("spell-points", 27, 0))), now));
+        var saved = (await store.GetAsync(characterId))!;
+        Assert.Equal(1, saved.RulesInputs.Single(x => x.Key == "resource.spell-points").IntegerValue);
+        Assert.DoesNotContain(saved.RulesInputs, x => x.Key == CharacterOrdinaryCastingState.Key);
+    }
+
+    [Fact]
     public async Task VerifiedRecoveryBatchRejectsChangedValueWithoutRecordingEvents()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
