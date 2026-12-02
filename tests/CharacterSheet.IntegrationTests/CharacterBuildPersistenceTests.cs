@@ -9,6 +9,59 @@ namespace CharacterSheet.IntegrationTests;
 public sealed class CharacterBuildPersistenceTests
 {
     [Fact]
+    public async Task ResolvedAcquisitionDecisionCommitsWithExistingAdvancementAndRetainsZeroOutcome()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = database.CreateOptions();
+        var id = Guid.NewGuid();
+        Guid occurrence;
+        CharacterResolvedAdvancementDecisions plan;
+        await using (var setup = new CharacterSheetDbContext(options))
+        {
+            await setup.Database.MigrateAsync();
+            await new PostgresCharacterSheetStore(setup).GetOrCreateAsync(id);
+            var build = new PostgresCharacterBuildStore(setup);
+            await build.SetStartingClassAsync(id, "class.bard", DateTimeOffset.UtcNow);
+            var before = (await build.GetAsync(id))!;
+            occurrence = Assert.Single(before.AdvancementEntries).Id;
+            plan = new(before.MutationRevision, 0, "first-party-001", new string('a', 64),
+                "class.bard", occurrence, 2,
+                [new("artistic-training", System.Text.Json.JsonSerializer.SerializeToElement(new
+                    { expressionId = "artistic-expression.bard.cooking", competencyIncrement = 0 }))]);
+        }
+        await using (var context = new CharacterSheetDbContext(options))
+        {
+            var build = new PostgresCharacterBuildStore(context);
+            var applied = await build.ApplyProgressionAdvancementAsync(id, occurrence,
+                CharacterAdvancementKind.Class, "class.bard", 5, null, DateTimeOffset.UtcNow,
+                expectedClassLevel: 1, resolvedDecisions: plan);
+            Assert.Equal(2, Assert.Single(applied!.AdvancementEntries).Level);
+            var record = Assert.Single(applied.RulesInputs);
+            Assert.Equal(CharacterAdvancementDecisionKey.For(occurrence, 2, "artistic-training"), record.Key);
+            using var payload = System.Text.Json.JsonDocument.Parse(record.TextValue!);
+            Assert.Equal(0, payload.RootElement.GetProperty("outcome").GetProperty("competencyIncrement").GetInt32());
+            Assert.Single(applied.HitPointGains);
+        }
+        await using (var context = new CharacterSheetDbContext(options))
+        {
+            var build = new PostgresCharacterBuildStore(context);
+            var state = new PostgresCharacterStateStore(context);
+            var key = CharacterAdvancementDecisionKey.For(occurrence, 2, "artistic-training");
+            await Assert.ThrowsAsync<ArgumentException>(() => state.RemoveRulesInputAsync(id,
+                CharacterRulesInputKind.StringFact, key, DateTimeOffset.UtcNow));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => build.ApplyProgressionAdvancementAsync(
+                id, occurrence, CharacterAdvancementKind.Class, "class.bard", 5, null, DateTimeOffset.UtcNow,
+                expectedClassLevel: 1, resolvedDecisions: plan));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => build.SetAdvancementLevelAsync(
+                id, occurrence, 3, DateTimeOffset.UtcNow));
+            var persisted = (await state.GetAsync(id))!;
+            Assert.Equal(2, Assert.Single(persisted.AdvancementEntries).Level);
+            Assert.Single(persisted.RulesInputs);
+            Assert.Single(persisted.HitPointGains);
+        }
+    }
+
+    [Fact]
     public async Task BuilderSelectionsPersistAcrossDbContextRecreationAndReplaceWithoutDuplicates()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();

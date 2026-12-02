@@ -125,8 +125,12 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default)
     {
-        var root = await GetTrackedAsync(characterId, cancellationToken);
-        if (root is null) return null;
+        return await MutateProgressionAsync(characterId, root =>
+        {
+        var starting = root.AdvancementEntries.SingleOrDefault(x => x.Kind == CharacterAdvancementKind.Class &&
+            x.Ordinal == 0 && x.ParentAdvancementEntryId is null);
+        if (starting is not null && starting.RuleConceptKey != CharacterRuleReference.NormalizeConceptKey(ruleConceptKey))
+            RejectManagedOccurrence(root, starting.Id);
         if (!root.AdvancementEntries.Any(value =>
                 value.Kind == CharacterAdvancementKind.Class
                 && value.Ordinal == 0
@@ -137,8 +141,7 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
                 CharacterAdvancementKind.Class);
         }
         root.SetStartingClass(ruleConceptKey, changedAt);
-        await dbContext.SaveChangesAsync(cancellationToken);
-        return root;
+        }, cancellationToken);
     }
 
     public async Task<CharacterSheetRoot?> ClearStartingClassAsync(
@@ -146,11 +149,13 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default)
     {
-        var root = await GetTrackedAsync(characterId, cancellationToken);
-        if (root is null) return null;
-        root.ClearStartingClass(changedAt);
-        await dbContext.SaveChangesAsync(cancellationToken);
-        return root;
+        return await MutateProgressionAsync(characterId, root =>
+        {
+            var starting = root.AdvancementEntries.SingleOrDefault(x => x.Kind == CharacterAdvancementKind.Class &&
+                x.Ordinal == 0 && x.ParentAdvancementEntryId is null);
+            if (starting is not null) RejectManagedOccurrence(root, starting.Id);
+            root.ClearStartingClass(changedAt);
+        }, cancellationToken);
     }
 
     public async Task<CharacterSheetRoot?> SetSubclassAsync(
@@ -187,8 +192,9 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default)
     {
-        var root = await GetTrackedAsync(characterId, cancellationToken);
-        if (root is null) return null;
+        return await MutateProgressionAsync(characterId, root =>
+        {
+        RejectManagedOccurrence(root, advancementEntryId);
         var entry = root.AdvancementEntries.SingleOrDefault(value => value.Id == advancementEntryId)
             ?? throw new KeyNotFoundException("Character advancement entry was not found.");
         CharacterNormalProgressionPolicy.EnsureLevelChangeAllowed(
@@ -196,8 +202,7 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
             entry,
             level);
         root.SetAdvancementLevel(advancementEntryId, level, changedAt);
-        await dbContext.SaveChangesAsync(cancellationToken);
-        return root;
+        }, cancellationToken);
     }
 
     // Apply the reviewed level change, option choices and hit-point gain
@@ -213,7 +218,8 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
         CancellationToken cancellationToken = default,
         IReadOnlyDictionary<string, string>? selectedOptions = null,
         bool configureCurrentLevel = false,
-        int? expectedClassLevel = null)
+        int? expectedClassLevel = null,
+        CharacterResolvedAdvancementDecisions? resolvedDecisions = null)
     {
         if (kind is not CharacterAdvancementKind.Class and not CharacterAdvancementKind.PrestigeClass)
         {
@@ -226,10 +232,50 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
             throw new InvalidOperationException("Only a base Class advancement can acquire a Subclass.");
         }
 
+        // Serialize the ordinary advancement transaction with all other
+        // aggregate writers. Resolved decisions are never client choices.
+        if (dbContext.ChangeTracker.HasChanges())
+            throw new InvalidOperationException("Advancement requires an unchanged persistence context.");
+        dbContext.ChangeTracker.Clear();
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var locked = await dbContext.CharacterSheets.FromSqlInterpolated(
+                $"""SELECT * FROM character_sheet_roots WHERE "CharacterId" = {characterId} FOR UPDATE""")
+            .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        if (locked is null) return null;
+        if (resolvedDecisions is not null && (resolvedDecisions.ExpectedCharacterRevision != locked.MutationRevision ||
+            resolvedDecisions.ExpectedCharacterRevision < 0 ||
+            resolvedDecisions.ExpectedCharacterRevision == long.MaxValue))
+            throw new InvalidOperationException("Character changed since advancement decisions were resolved.");
+        if (resolvedDecisions?.ExpectedOriginRevision is long expectedOrigin)
+        {
+            var originRevision = await dbContext.AuthorizedOrigins.AsNoTracking()
+                .Where(x => x.CharacterId == characterId).Select(x => (long?)x.Revision)
+                .SingleOrDefaultAsync(cancellationToken);
+            if (expectedOrigin < 0 || (originRevision ?? 0) != expectedOrigin)
+                throw new InvalidOperationException("Origin changed since advancement decisions were resolved.");
+        }
         var root = await GetTrackedAsync(characterId, cancellationToken);
-        if (root is null) return null;
+        if (root is null || root.MutationRevision != locked.MutationRevision) return null;
+        await dbContext.Entry(root).Collection(value => value.RulesInputs).LoadAsync(cancellationToken);
 
         var normalizedConceptKey = CharacterRuleReference.NormalizeConceptKey(conceptKey);
+        if (selectedOptions?.Keys.Any(CharacterAdvancementDecisionKey.IsReserved) == true)
+            throw new ArgumentException("Resolved advancement decisions are server-written.");
+        if (advancementEntryId is Guid existingId && resolvedDecisions is null &&
+            root.RulesInputs.Any(x => CharacterAdvancementDecisionKey.BelongsTo(x.Key, existingId)))
+            throw new InvalidOperationException("This advancement requires resolved acquisition decisions.");
+        var target = advancementEntryId is Guid id
+            ? root.AdvancementEntries.SingleOrDefault(x => x.Id == id)?.Level : 0;
+        if (resolvedDecisions is not null)
+        {
+            if (target is null || resolvedDecisions.TargetLevel != (configureCurrentLevel ? target : target + 1) ||
+                resolvedDecisions.ClassConceptKey != normalizedConceptKey ||
+                resolvedDecisions.AdvancementOccurrenceId != advancementEntryId)
+                throw new InvalidOperationException("Resolved decisions do not match the reviewed advancement occurrence.");
+            resolvedDecisions.Validate();
+        }
+        try
+        {
         CharacterAdvancementEntry progressionEntry;
         if (advancementEntryId is Guid occurrenceId)
         {
@@ -290,15 +336,26 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
         // Build reads do not load routine RulesInputs. Load existing slots before
         // replacing options so a replacement updates rather than inserting a
         // duplicate (kind, key) row in this same SaveChanges transaction.
-        if (selectedOptions is { Count: > 0 })
-            await dbContext.Entry(root).Collection(value => value.RulesInputs)
-                .LoadAsync(cancellationToken);
         foreach (var pair in selectedOptions ?? new Dictionary<string, string>())
             root.SetRulesInput(CharacterRulesInputKind.Choice, pair.Key,
                 null, null, pair.Value, changedAt);
 
         var appliedLevel = progressionEntry.Level
             ?? throw new InvalidOperationException("Applied progression advancement does not have a level.");
+        if (resolvedDecisions is not null)
+        {
+            // Existing generic StringFact storage, one immutable acquisition
+            // record per rule decision and occurrence/level. A zero result
+            // is just as durable as a positive grant.
+            foreach (var decision in resolvedDecisions.Decisions)
+            {
+                var key = CharacterAdvancementDecisionKey.For(progressionEntry.Id, appliedLevel, decision.DecisionId);
+                if (root.RulesInputs.Any(x => x.Key == key))
+                    throw new InvalidOperationException("An acquisition decision already exists at this occurrence.");
+                root.SetRulesInput(CharacterRulesInputKind.StringFact, key, null, null,
+                    decision.Serialize(resolvedDecisions.RulesetId, resolvedDecisions.Fingerprint), changedAt);
+            }
+        }
         if (hitDieValue is int gain)
         {
             root.SetHitPointGain(progressionEntry.Id, appliedLevel, gain, changedAt);
@@ -308,8 +365,15 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
             root.SetSubclassForClass(progressionEntry.Id, subclassConceptKey, changedAt);
         }
 
-        await dbContext.SaveChangesAsync(cancellationToken);
-        return root;
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return root;
+        }
+        catch
+        {
+            dbContext.ChangeTracker.Clear();
+            throw;
+        }
     }
 
     public Task<CharacterSheetRoot?> ApplyClassAdvancementAsync(
@@ -354,6 +418,40 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
         root.RemoveFeatOccurrence(featAdvancementEntryId, changedAt);
         await dbContext.SaveChangesAsync(cancellationToken);
         return root;
+    }
+
+    private static void RejectManagedOccurrence(CharacterSheetRoot root, Guid id)
+    {
+        if (root.RulesInputs.Any(x => CharacterAdvancementDecisionKey.BelongsTo(x.Key, id)))
+            throw new InvalidOperationException("An occurrence with resolved acquisition decisions requires a reviewed rebuild.");
+    }
+
+    private async Task<CharacterSheetRoot?> MutateProgressionAsync(Guid characterId,
+        Action<CharacterSheetRoot> mutate, CancellationToken cancellationToken)
+    {
+        if (dbContext.ChangeTracker.HasChanges())
+            throw new InvalidOperationException("Advancement requires an unchanged persistence context.");
+        dbContext.ChangeTracker.Clear();
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var locked = await dbContext.CharacterSheets.FromSqlInterpolated(
+            $"""SELECT * FROM character_sheet_roots WHERE "CharacterId" = {characterId} FOR UPDATE""")
+            .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        if (locked is null) return null;
+        var root = await GetTrackedAsync(characterId, cancellationToken);
+        if (root is null || root.MutationRevision != locked.MutationRevision) return null;
+        await dbContext.Entry(root).Collection(x => x.RulesInputs).LoadAsync(cancellationToken);
+        try
+        {
+            mutate(root);
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return root;
+        }
+        catch
+        {
+            dbContext.ChangeTracker.Clear();
+            throw;
+        }
     }
 
     private Task<CharacterSheetRoot?> GetTrackedAsync(

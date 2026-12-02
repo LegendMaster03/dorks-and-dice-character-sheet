@@ -416,6 +416,8 @@ public sealed class CharacterStateService(
     // idempotency; accepting arbitrary client edits would permit re-granting.
     private static void RejectSystemOwnedRulesInput(string kind, string key)
     {
+        if (CharacterAdvancementDecisionKey.IsReserved(key))
+            throw new ArgumentException("Resolved advancement decisions are recorded by the server and can not be edited.");
         if (string.Equals(kind, CharacterRulesInputKinds.BooleanFact,
                 StringComparison.OrdinalIgnoreCase) &&
             string.Equals(key?.Trim(), CharacterStartingEquipmentReceipt.Key,

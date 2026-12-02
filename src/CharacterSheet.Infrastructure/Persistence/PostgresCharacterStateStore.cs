@@ -144,6 +144,8 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(mutations);
+        if (mutations.Any(m => CharacterAdvancementDecisionKey.IsReserved(m.ResourceKey)))
+            throw new ArgumentException("Resolved advancement decisions are server-written.");
         // Resource transitions already evaluated by Rules Core must compare
         // against persisted PostgreSQL state, not merely an EF-tracked snapshot.
         // ExecuteUpdate compiles to a conditional UPDATE and obtains the row lock
@@ -371,6 +373,8 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default)
     {
+        if (CharacterAdvancementDecisionKey.IsReserved(key))
+            throw new ArgumentException("Resolved advancement decisions are server-written.");
         var root = await GetTrackedAsync(characterId, cancellationToken);
         if (root is null) return null;
         root.SetRulesInput(kind, key, integerValue, booleanValue, textValue, changedAt);
@@ -385,6 +389,8 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default)
     {
+        if (CharacterAdvancementDecisionKey.IsReserved(key))
+            throw new ArgumentException("Resolved advancement decisions are server-written.");
         var root = await GetTrackedAsync(characterId, cancellationToken);
         if (root is null) return null;
         root.RemoveRulesInput(kind, key, changedAt);

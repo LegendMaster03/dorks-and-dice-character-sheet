@@ -80,7 +80,8 @@ public interface ICharacterBuildStore
         CancellationToken cancellationToken = default,
         IReadOnlyDictionary<string, string>? selectedOptions = null,
         bool configureCurrentLevel = false,
-        int? expectedClassLevel = null);
+        int? expectedClassLevel = null,
+        CharacterResolvedAdvancementDecisions? resolvedDecisions = null);
 
     Task<CharacterSheetRoot?> ApplyClassAdvancementAsync(
         Guid characterId,

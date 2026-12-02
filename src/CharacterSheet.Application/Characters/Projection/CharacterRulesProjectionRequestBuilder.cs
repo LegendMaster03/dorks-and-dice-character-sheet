@@ -1,4 +1,5 @@
 using CharacterSheet.Application.RulesCore;
+using CharacterSheet.Domain.Characters;
 
 namespace CharacterSheet.Application.Characters;
 
@@ -99,7 +100,8 @@ public static class CharacterRulesProjectionRequestBuilder
             .GroupBy(value => value.Key, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.Last().BooleanValue!.Value, StringComparer.Ordinal);
         var stringFacts = ruleInputs
-            .Where(value => value.Kind == CharacterRulesInputKinds.StringFact && value.TextValue is not null)
+            .Where(value => value.Kind == CharacterRulesInputKinds.StringFact && value.TextValue is not null &&
+                !CharacterAdvancementDecisionKey.IsReserved(value.Key))
             .GroupBy(value => value.Key, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.Last().TextValue!, StringComparer.Ordinal);
 
