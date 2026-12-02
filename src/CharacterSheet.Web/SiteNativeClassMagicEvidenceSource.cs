@@ -111,7 +111,10 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
         var context = Context(authority, saved, data.Input, data.State);
         var result = await client.PlanAsync(authority, saved, new("access", "access:" + Guid.NewGuid().ToString("D"),
             new(Acquisition: context)), token);
-        if (result?["ownerId"]?.GetValue<string>() != authority.OwnerId ||
+        if (result?["status"]?.GetValue<string>() != "resolved" ||
+            result["committed"]?.GetValue<bool>() != false ||
+            result["rulesetId"]?.GetValue<string>() != "first-party-001" ||
+            result["ownerId"]?.GetValue<string>() != authority.OwnerId ||
             result["characterId"]?.GetValue<string>() != saved.CharacterId.ToString("D") ||
             result["expectedRevision"]?.GetValue<long>() != saved.MutationRevision ||
             result["fingerprint"]?.GetValue<string>() != authority.Fingerprint ||
