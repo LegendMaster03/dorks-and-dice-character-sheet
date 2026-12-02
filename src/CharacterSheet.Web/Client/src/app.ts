@@ -149,7 +149,18 @@ function render(): void {
     const inventoryFilter = sameInventory ? previousInventory.dataset.inventoryFilter : undefined;
     const closedGroups = sameInventory ? Array.from(previousInventory.querySelectorAll<HTMLDetailsElement>(
         "details[data-inventory-group]:not([open])")).map(group => group.dataset.inventoryGroup) : [];
+    const previousSpells = appRoot.querySelector<HTMLElement>("[data-spells-character]");
+    const nextSpells = content.querySelector<HTMLElement>("[data-spells-character]");
+    const sameSpells = previousSpells && nextSpells && !nextEditor && !previousEditor &&
+        previousSpells.getAttribute("data-spells-character") === nextSpells.getAttribute("data-spells-character");
+    const previousSpellSearch = sameSpells ? previousSpells.querySelector<HTMLInputElement>(".dd-spell-search") : null;
+    const previousChooserQuery = sameSpells ? previousSpells.querySelector<HTMLInputElement>("[data-spell-chooser-query]") : null;
+    const spellFilter = sameSpells ? previousSpells.querySelector("[data-spell-selected-filter]")
+        ?.getAttribute("data-spell-selected-filter") : null;
+    const spellPopover = sameSpells ? previousSpells.querySelector("[data-spell-card]:popover-open")
+        ?.getAttribute("data-spell-card") : null;
     const focused = document.activeElement;
+    const restoreSpellSearchFocus = focused === previousSpellSearch && previousSpellSearch !== null;
     const restoreInventorySearchFocus = focused === previousSearch && previousSearch !== null;
     const wasEditorFocused = focused instanceof HTMLElement && previousEditor?.contains(focused);
     const returningFromAdvancement = !!previousEditor &&
@@ -180,6 +191,33 @@ function render(): void {
         if (inventoryPopover) {
             const replacement = nextInventory.querySelector<HTMLElement>(
                 '[data-inventory-popover="' + CSS.escape(inventoryPopover) + '"]');
+            if (replacement) restoreFloatingCard(replacement);
+        }
+    }
+    if (sameSpells && nextSpells) {
+        // Restore view state before reopening a still-present and visible card.
+        // A removed spell or a different character must never reopen stale content.
+        const search = nextSpells.querySelector<HTMLInputElement>(".dd-spell-search");
+        if (search && previousSpellSearch) {
+            search.value = previousSpellSearch.value;
+            search.dispatchEvent(new Event("input"));
+            if (restoreSpellSearchFocus) search.focus({ preventScroll: true });
+        }
+        const chooserQuery = nextSpells.querySelector<HTMLInputElement>("[data-spell-chooser-query]");
+        if (chooserQuery && previousChooserQuery) {
+            // Background reference/projection refreshes can replace the DOM
+            // while the player is composing a catalog search.
+            if (previousChooserQuery.hasAttribute("data-spell-query-draft")) {
+                chooserQuery.value = previousChooserQuery.value;
+                chooserQuery.setAttribute("data-spell-query-draft", "true");
+            }
+            if (focused === previousChooserQuery) chooserQuery.focus({ preventScroll: true });
+        }
+        if (spellFilter) nextSpells.querySelector<HTMLButtonElement>(
+            '[data-spell-filter="' + CSS.escape(spellFilter) + '"]')?.click();
+        if (spellPopover) {
+            const replacement = nextSpells.querySelector<HTMLElement>(
+                '[data-spell-card="' + CSS.escape(spellPopover) + '"]');
             if (replacement) restoreFloatingCard(replacement);
         }
     }
@@ -310,7 +348,7 @@ function renderWorkspace(
         state.presentation.status === "ready" ? state.presentation.advancement : null,
         state.presentation.status === "ready" ? state.presentation.mechanics : null,
         {
-            renderInnateLedger: (profiles, readOnly) => renderInnateLedger(environment, character.characterId, profiles, readOnly),
+            renderInnateLedger: (profiles, readOnly, usageTargets) => renderInnateLedger(environment, character.characterId, profiles, readOnly, usageTargets),
             resolveOrdinaryCheckMode: (target, fearVisibility) => {
                 if (state.routine.status !== "ready" || state.routine.state === null)
                     return Promise.reject(new Error("Character conditions are unavailable. Reload the sheet."));
@@ -363,7 +401,7 @@ function renderWorkspace(
             spells: {
                 openChooser: () => knownSpellWorkflow.openChooser(),
                 closeChooser: () => knownSpellWorkflow.closeChooser(),
-                search: query => void knownSpellWorkflow.search(query),
+                search: (query, offset) => void knownSpellWorkflow.search(query, offset),
                 add: conceptKey => void knownSpellWorkflow.add(character.characterId, conceptKey),
                 remove: conceptKey => void knownSpellWorkflow.remove(character.characterId, conceptKey)
             },

@@ -160,24 +160,41 @@ export function renderPrimaryContent(
         }
         case "spells": {
             const presentation = createElement("div", "dd-spell-workflows");
+            if (routine.state) presentation.setAttribute("data-spells-character", routine.state.characterId);
+            const profiles = mechanics?.spellcastingProfiles;
+            const innate = profiles?.filter(profile => profile.key.startsWith("innate.")) ?? [];
+            const levelResources = routine.status === "ready" && routine.state !== null
+                ? new Map<number, HTMLElement[]>() : undefined;
+            const showInnateManagement = innate.length > 0 && handlers.renderInnateLedger &&
+                !structuralEditing && routine.status === "ready" && routine.state !== null;
+            const innateUsageTargets = showInnateManagement ? new Map<string, HTMLElement>() : undefined;
+            const innateManagement = showInnateManagement ? createElement("div", "dd-spell-utility") : undefined;
             presentation.append(
                 renderSpellcastingPresentation(
-                    mechanics?.spellcastingProfiles,
+                    profiles?.filter(profile => !profile.key.startsWith("innate.")),
                     {
-                        readOnly: readOnly || routine.status !== "ready" || routine.state === null,
+                        readOnly: readOnly || structuralEditing || routine.status !== "ready" || routine.state === null || routine.state.readOnly,
                         savingResourceKey: (routine.mutation?.kind === "rules-input-update" ||
                             routine.mutation?.kind === "native-resource-action")
                             && routine.mutation.entryId?.startsWith("resource:")
                             ? routine.mutation.entryId.slice("resource:".length)
                             : null,
+                        mutationPending: routine.mutation != null,
                         onSetResource: handlers.rules.setResource,
                         onSpendResource: handlers.rules.spendResource,
-                        onRecoverResource: handlers.rules.recoverResource
+                        onRecoverResource: handlers.rules.recoverResource,
+                        levelResources
                     }),
                 renderKnownSpellsSection(
                     routine,
-                    readOnly,
-                    handlers.spells));
+                    readOnly || structuralEditing,
+                    handlers.spells,
+                    innate,
+                    levelResources,
+                    innateUsageTargets,
+                    innateManagement));
+            if (innateManagement && handlers.renderInnateLedger)
+                innateManagement.append(handlers.renderInnateLedger(innate, readOnly || routine.state?.readOnly !== false, innateUsageTargets));
             panel.append(presentation);
             break;
         }
@@ -218,9 +235,9 @@ function sectionOverviewSummary(
         }
         case "spells": {
             const knownSpells = routine.state?.rulesInputs
-                ?.filter(input => input.kind === "knownSpell").length ?? 0;
-            const profiles = mechanics?.spellcastingProfiles?.length ?? 0;
-            return `${formatOverviewCount(knownSpells, "known spell")} · ${formatOverviewCount(profiles, "casting profile")}`;
+                ?.filter(input => input.kind === "knownSpell").length;
+            const profiles = mechanics?.spellcastingProfiles?.length;
+            return `${knownSpells === undefined ? "Recorded spells unavailable" : formatOverviewCount(knownSpells, "known spell")} · ${profiles === undefined ? "Casting profiles unavailable" : formatOverviewCount(profiles, "casting profile")}`;
         }
         case "inventory": {
             const entries = routine.state?.inventoryItemOccurrences.length ?? 0;

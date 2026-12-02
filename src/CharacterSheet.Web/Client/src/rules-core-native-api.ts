@@ -30,10 +30,66 @@ export interface NativeRulesetMetadata {
     };
 }
 
+/** Authored reference facts, never Character-specific authorization or casting results. */
+export interface NativeSpellPresentation {
+    level?: number;
+    school?: string;
+    castingTime?: string;
+    range?: string;
+    components?: string;
+    duration?: string;
+    sourceRelease?: string;
+    sourceUrl?: string;
+    sourceAttribution?: string;
+    sourceLicense?: string;
+    ritual?: boolean;
+    concentration?: boolean;
+    attackKinds?: string[];
+    savingThrowAbilities?: string[];
+    damageTypes?: string[];
+}
+
 export interface NativeOptionSummary {
     id: string;
     name: string;
     kind: NativeOptionCategory;
+    spellPresentation?: NativeSpellPresentation;
+}
+
+function readSpellPresentation(value: unknown): NativeSpellPresentation | undefined {
+    if (!isObject(value)) return undefined;
+    const result: NativeSpellPresentation = {};
+    if (typeof value.level === "number" && Number.isInteger(value.level) &&
+        value.level >= 0 && value.level <= 100) result.level = value.level;
+    for (const key of ["school", "castingTime", "range", "components", "duration", "sourceRelease"] as const) {
+        const field = value[key];
+        if (typeof field === "string" && field.trim() && field.length <= 240) result[key] = field.trim();
+    }
+    for (const key of ["sourceUrl", "sourceAttribution", "sourceLicense"] as const) {
+        const field = value[key];
+        if (typeof field === "string" && field.trim() && field.length <= (key === "sourceLicense" ? 80 : 1000)) {
+            if (key === "sourceUrl") {
+                try {
+                    const url = new URL(field);
+                    if (url.protocol !== "https:" || url.username || url.password) continue;
+                } catch { continue; }
+            }
+            result[key] = field.trim();
+        }
+    }
+    for (const key of ["ritual", "concentration"] as const) {
+        if (typeof value[key] === "boolean") result[key] = value[key];
+    }
+    for (const key of ["attackKinds", "savingThrowAbilities", "damageTypes"] as const) {
+        const tags = value[key];
+        if (!Array.isArray(tags) || tags.length < 1 || tags.length > 12 ||
+            !tags.every((tag: unknown): tag is string => typeof tag === "string" && tag.length <= 64 &&
+                (key === "attackKinds" ? ["melee", "ranged"].includes(tag) :
+                    key === "savingThrowAbilities" ? ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"].includes(tag) :
+                    /[a-z]/.test(tag) && /^[a-z0-9 -]+$/.test(tag) && tag.trim() === tag))) continue;
+        result[key] = [...new Set(tags)];
+    }
+    return Object.keys(result).length > 0 ? result : undefined;
 }
 
 export interface NativeOptionPage {
@@ -236,7 +292,9 @@ export async function searchNativeOptions(
             entry.kind !== category || !validNativeId.test(entry.id)) {
             throw new Error("Rules Core returned an invalid native option identity.");
         }
-        return { id: entry.id, name: entry.name, kind: category };
+        const spellPresentation = category === "spell" ? readSpellPresentation(entry.spellPresentation) : undefined;
+        return { id: entry.id, name: entry.name, kind: category,
+            ...(spellPresentation === undefined ? {} : { spellPresentation }) };
     });
     if (options.length > limit) throw new Error("Rules Core option search exceeded its requested limit.");
     return { contractVersion: 1, rulesetId: metadata.rulesetId,

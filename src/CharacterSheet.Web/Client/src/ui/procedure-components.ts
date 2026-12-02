@@ -10,7 +10,9 @@ import type {
     ItemOccurrenceMechanicsView,
     SpellcastingProfileView
 } from "./character-mechanics.js";
-import { createElement, createInlineState } from "./components.js";
+import { createButton, createElement, createInlineState } from "./components.js";
+import { bindFloatingCard, prepareFloatingCard } from "./floating-card.js";
+import { formatMechanicalValue } from "./character-mechanics.js";
 import { renderDisplayFields, renderFacts, renderMechanicalValue } from "./mechanics-components.js";
 import { renderSourceAttributions } from "./source-attribution.js";
 
@@ -168,9 +170,12 @@ export function renderInventoryMechanics(mechanics: InventoryMechanicsView | und
 export interface SpellcastingResourceControlOptions {
     readOnly?: boolean;
     savingResourceKey?: string | null;
+    mutationPending?: boolean;
     onSetResource?: (resourceKey: string, currentValue: number) => void;
     onSpendResource?: (resourceKey: string, amount: number) => void;
     onRecoverResource?: (resourceKey: string, rest: "short-rest" | "long-rest") => void;
+    /** Optional destinations for explicitly projected ordinary leveled spell slots. */
+    levelResources?: Map<number, HTMLElement[]>;
 }
 
 export function renderSpellcastingPresentation(
@@ -178,12 +183,25 @@ export function renderSpellcastingPresentation(
     control: SpellcastingResourceControlOptions = {}
 ): HTMLElement {
     const root = createElement("div", "dd-spellcasting-profiles");
-    root.setAttribute("data-spellcasting-state", profiles === undefined ? "unavailable" : "resolved");
+    root.setAttribute("data-spellcasting-state", profiles == null ? "unavailable" : "resolved");
     if (!Array.isArray(profiles) || profiles.length === 0) {
-        root.append(createInlineState("-", "neutral"));
+        root.append(createInlineState(profiles == null ? "Casting profiles unavailable." : "No casting resource profiles projected.", "neutral"));
         return root;
     }
-    for (const profile of profiles) root.append(renderSpellcastingProfile(profile, control));
+    for (const profile of profiles) {
+        const rendered = renderSpellcastingProfile(profile, control);
+        // Do not repeat a resource-only native slot profile when all its
+        // resources are already in the level headers.
+        const slotsOnly = profile.key === "native.spell-slots" &&
+            profile.resourceSystem?.value === "spell-slots" &&
+            control.levelResources !== undefined && (profile.resources?.length ?? 0) > 0 &&
+            profile.resources!.every(isLeveledSlot) &&
+            !profile.castingAbility && !profile.spellAttack && !profile.saveDc &&
+            !profile.castingSource && !profile.domains?.length && !profile.specialtySchool &&
+            !profile.prohibitedSchools?.length && !profile.arcaneSpellFailure &&
+            !profile.bonusSpells?.length && !profile.metadata?.length && !profile.sourceAttributions?.length;
+        if (!slotsOnly) root.append(rendered);
+    }
     return root;
 }
 
@@ -193,30 +211,59 @@ function renderSpellcastingProfile(
 ): HTMLElement {
     const root = createElement("article", "dd-spellcasting-profile");
     root.setAttribute("data-spellcasting-profile-key", profile.key);
-    root.append(createElement("h3", "dd-spellcasting-profile__name", profile.label));
+    const header = createElement("div", "dd-spell-profile__heading");
+    const trigger = createButton(profile.label, "dd-action-name__button dd-spellcasting-profile__name", () => {});
+    const detail = createElement("section", "dd-spell-profile__detail");
+    prepareFloatingCard(detail, profile.label + " casting details");
+    detail.setAttribute("data-spell-card", "profile:" + profile.key);
+    bindFloatingCard(trigger, detail);
+    detail.append(createElement("h4", undefined, profile.label));
+    header.append(trigger, detail);
+    root.append(header);
+    const stats = createElement("div", "dd-spell-profile__stats");
+    for (const [label, value] of [
+        ["Casting ability", profile.castingAbility],
+        ["Spell attack", profile.spellAttack ? formatMechanicalValue(profile.spellAttack) : undefined],
+        ["Save DC", profile.saveDc ? formatMechanicalValue(profile.saveDc) : undefined]
+    ] as const) {
+        const item = createElement("div", "dd-spell-profile__stat");
+        item.append(createElement("strong", undefined, value ?? "—"), createElement("span", undefined, label));
+        stats.append(item);
+    }
+    // A resource-only profile is not a confirmed casting calculation.
+    if (profile.castingAbility || profile.spellAttack || profile.saveDc) root.append(stats);
     const facts = renderFacts([
         ["Source", profile.castingSource], ["Casting ability", profile.castingAbility], fieldTuple(profile.resourceSystem),
         ["Domains", profile.domains?.join(", ")], ["Specialty school", profile.specialtySchool],
         ["Prohibited schools", profile.prohibitedSchools?.join(", ")], fieldTuple(profile.arcaneSpellFailure)
     ]);
-    if (facts !== null) root.append(facts);
+    if (facts !== null) detail.append(facts);
     if (Array.isArray(profile.resources) && profile.resources.length > 0) {
-        root.append(renderSpellcastingResources(profile.resources, control));
+        const resources = renderSpellcastingResources(profile.resources, control,
+            profile.key === "native.spell-slots" && profile.resourceSystem?.value === "spell-slots");
+        if (resources !== null) root.append(resources);
     }
-    if (profile.saveDc) root.append(renderMechanicalValue(profile.saveDc, true));
-    if (profile.spellAttack) root.append(renderMechanicalValue(profile.spellAttack, true));
+    if (profile.saveDc) detail.append(renderMechanicalValue(profile.saveDc, true));
+    if (profile.spellAttack) detail.append(renderMechanicalValue(profile.spellAttack, true));
     for (const [label, fields] of [["Bonus spells", profile.bonusSpells], [undefined, profile.metadata]] as const) {
         const rendered = renderDisplayFields(fields, label);
-        if (rendered !== null) root.append(rendered);
+        if (rendered !== null) detail.append(rendered);
     }
-    appendSources(root, profile.sourceAttributions);
+    appendSources(detail, profile.sourceAttributions);
     return root;
+}
+
+function isLeveledSlot(resource: NonNullable<SpellcastingProfileView["resources"]>[number]): boolean {
+    return resource.spellLevel != null && Number.isInteger(resource.spellLevel) &&
+        resource.spellLevel > 0 && resource.spellLevel <= 100 &&
+        resource.key.startsWith("resource.spell-slot.");
 }
 
 function renderSpellcastingResources(
     resources: NonNullable<SpellcastingProfileView["resources"]>,
-    control: SpellcastingResourceControlOptions
-): HTMLElement {
+    control: SpellcastingResourceControlOptions,
+    ordinarySlots: boolean
+): HTMLElement | null {
     const section = createElement("section", "dd-spellcasting-profile__resources");
     section.append(createElement("h4", "dd-spellcasting-profile__resources-title", "Resources"));
 
@@ -233,14 +280,40 @@ function renderSpellcastingResources(
                     ? `Max ${resource.maximum}`
                     : "-";
         const valueElement = createElement("span", "dd-definition-row__value", value);
-        row.append(label, valueElement);
+        row.className += " dd-spell-resource";
+        if (resource.spellLevel != null) row.setAttribute("data-spell-resource-level", String(resource.spellLevel));
+        const inlineLevel = ordinarySlots && control.levelResources !== undefined && isLeveledSlot(resource);
+        // Keep the exact balance accessible and show a compact visual tracker
+        // only for small, initialized, valid pools. No empty squares for unknown balances.
+        row.append(label);
+        if (inlineLevel && configured && Number.isInteger(resource.current) && Number.isInteger(resource.maximum) &&
+            resource.maximum! > 0 && resource.maximum! <= 12 && resource.current! >= 0 && resource.current! <= resource.maximum!) {
+            const pips = createElement("span", "dd-slot-pips");
+            pips.setAttribute("aria-hidden", "true");
+            for (let index = 0; index < resource.maximum!; index++) {
+                const pip = createElement("span", "dd-slot-pip");
+                pip.setAttribute("data-available", String(index < resource.current!));
+                pips.append(pip);
+            }
+            row.append(pips);
+        }
+        row.append(valueElement);
+        if (resource.spellLevel != null && !inlineLevel)
+            row.append(createElement("span", "dd-routine-meta", "Spell level " + resource.spellLevel));
+        const detail = createElement("section", "dd-spell-resource__detail");
+        const trigger = createButton("Manage", "dd-action-name__button", () => {});
+        trigger.setAttribute("aria-label", "Manage " + resource.label);
+        prepareFloatingCard(detail, resource.label + " resource details");
+        detail.setAttribute("data-spell-card", "resource:" + resource.key);
+        bindFloatingCard(trigger, detail);
+        detail.append(createElement("h4", undefined, resource.label));
         if (!configured && resource.maximum !== undefined) {
-            row.append(createElement("span", "dd-routine-meta",
+            detail.append(createElement("span", "dd-routine-meta",
                 "Balance not initialized. Set a starting balance or initialize to the displayed capacity."));
         }
 
         if (resource.recoveryProcedureKey !== undefined) {
-            row.append(createElement(
+            detail.append(createElement(
                 "span",
                 "dd-routine-meta",
                 `Recovery: ${resource.recoveryProcedureKey}`));
@@ -269,8 +342,8 @@ function renderSpellcastingResources(
                 "dd-button dd-button--secondary",
                 saving ? "Saving…" : "Set") as HTMLButtonElement;
             save.type = "button";
-            save.disabled = control.savingResourceKey !== null
-                && control.savingResourceKey !== undefined;
+            save.disabled = control.mutationPending === true ||
+                (control.savingResourceKey !== null && control.savingResourceKey !== undefined);
             save.addEventListener("click", () => {
                 const parsed = parseResourceValue(input.value);
                 if (parsed === null || parsed < 0 ||
@@ -326,12 +399,23 @@ function renderSpellcastingResources(
                     editor.append(recover);
                 }
             }
-            row.append(editor, feedback);
+            detail.append(editor, feedback);
+        } else {
+            trigger.textContent = "Details";
+            trigger.setAttribute("aria-label", resource.label + " details");
         }
-
-        section.append(row);
+        appendSources(detail, resource.sourceAttributions);
+        row.append(trigger, detail);
+        if (ordinarySlots && control.levelResources && isLeveledSlot(resource)) {
+            const level = resource.spellLevel!;
+            const rows = control.levelResources.get(level) ?? [];
+            rows.push(row);
+            control.levelResources.set(level, rows);
+        } else {
+            section.append(row);
+        }
     }
-    return section;
+    return section.children.length > 1 ? section : null;
 }
 
 function parseResourceValue(value: string): number | null {

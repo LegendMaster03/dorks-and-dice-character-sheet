@@ -1231,7 +1231,8 @@ public static class NativeCharacterPresentationBridge
                 id, resourceLabel, current is null ? "unconfigured" : "resolved",
                 Current: current, Maximum: maximum,
                 RecoveryProcedureKey: recovery is "short-rest" or "long-rest" or "short-or-long-rest"
-                    ? recovery : null));
+                    ? recovery : null,
+                SpellLevel: level is >= 0 and <= 100 ? level : null));
         }
         if (groups.Count == 0) return null;
         return groups.Select(group => new SpellcastingProfilePresentationView(

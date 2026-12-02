@@ -103,7 +103,7 @@ export interface RulesInputCharacterHandlers {
 export interface KnownSpellCharacterHandlers {
     openChooser(): void;
     closeChooser(): void;
-    search(query: string): void;
+    search(query: string, offset?: number): void;
     add(conceptKey: string): void;
     remove(conceptKey: string): void;
 }
@@ -119,7 +119,7 @@ export interface FeatCharacterHandlers {
 export interface CharacterSheetHandlers {
     resolveOrdinaryCheckMode?: import("../features/checks/ordinary-checks.js").ResolveOrdinaryCheckMode;
     resolveTaskCheck?: import("../features/checks/ordinary-checks.js").ResolveTaskCheck;
-    renderInnateLedger?(profiles: readonly import("./character-mechanics.js").SpellcastingProfileView[], readOnly: boolean): HTMLElement;
+    renderInnateLedger?(profiles: readonly import("./character-mechanics.js").SpellcastingProfileView[], readOnly: boolean, usageTargets?: ReadonlyMap<string, HTMLElement>): HTMLElement;
     renderLifeExperiences?(mode?: "equipment"): HTMLElement;
     establishmentReview?: import("../features/guided/establishment-review.js").EstablishmentReview;
     refreshEstablishmentReview?(): void;

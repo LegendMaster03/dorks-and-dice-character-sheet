@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { renderCharacterWorkspace } from "../.test-dist/ui/sheet.js";
+import { createKnownSpellWorkflow } from "../.test-dist/features/spells/known-spell-workflow.js";
+import { renderInnateLedger } from "../.test-dist/features/spells/innate-ledger.js";
 import { ordinaryCheckTargets, renderContextualCheck, taskCheckEntries } from "../.test-dist/features/checks/ordinary-checks.js";
 
 class FakeStyle {
@@ -35,6 +37,9 @@ class FakeElement {
     setAttribute(name, value) { this.attributes.set(name, String(value)); }
     getAttribute(name) { return this.attributes.get(name) ?? null; }
     append(...children) { this.children.push(...children); }
+    prepend(...children) { this.children.unshift(...children); }
+    replaceChildren(...children) { this.children = [...children]; }
+    removeAttribute(name) { this.attributes.delete(name); }
     addEventListener(type, listener) {
         const listeners = this.listeners.get(type) ?? [];
         listeners.push(listener);
@@ -2458,4 +2463,257 @@ test("compact inventory groups occurrences, filters known equipment, and preserv
         routine([item], {}, false));
     assert.match(visibleText(current), /Weight carried\s+6 lb/);
     assert.match(visibleText(current), /Currency weight excluded/);
+});
+
+test("Spells tab groups known references and innate entitlements with native detail cards", () => {
+    const current = routine([], {}, false);
+    const spells = [
+        ["spell.acid-splash", "Acid Splash", { level: 0, castingTime: "Action", range: "60 feet", components: "V, S", sourceRelease: "srd-5.2.1", savingThrowAbilities: ["dexterity"], damageTypes: ["acid"] }],
+        ["spell.magic-missile", "Magic Missile", { level: 1, castingTime: "Action", range: "120 feet", components: "V, S", sourceRelease: "srd-5.2.1", damageTypes: ["force"] }],
+        ["spell.unknown", "Unknown Spell", undefined]
+    ];
+    current.state.rulesInputs = spells.map(([key, name, spellPresentation], index) => {
+        const id = "spell-ref-" + index;
+        current.references[id] = { status: "resolved", conceptKey: key,
+            rule: { id: key, name, kind: "spell", spellPresentation } };
+        return { id, key, kind: "knownSpell", integerValue: null, textValue: null, booleanValue: null,
+            createdAt: "now", updatedAt: "now" };
+    });
+    const rendered = renderCharacterWorkspace(character, builder, current, "spells", false, "view",
+        guidedBuilder, null, { spellcastingProfiles: [
+            { key: "native.pact-magic", label: "Pact Magic",
+                resources: [{ key: "resource.pact-magic", label: "Pact Magic", state: "resolved", current: 1, maximum: 2, spellLevel: 3 }] },
+            { key: "innate.grant-1", label: "Innate — Darkness", castingSource: "Origin",
+                metadata: [{ key: "availability", label: "Entitlement", value: "Unlocks at character level 5" }] }
+        ] }, handlers);
+    assert.equal(byAttribute(rendered, "data-spell-resource-level", "3").length, 1);
+    const acid = byAttribute(rendered, "data-known-spell-key", "spell.acid-splash")[0];
+    const missile = byAttribute(rendered, "data-known-spell-key", "spell.magic-missile")[0];
+    const innate = byAttribute(rendered, "data-innate-spell-key", "innate.grant-1")[0];
+    assert.match(visibleText(acid), /Acid Splash.*60 feet/);
+    assert.equal(byClass(acid, "dd-spell-row__hit")[0].textContent, "DEX save");
+    assert.equal(byClass(acid, "dd-spell-row__effect")[0].textContent, "Acid");
+    assert.equal(byClass(missile, "dd-spell-row__effect")[0].textContent, "Force");
+    assert.equal(byClass(missile, "dd-spell-row__hit")[0].textContent, "—");
+    assert.match(visibleText(innate), /Unlocks at character level 5/);
+    assert.equal(byClass(acid, "dd-floating-card").length, 1);
+    assert.equal(byAttribute(acid, "data-spell-card", "recorded:spell.acid-splash").length, 1);
+    assert.equal(byAttribute(rendered, "data-spell-card", "resource:resource.pact-magic").length, 1);
+    assert.equal(byClass(innate, "dd-floating-card").length, 1);
+    assert.equal(byTag(rendered, "button").some(b => b.textContent === "Cast" || b.textContent === "Use"), false);
+    byAttribute(rendered, "data-spell-filter", "0")[0].dispatchEvent({ type: "click" });
+    assert.equal(acid.hidden, false);
+    assert.equal(missile.hidden, true);
+    assert.equal(innate.hidden, true);
+    assert.equal(byAttribute(rendered, "data-spell-selected-filter", "0").length, 1);
+    byAttribute(rendered, "data-spell-filter", "all")[0].dispatchEvent({ type: "click" });
+    const search = byClass(rendered, "dd-spell-search")[0];
+    search.value = "magic missile";
+    search.dispatchEvent({ type: "input" });
+    assert.equal(acid.hidden, true);
+    assert.equal(missile.hidden, false);
+    assert.equal(innate.hidden, true);
+    assert.equal(byAttribute(rendered, "data-spell-group", "unclassified").length, 1);
+    search.value = "60 feet action";
+    search.dispatchEvent({ type: "input" });
+    assert.equal(acid.hidden, false);
+    assert.equal(missile.hidden, true);
+    search.value = "dexterity saving throw acid";
+    search.dispatchEvent({ type: "input" });
+    assert.equal(acid.hidden, false);
+    assert.equal(missile.hidden, true);
+    search.value = "force";
+    search.dispatchEvent({ type: "input" });
+    assert.equal(acid.hidden, true);
+    assert.equal(missile.hidden, false);
+    search.value = "character level 5";
+    search.dispatchEvent({ type: "input" });
+    assert.equal(innate.hidden, false);
+    assert.equal(acid.hidden, true);
+});
+
+test("Ordinary spell slots are shown exactly once in their level headers, even without recorded spells", () => {
+    const rendered = render("spells", { spellcastingProfiles: [
+        { key: "native.spell-slots", label: "Spell Slots",
+            resourceSystem: { key: "native-resource-system", label: "Resource System", value: "spell-slots" },
+            resources: [
+                { key: "resource.spell-slot.1", label: "Level 1 Slots", state: "resolved", current: 0, maximum: 4, spellLevel: 1 },
+                { key: "resource.spell-slot.2", label: "Level 2 Slots", state: "unconfigured", maximum: 2, spellLevel: 2 }
+            ] },
+        { key: "native.pact-magic", label: "Pact Magic",
+            resources: [{ key: "resource.pact-magic", label: "Pact Magic", state: "resolved", current: 1, maximum: 2, spellLevel: 3 }] }
+    ] });
+    const first = byAttribute(rendered, "data-spell-group", "1")[0];
+    const second = byAttribute(rendered, "data-spell-group", "2")[0];
+    assert.ok(first);
+    assert.ok(second);
+    assert.match(visibleText(first), /Level 1 Slots 0 \/ 4/);
+    assert.match(visibleText(second), /Level 2 Slots Max 2/);
+    assert.equal(byAttribute(first, "data-available", "false").length, 4);
+    assert.equal(byClass(second, "dd-slot-pip").length, 0);
+    assert.equal(byAttribute(rendered, "data-spellcasting-resource-key", "resource.spell-slot.1").length, 1);
+    assert.equal(byAttribute(rendered, "data-spellcasting-profile-key", "native.spell-slots").length, 0);
+    const pact = byAttribute(rendered, "data-spellcasting-profile-key", "native.pact-magic")[0];
+    assert.equal(byAttribute(pact, "data-spellcasting-resource-key", "resource.pact-magic").length, 1);
+    assert.equal(byAttribute(rendered, "data-spell-group", "3").length, 0);
+    byAttribute(rendered, "data-spell-filter", "2")[0].dispatchEvent({ type: "click" });
+    assert.equal(first.hidden, true);
+    assert.equal(second.hidden, false);
+});
+
+test("Spell management exposes additional catalog pages even when the current page is already recorded", () => {
+    const current = routine([], {}, false);
+    current.spellChooser = { kind: "open", status: "ready", query: "spell", results: [], total: 250, offset: 100 };
+    const requests = [];
+    const rendered = renderCharacterWorkspace(character, builder, current, "spells", false, "view",
+        guidedBuilder, null, { spellcastingProfiles: [{ key: "native.pact-magic", label: "Pact Magic" }] },
+        { ...handlers, spells: { ...handlers.spells, search: (...args) => requests.push(args) } });
+    assert.match(visibleText(rendered), /Catalog matches 101–200 of 250/);
+    assert.match(visibleText(rendered), /All spells on this page are already recorded/);
+    byTag(rendered, "button").find(b => b.textContent === "Next").dispatchEvent({ type: "click" });
+    byTag(rendered, "button").find(b => b.textContent === "Previous").dispatchEvent({ type: "click" });
+    assert.deepEqual(requests, [["spell", 200], ["spell", 0]]);
+});
+
+
+test("A completed spell save does not close a subsequently opened spell chooser", async () => {
+    const current = routine([], {}, false);
+    current.spellChooser = { kind: "open", status: "ready", query: "", results: [
+        { id: "spell.acid-splash", kind: "spell", name: "Acid Splash" }
+    ] };
+    const actions = [];
+    let finish;
+    const workflow = createKnownSpellWorkflow({
+        getState: () => ({ routine: current }),
+        dispatch: action => { actions.push(action); }
+    }, {
+        set: () => new Promise(resolve => { finish = resolve; })
+    }, {});
+    const saving = workflow.add(current.state.characterId, "spell.acid-splash");
+    assert.equal(typeof finish, "function");
+    // The routine reducer closes the original chooser on successful persistence;
+    // the user reopens it before reference/projection refresh returns.
+    current.spellChooser = { kind: "open", status: "ready", query: "magic missile", results: [] };
+    finish(true);
+    await saving;
+    assert.equal(actions.some(action => action.type === "spell-chooser-closed"), false);
+});
+
+test("Innate usage controls are assigned to the corresponding unique spell row", () => {
+    const profile = { key: "innate.grant-1", label: "Innate — Darkness", castingSource: "Origin" };
+    let target;
+    const rendered = renderCharacterWorkspace(character, builder, routine([], {}, false), "spells", false,
+        "view", guidedBuilder, null, { spellcastingProfiles: [profile] }, {
+            ...handlers, renderInnateLedger(profiles, readOnly, targets) {
+                assert.deepEqual(profiles, [profile]);
+                assert.equal(readOnly, false);
+                assert.equal(targets.size, 1);
+                target = targets.get(profile.key);
+                target.append(document.createElement("button"));
+                return document.createElement("div");
+            }
+        });
+    const row = byAttribute(rendered, "data-innate-spell-key", profile.key)[0];
+    assert.equal(byAttribute(row, "data-innate-usage-key", profile.key)[0], target);
+    assert.equal(byAttribute(rendered, "data-innate-usage-key", profile.key).length, 1);
+});
+
+
+test("Innate ledger renders saved free-cast balances and delegates expenditure by grant and revision", async () => {
+    const originalFetch = globalThis.fetch;
+    const requests = [];
+    let balance = 1;
+    let revision = 7;
+    globalThis.fetch = async (url, options) => {
+        requests.push({ url, options });
+        if (options.method === "POST") {
+            const action = JSON.parse(options.body);
+            assert.deepEqual(action, { action: "spend", expectedRevision: 7, grantId: "grant-1" });
+            balance = 0;
+            revision = 8;
+        }
+        return { ok: true, json: async () => ({
+            status: "Ready", revision,
+            ledger: { characterLevel: 3, remainingFreeCasts: { "grant-1": balance } }
+        }) };
+    };
+    try {
+        const target = document.createElement("div");
+        const ledger = renderInnateLedger({ embedded: false }, characterId,
+            [{ key: "innate.grant-1", label: "Innate — Darkness" }], false,
+            new Map([["innate.grant-1", target]]));
+        byTag(ledger, "button").find(b => b.textContent === "Load innate usage").dispatchEvent({ type: "click" });
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(byAttribute(target, "data-remaining-free-casts", "1").length, 1);
+        assert.doesNotMatch(visibleText(ledger), /Innate — Darkness|Free casts remaining:/);
+        const spend = byTag(target, "button").find(b => b.textContent === "Use · 1");
+        assert.ok(spend);
+        assert.equal(spend.disabled, false);
+        spend.dispatchEvent({ type: "click" });
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(requests.length, 3);
+        assert.equal(byAttribute(target, "data-remaining-free-casts", "0").length, 1);
+        assert.equal(byTag(target, "button")[0].disabled, true);
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
+
+test("At-will and locked innate spells retain compact access labels without limited-use destinations", () => {
+    const profiles = [
+        { key: "innate.cantrip", label: "Innate — Fire Bolt", metadata: [
+            { key: "availability", label: "Entitlement", value: "Available" },
+            { key: "at-will", label: "Usage", value: "At will" }
+        ] },
+        { key: "innate.locked", label: "Innate — Darkness", metadata: [
+            { key: "availability", label: "Entitlement", value: "Unlocks at character level 5" },
+            { key: "free-uses", label: "Free uses per recovery", value: "1" }
+        ] },
+        { key: "innate.available", label: "Innate — Hellish Rebuke", metadata: [
+            { key: "availability", label: "Entitlement", value: "Available" },
+            { key: "free-uses", label: "Free uses per recovery", value: "1" }
+        ] }
+    ];
+    let targets;
+    const rendered = renderCharacterWorkspace(character, builder, routine([], {}, false), "spells", false,
+        "view", guidedBuilder, null, { spellcastingProfiles: profiles }, {
+            ...handlers, renderInnateLedger(profiles, readOnly, usageTargets) {
+                targets = usageTargets;
+                return document.createElement("div");
+            }
+        });
+    assert.deepEqual([...targets.keys()], ["innate.available"]);
+    const cantrip = byAttribute(rendered, "data-innate-spell-key", "innate.cantrip")[0];
+    const locked = byAttribute(rendered, "data-innate-spell-key", "innate.locked")[0];
+    assert.equal(byClass(cantrip, "dd-spell-access-label")[0].textContent, "At will");
+    assert.equal(byClass(locked, "dd-spell-access-label")[0].textContent, "Locked");
+    assert.equal(byClass(locked, "dd-spell-access-label")[0].getAttribute("title"), "Unlocks at character level 5");
+});
+
+
+test("Innate grants share ordinary spell-level groups without combining independent uses", () => {
+    const profiles = [
+        { key: "innate.one", label: "Innate — Darkness", castingSource: "Origin A",
+            spellConceptKey: "spell.darkness", spellReference: { name: "Darkness", level: 2, range: "60 feet", concentration: true } },
+        { key: "innate.two", label: "Innate — Darkness", castingSource: "Origin B",
+            spellConceptKey: "spell.darkness", spellReference: { name: "Darkness", level: 2, range: "60 feet" } },
+        { key: "innate.unknown", label: "Innate — Unknown", spellConceptKey: "spell.unknown" }
+    ];
+    let targets;
+    const rendered = renderCharacterWorkspace(character, builder, routine([], {}, false), "spells", false,
+        "view", guidedBuilder, null, { spellcastingProfiles: profiles }, {
+            ...handlers, renderInnateLedger(profiles, readOnly, usageTargets) {
+                targets = usageTargets;
+                return document.createElement("div");
+            }
+        });
+    const levelTwo = byAttribute(rendered, "data-spell-group", "2")[0];
+    assert.equal(byAttribute(levelTwo, "data-innate-spell-key", "innate.one").length, 1);
+    assert.equal(byAttribute(levelTwo, "data-innate-spell-key", "innate.two").length, 1);
+    assert.match(visibleText(levelTwo), /60 feet/);
+    assert.equal(byAttribute(rendered, "data-spell-group", "innate").length, 0);
+    assert.equal(byAttribute(byAttribute(rendered, "data-spell-group", "unclassified")[0],
+        "data-innate-spell-key", "innate.unknown").length, 1);
+    assert.ok(targets.has("innate.one") && targets.has("innate.two"));
 });

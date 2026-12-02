@@ -277,6 +277,7 @@ export interface SpellcastingResourceView {
     key: string;
     label: string;
     state: string;
+    spellLevel?: number;
     current?: number;
     maximum?: number;
     recoveryProcedureKey?: string;
@@ -286,6 +287,8 @@ export interface SpellcastingResourceView {
 export interface SpellcastingProfileView {
     key: string;
     label: string;
+    spellConceptKey?: string;
+    spellReference?: import("../rules-core-native-api.js").NativeSpellPresentation & { name: string };
     castingSource?: string;
     castingAbility?: string;
     saveDc?: CalculatedMechanicalValueView;

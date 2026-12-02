@@ -11,6 +11,7 @@ event, request = fixture.expect_event, fixture.request_on_page
 
 
 def run_browser():
+    spells_ui = os.environ.get("SPELLS_UI") == "1"
     fixture.start_services()
     with sync_playwright() as p:
         executable = os.environ.get("PILLAR2_CHROMIUM_PATH")
@@ -152,19 +153,28 @@ def run_browser():
                 guided_close.click()
             page.locator('[data-sheet-section-tab="spells"]').click()
             usage = page.locator('[data-innate-ledger="true"]')
+            spell_usage = page.locator('[data-sheet-section="spells"] [data-innate-usage-key]')
             expect(usage).to_be_visible(timeout=45000)
+            if spells_ui:
+                expect(page.locator('[data-sheet-section="spells"] [data-innate-ledger="true"]')).to_be_visible()
+                expect(page.locator('[data-spell-group="0"] [data-innate-spell-key]').first).to_be_visible()
+                expect(page.locator('[data-spell-group="1"] [data-innate-spell-key]').first).to_be_visible()
+                expect(page.locator('[data-spell-group="2"] [data-innate-spell-key]').first).to_be_visible()
+                expect(page.locator('[data-spell-group="innate"]')).to_have_count(0)
+            usage.get_by_role("button", name="Innate usage", exact=True).click()
             usage.get_by_role("button", name="Load innate usage", exact=True).click()
             usage.get_by_role("button", name="Synchronize level advancement", exact=True).click()
             expect(usage.get_by_text("Saved free-cast balances at character level " + str(level), exact=False)).to_be_visible()
             ledger = read_ledger(f"infernal-l{level}-synced")
             assert ledger["characterLevel"] == level, ledger
             pools = ledger["remainingFreeCasts"]
+            page.keyboard.press("Escape")
             if level == 3:
                 assert list(pools.values()) == [1], pools
                 spent_grant = next(iter(pools))
-                usage.get_by_role("button", name="Record free cast", exact=True).click()
-                expect(usage.get_by_text("Free casts remaining: 0", exact=True)).to_be_visible()
-                expect(usage.get_by_role("button", name="Record free cast", exact=True)).to_be_disabled()
+                spell_usage.get_by_role("button", name="Record free cast", exact=False).click()
+                expect(spell_usage.locator('[data-remaining-free-casts="0"]')).to_be_visible()
+                expect(spell_usage.get_by_role("button", name="Record free cast", exact=False)).to_be_disabled()
                 spent = read_ledger("infernal-l3-spent")
                 assert spent["remainingFreeCasts"][spent_grant] == 0
                 rejected = request(page, "infernal-exhausted-use", ledger_url, "POST",
@@ -172,19 +182,23 @@ def run_browser():
                                     "expectedRevision": spent["revision"]}, 422)
                 assert rejected["reason"] == "insufficient-free-casts", rejected
                 assert read_ledger("infernal-l3-rejected-state") == spent
+                usage.get_by_role("button", name="Innate usage", exact=True).click()
                 usage.get_by_role("button", name="Record innate Short Rest", exact=True).click()
-                expect(usage.get_by_text("Free casts remaining: 0", exact=True)).to_be_visible()
+                expect(spell_usage.locator('[data-remaining-free-casts="0"]')).to_be_visible()
+                page.keyboard.press("Escape")
                 assert read_ledger("infernal-l3-rested")["remainingFreeCasts"][spent_grant] == 0
             elif level == 5:
                 assert len(pools) == 2 and pools[spent_grant] == 0, pools
                 assert list(v for k, v in pools.items() if k != spent_grant) == [1], pools
-                enabled = usage.locator("button:not([disabled])").filter(has_text="Record free cast")
+                enabled = spell_usage.locator("button[data-remaining-free-casts]:not([disabled])")
                 expect(enabled).to_have_count(1)
                 enabled.click()
-                expect(usage.get_by_text("Free casts remaining: 0", exact=True)).to_have_count(2)
+                expect(spell_usage.locator('[data-remaining-free-casts="0"]')).to_have_count(2)
                 assert set(read_ledger("infernal-l5-depleted")["remainingFreeCasts"].values()) == {0}
+                usage.get_by_role("button", name="Innate usage", exact=True).click()
                 usage.get_by_role("button", name="Record innate Long Rest", exact=True).click()
-                expect(usage.get_by_text("Free casts remaining: 1", exact=True)).to_have_count(2)
+                expect(spell_usage.locator('[data-remaining-free-casts="1"]')).to_have_count(2)
+                page.keyboard.press("Escape")
                 recovered = read_ledger("infernal-l5-recovered")
                 assert set(recovered["remainingFreeCasts"].values()) == {1}
                 state = request(page, "infernal-pact-independent", infernal_api + "/state")
@@ -566,6 +580,80 @@ def run_browser():
             assert any(x["key"] == "resource.pact-magic" and x["integerValue"] == 1
                        for x in state["rulesInputs"]), state
         event("pact-zero-reload-short-and-long-recovery", True)
+        if spells_ui:
+            page.reload()
+            page.locator('[data-sheet-section-tab="spells"]').click(timeout=45000)
+            spell_panel = page.locator('[data-sheet-section="spells"]')
+            pact = spell_panel.locator('[data-spellcasting-resource-key="resource.pact-magic"]')
+            expect(pact).to_be_visible()
+            pact.get_by_role("button", name="Manage Pact Magic", exact=True).click()
+            expect(pact.locator(".dd-floating-card:popover-open")).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(pact.locator(".dd-floating-card:popover-open")).to_have_count(0)
+            # Use the real management workflow, not API-only insertion.
+            for key, name in (("spell.acid-splash", "Acid Splash"),
+                              ("spell.magic-missile", "Magic Missile"),
+                              ("spell.misty-step", "Misty Step")):
+                spell_panel.get_by_role("button", name="Manage Spells", exact=True).click()
+                chooser = spell_panel.locator(".dd-spell-chooser")
+                expect(chooser.locator(".dd-rule-chooser__result").first).to_be_visible(timeout=15000)
+                chooser.get_by_label("Search available spells").fill(name)
+                chooser.get_by_role("button", name="Search", exact=True).click()
+                spell_result = chooser.locator(".dd-rule-chooser__result").filter(has_text=name)
+                expect(spell_result).to_be_visible()
+                spell_result.get_by_role("button", name="Add", exact=True).click()
+                expect(spell_panel.locator('[data-known-spell-key="' + key + '"]')).to_contain_text(name)
+            page.reload()
+            page.locator('[data-sheet-section-tab="spells"]').click(timeout=45000)
+            acid = spell_panel.locator('[data-known-spell-key="spell.acid-splash"]')
+            missile = spell_panel.locator('[data-known-spell-key="spell.magic-missile"]')
+            expect(acid).to_contain_text("Acid Splash")
+            expect(acid).to_contain_text("60 feet")
+            expect(acid.locator(".dd-spell-row__hit")).to_have_text("DEX save")
+            expect(acid.locator(".dd-spell-row__effect")).to_have_text("Acid")
+            expect(missile.locator(".dd-spell-row__effect")).to_have_text("Force")
+            expect(missile).to_contain_text("Magic Missile")
+            expect(spell_panel.locator('[data-spell-group="0"]')).to_be_visible()
+            expect(spell_panel.locator('[data-spell-group="1"]')).to_be_visible()
+            expect(spell_panel.locator('[data-spell-group="2"]')).to_be_visible()
+            spell_panel.locator('[data-spell-filter="0"]').click()
+            expect(acid).to_be_visible()
+            expect(missile).not_to_be_visible()
+            acid.get_by_role("button", name="Acid Splash", exact=True).click()
+            detail = acid.locator(".dd-floating-card:popover-open")
+            expect(detail).to_be_visible()
+            expect(detail).to_contain_text("srd-5.2.1")
+            expect(detail).to_contain_text("Evocation")
+            expect(detail).to_contain_text("CC-BY-4.0")
+            expect(detail.get_by_role("link", name="View official source")).to_have_attribute("href", "https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.1.pdf")
+            expect(detail.get_by_role("button", name="Cast", exact=True)).to_have_count(0)
+            page.set_viewport_size({"width": 420, "height": 900})
+            bounds = detail.bounding_box()
+            assert bounds is not None and bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= 421, bounds
+            snapshot("functional-e-spells-mobile-detail")
+            page.keyboard.press("Escape")
+            expect(detail).to_have_count(0)
+            page.set_viewport_size({"width": 1440, "height": 900})
+            spell_panel.locator('[data-spell-filter="all"]').click()
+            spell_panel.get_by_label("Search recorded spells").fill("magic missile")
+            expect(acid).not_to_be_visible()
+            expect(missile).to_be_visible()
+            spell_panel.get_by_label("Search recorded spells").fill("120 feet")
+            expect(acid).not_to_be_visible()
+            expect(missile).to_be_visible()
+            spell_panel.get_by_label("Search recorded spells").fill("force")
+            expect(acid).not_to_be_visible()
+            expect(missile).to_be_visible()
+            spell_panel.get_by_label("Search recorded spells").fill("")
+            snapshot("functional-e-spells-desktop")
+            for key in ("spell.acid-splash", "spell.magic-missile", "spell.misty-step"):
+                row = spell_panel.locator('[data-known-spell-key="' + key + '"]')
+                row.locator(".dd-spell-name__button").click()
+                row.locator(".dd-floating-card:popover-open").get_by_role("button", name="Remove", exact=True).click()
+                expect(row).to_have_count(0)
+            page.reload()
+            page.locator('[data-character-sheet-state="rich-character"]').wait_for()
+            event("spells-reference-corpus-resource-and-shared-card", True)
 
         # Owner state is valid input for independently supported native
         # statistics even when a table is adjudicating item/condition effects.

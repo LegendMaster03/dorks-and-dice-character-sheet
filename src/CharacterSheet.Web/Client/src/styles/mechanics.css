@@ -987,3 +987,57 @@
 
 /* Wide training content may need additional space for composite rows. */
 .dd-skill-disclosure__body[popover], .dd-competency-disclosure__body[popover] { --dd-floating-width: 34rem; }
+
+/* Spells: compact projected statistics and balances above the spell table. */
+.dd-spell-workflows, .dd-spell-list, .dd-spell-groups, .dd-spell-group { display: grid; gap: var(--dd-sheet-space-2); min-width: 0; }
+.dd-spell-workflows .dd-spellcasting-profiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: var(--dd-sheet-space-2); }
+.dd-spell-workflows .dd-spellcasting-profile { gap: var(--dd-sheet-space-2); padding: var(--dd-sheet-space-2); }
+.dd-spell-profile__heading { min-width: 0; }
+.dd-spell-profile__stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--dd-sheet-border); }
+.dd-spell-profile__stat { background: var(--dd-sheet-surface); display: grid; text-align: center; padding: .3rem; gap: .15rem; min-width: 0; }
+.dd-spell-profile__stat strong { font-size: 1rem; overflow-wrap: anywhere; }
+.dd-spell-profile__stat span { font-size: .62rem; color: var(--dd-sheet-muted); }
+.dd-spellcasting-profile__resources { display: grid; gap: .25rem; }
+.dd-spellcasting-profile__resources-title { margin: 0; font-size: .72rem; color: var(--dd-sheet-muted); }
+.dd-spell-resource { display: flex; flex-wrap: wrap; gap: .35rem; align-items: baseline; min-width: 0; }
+.dd-spell-resource .dd-definition-row__term { flex: 1 1 auto; }
+.dd-spell-resource .dd-definition-row__value { font-variant-numeric: tabular-nums; font-weight: 750; }
+.dd-spell-resource__detail .dd-spellcasting-profile__resource-editor { display: flex; flex-wrap: wrap; gap: .4rem; }
+.dd-spell-resource__detail input { width: 100%; min-width: 0; }
+.dd-spell-profile__detail h4, .dd-spell-resource__detail h4, .dd-spell-detail__title { margin: 0; font-size: 1rem; }
+.dd-spell-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.dd-spell-search { flex: 1 1 10rem; min-width: 0; }
+.dd-spell-list .dd-known-spells__title { margin: 0; font-size: .9rem; }
+.dd-spell-table { min-width: 31rem; }
+.dd-spell-row__name { min-width: 8rem; }
+.dd-spell-row__source, .dd-spell-row__notes { display: block; color: var(--dd-sheet-muted); font-size: .68rem; overflow-wrap: anywhere; }
+td.dd-spell-row__notes { display: table-cell; max-width: 9rem; }
+.dd-spell-row__access { font-size: .68rem; color: var(--dd-sheet-muted); }
+.dd-spell-detail__facts { display: grid; gap: .25rem; margin: 0; }
+.dd-spell-detail__facts dd { margin: 0; overflow-wrap: anywhere; }
+.dd-spell-group[hidden], .dd-spell-row[hidden] { display: none; }
+
+/* Ordinary slot balances stay beside their level without implying a cast. */
+.dd-spell-group__header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem .75rem; min-width: 0; }
+.dd-spell-group__header .dd-action-group__heading { flex: 1 1 auto; margin: 0; }
+.dd-spell-group__resources { display: flex; flex-wrap: wrap; gap: .25rem .75rem; min-width: 0; }
+.dd-spell-group__resources .dd-spell-resource { font-size: .75rem; }
+
+/* Ledger balances and declarations belong to the corresponding innate spell row. */
+.dd-innate-row-usage { display: inline-flex; align-items: center; }
+.dd-innate-row-usage:empty { display: none; }
+.dd-spell-row__access:has(.dd-innate-row-usage:not(:empty)) .dd-spell-access-label { display: none; }
+.dd-innate-row-usage__balance { font-variant-numeric: tabular-nums; font-weight: 700; }
+.dd-innate-row-usage .dd-innate-use { font-size: .72rem; padding: .2rem .45rem; white-space: nowrap; min-height: 1.7rem; }
+.dd-innate-management { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; }
+.dd-innate-management__status { color: var(--dd-sheet-muted); font-size: .72rem; }
+.dd-innate-management__status:empty { display: none; }
+.dd-innate-management__detail h4 { margin: 0; font-size: 1rem; }
+.dd-innate-management__controls { display: flex; flex-wrap: wrap; gap: .35rem; }
+.dd-spell-toolbar .dd-spell-search { order: -1; }
+.dd-spell-group__resources .dd-spell-resource { align-items: center; }
+.dd-slot-pips { display: inline-flex; gap: .2rem; align-items: center; }
+.dd-slot-pip { box-sizing: border-box; width: .65rem; height: .65rem; border: 1px solid currentColor; border-radius: .15rem; }
+.dd-slot-pip[data-available="true"] { background: currentColor; }
+.dd-slot-pips + .dd-definition-row__value { font-size: .7rem; }
+.dd-spell-group__resources .dd-spell-resource .dd-action-name__button { font-size: .7rem; }
