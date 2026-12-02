@@ -74,7 +74,19 @@ public sealed class SiteNativeMagicAuthority(SiteNativeMagicPlanClient client,
         var result = await client.PlanAsync(authority, saved, evidence, token);
         if (result?["committed"]?.GetValue<bool>() != false || result["casting"] is not JsonObject transition)
             return null;
-        if (input.Phase != 2) return result["effect"] is null ? new(transition.DeepClone()) : null;
+        CharacterMagicRollRequirement? roll = result["rollPreview"]?.Deserialize<CharacterMagicRollRequirement>(Wire);
+        if (input.Phase == 3) roll = evidence.PriorRollRequirement;
+        CharacterMagicTableCastEvidence? table = null;
+        if (input.TableFacts is { } facts)
+        {
+            if (roll is null || !roll.Valid() || roll.DefinitionId != evidence.ApprovedEffectDefinitionId ||
+                roll.SourceRelease != evidence.ApprovedEffectSourceRelease || roll.SourcePage != evidence.ApprovedEffectSourcePage ||
+                evidence.PriorRollRequirement is { } priorRoll && priorRoll != roll ||
+                evidence.ExpectedOriginRevision is not > 0 || !Guid.TryParseExact(authority.OwnerId, "D", out var actor))
+                return null;
+            table = new(actor, evidence.ExpectedOriginRevision.Value, CharacterMagicTableCastEvidence.LocalPolicy, roll, facts);
+        }
+        if (input.Phase != 2) return result["effect"] is null ? new(transition.DeepClone(), RollRequirement: roll, TableEvidence: table) : null;
         if (result["effect"] is not JsonObject effect ||
             evidence.ApprovedEffectDefinitionId is not { } definition ||
             evidence.ApprovedEffectSourceRelease is not { } release ||
@@ -86,7 +98,7 @@ public sealed class SiteNativeMagicAuthority(SiteNativeMagicPlanClient client,
             effect["sourcePage"]?.GetValue<int>() != page)
             return null;
         return new(transition.DeepClone(), new(definition, release, page,
-            effect.DeepClone(), inputs["target"]?["health"]?.DeepClone()));
+            effect.DeepClone(), inputs["target"]?["health"]?.DeepClone()), roll, table);
     }
 
     // Deliberately never provide a separable payment or effect calculation.

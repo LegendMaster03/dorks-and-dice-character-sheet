@@ -9,7 +9,8 @@ namespace CharacterSheet.Application.Characters;
 /// applicable targets. This internal DTO is never a browser request.
 /// </summary>
 public sealed record VerifiedCastingTransitionInput(CharacterMagicCastIdentity Identity,
-    long ExpectedRevision, int Phase, CharacterMagicCastEvent? PriorEvent);
+    long ExpectedRevision, int Phase, CharacterMagicCastEvent? PriorEvent,
+    CharacterMagicTableFacts? TableFacts = null);
 
 /// <summary>Already independently verified same-root effect outcome. Its
 /// producer must bind the exact B/C handoff, target, rule fingerprint,

@@ -21,10 +21,55 @@ public sealed record CharacterMagicCastEvent(CharacterMagicCastContext Context,
     CharacterMagicCastState State, long InitiatedRevision, string ActionClaimId,
     string? PaymentClaimId, bool SettlementPending = false);
 
+/// <summary>Canonical Core roll requirement, not an outcome or payment.</summary>
+public sealed record CharacterMagicRollRequirement(string DefinitionId, string SourceRelease, int SourcePage,
+    string ComponentId, int DiceCount, int Faces, bool TemporaryHitPoints)
+{
+    public bool Valid() => !string.IsNullOrWhiteSpace(DefinitionId) && DefinitionId.Length <= 160 &&
+        !string.IsNullOrWhiteSpace(SourceRelease) && SourceRelease.Length <= 160 && SourcePage > 0 &&
+        !string.IsNullOrWhiteSpace(ComponentId) && ComponentId.Length <= 160 &&
+        DiceCount is >= 0 and <= 100 && Faces is >= 1 and <= 1000;
+}
+
+/// <summary>Table facts only. The configured host policy, verified owner,
+/// saved sources and Core planners, not this record, authorize their use.</summary>
+public sealed record CharacterMagicTableFacts(bool OutsideEncounter, bool ActionAuthorized,
+    bool PhysicalRequirementsMet, bool TargetEligible, bool NoOtherRequirements,
+    string? GestureManipulatorId, bool ProcedureCompleted = false,
+    bool ProcedureInterrupted = false, int[]? Rolls = null, int? TemporaryChoice = null)
+{
+    public bool Valid(int phase) => phase is >= 0 and <= 3 && OutsideEncounter &&
+        ActionAuthorized && PhysicalRequirementsMet && TargetEligible && NoOtherRequirements &&
+        (GestureManipulatorId is null || GestureManipulatorId is { Length: > 0 and <= 160 } id &&
+            id == id.Trim() && !id.Any(char.IsControl)) &&
+        ProcedureCompleted == (phase == 2) && ProcedureInterrupted == (phase == 3) &&
+        (phase == 2 ? Rolls is { Length: <= 100 } && Rolls.All(r => r is >= 1 and <= 1000) &&
+            TemporaryChoice is null or 0 or 1 : Rolls is null && TemporaryChoice is null);
+}
+
+/// <summary>Durable policy and actual table evidence associated with a phase.
+/// The roll spec is from Core, not the client; rolled values are declarations.</summary>
+public sealed record CharacterMagicTableCastEvidence(Guid ActorId, long OriginRevision,
+    string PolicyId, CharacterMagicRollRequirement RollRequirement, CharacterMagicTableFacts Facts)
+{
+    public const string LocalPolicy = "owner-table-local-immediate-v1";
+    public bool Valid(CharacterMagicCastEvent e) => ActorId != Guid.Empty && OriginRevision > 0 &&
+        PolicyId == LocalPolicy && RollRequirement is not null && RollRequirement.Valid() && Facts is not null &&
+        Facts.Valid((int)e.State + 1) && e.Context.Identity is {
+            EncounterId: null, FormId: "base", Method: 0, PaymentRoute: 0 } id &&
+        id.CasterId == id.TargetRef && e.Context.Timing is { Unit: "action", Count: 1 } &&
+        (e.State != CharacterMagicCastState.Completed ||
+            Facts.Rolls!.Length == RollRequirement.DiceCount &&
+            Facts.Rolls.All(r => r <= RollRequirement.Faces) &&
+            (RollRequirement.TemporaryHitPoints || Facts.TemporaryChoice is null));
+}
+
 /// <summary>One verified phase receipt on the existing event table. The cast
 /// ID is stable across phases; the phase receipt ID is distinct from it.
 /// The current event is reconstructed, not duplicated in a second live store.</summary>
-public sealed record CharacterMagicCastReceipt(long ExpectedRevision, CharacterMagicCastEvent Event)
+public sealed record CharacterMagicCastReceipt(long ExpectedRevision, CharacterMagicCastEvent Event,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    CharacterMagicTableCastEvidence? TableEvidence = null)
 {
     private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
     private static bool Id(string? x) => x is { Length: > 0 and <= 256 } &&
@@ -61,6 +106,8 @@ public sealed record CharacterMagicCastReceipt(long ExpectedRevision, CharacterM
             (e.State == CharacterMagicCastState.Initiated ?
                 e.InitiatedRevision != ExpectedRevision : e.InitiatedRevision >= ExpectedRevision))
             throw new ArgumentException("Invalid verified casting event receipt.");
+        if (TableEvidence is not null && !TableEvidence.Valid(e))
+            throw new ArgumentException("Invalid local table casting evidence.");
         return JsonSerializer.Serialize(this, Wire);
     }
 

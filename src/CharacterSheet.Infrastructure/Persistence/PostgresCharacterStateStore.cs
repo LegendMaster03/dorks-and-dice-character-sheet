@@ -51,6 +51,24 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         return receipts;
     }
 
+    public async Task<IReadOnlyList<CharacterMagicCastReceipt>> GetPendingTableCastsAsync(Guid characterId,
+        CancellationToken cancellationToken = default)
+    {
+        // Find initiated receipts without the deterministic terminal receipt.
+        // Revalidate the exact saved event chain; never treat a malformed
+        // terminal record as an open or validly completed cast.
+        var rows = await dbContext.Database.SqlQuery<string>(
+            $"""SELECT CASE WHEN (a."MagicCast"::jsonb->>'receiptId') = a."EventId" THEN a."MagicCast" ELSE '' END AS "Value" FROM character_verified_state_events a WHERE a."CharacterId" = {characterId} AND a."MagicCast" IS NOT NULL AND a."MagicCast"::jsonb->'tableEvidence' IS NOT NULL AND a."MagicCast"::jsonb->'event'->>'state' = '0' AND NOT EXISTS (SELECT 1 FROM character_verified_state_events b WHERE b."CharacterId" = a."CharacterId" AND b."MagicCast" IS NOT NULL AND (b."MagicCast"::jsonb->'event'->'context'->'identity'->>'eventId') = (a."MagicCast"::jsonb->'event'->'context'->'identity'->>'eventId') AND b."MagicCast"::jsonb->'event'->>'state' IN ('1','2'))""")
+            .ToArrayAsync(cancellationToken);
+        var pending = rows.Select(CharacterMagicCastReceipt.Decode).ToArray();
+        foreach (var receipt in pending)
+            if (receipt.TableEvidence is null || receipt.Event.State != CharacterMagicCastState.Initiated ||
+                receipt.Event.Context.Identity.CasterId != characterId.ToString("D") ||
+                await GetMagicCastAsync(characterId, receipt.Event.Context.Identity.EventId, cancellationToken) != receipt.Event)
+                throw new InvalidOperationException("Pending table cast history is inconsistent.");
+        return pending;
+    }
+
     public async Task<CharacterMagicCastEvent?> GetMagicCastAsync(Guid characterId, string castId,
         CancellationToken cancellationToken = default)
     {
@@ -592,6 +610,19 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
             var prior = await GetMagicCastAsync(characterId, cast.Next.Event.Context.Identity.EventId, cancellationToken);
             if (prior != cast.Expected || !CharacterMagicCastReceipt.MatchesPrior(prior, cast.Next))
                 throw new InvalidOperationException("The casting event changed since evaluation.");
+            if (cast.Next.TableEvidence is { } table)
+            {
+                if (batch.ExpectedOriginRevision != table.OriginRevision || !batch.RequireNoInnateSpellLedger)
+                    throw new ArgumentException("Local table casting must retain exact Origin and ledger evidence.", nameof(batch));
+                var pending = await GetPendingTableCastsAsync(characterId, cancellationToken);
+                if (cast.Next.Event.State == CharacterMagicCastState.Initiated
+                    ? pending.Count != 0
+                    : pending.Count != 1 || pending[0].Event != prior ||
+                        pending[0].TableEvidence!.ActorId != table.ActorId ||
+                        pending[0].TableEvidence!.OriginRevision != table.OriginRevision ||
+                        pending[0].TableEvidence!.RollRequirement != table.RollRequirement)
+                    throw new InvalidOperationException("Local table casting claim changed since evaluation.");
+            }
             foreach (var material in materials)
             {
                 var item = root.InventoryItemOccurrences.SingleOrDefault(x => x.Id == material.OccurrenceId);

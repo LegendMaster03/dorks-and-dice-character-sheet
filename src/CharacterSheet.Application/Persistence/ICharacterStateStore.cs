@@ -99,6 +99,11 @@ public interface ICharacterStateStore
         CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("Earned class level history is unavailable.");
 
+    /// <summary>Pending local table cast receipts; no inference from resource balances.</summary>
+    Task<IReadOnlyList<CharacterMagicCastReceipt>> GetPendingTableCastsAsync(Guid characterId,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Pending table casting history is unavailable.");
+
     Task<CharacterMagicCastEvent?> GetMagicCastAsync(Guid characterId, string castId,
         CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("Verified casting history is unavailable.");

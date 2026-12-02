@@ -15,9 +15,11 @@ public sealed record NativeSpellAcquisitionIntent(string EventId, string Opportu
     Guid OccurrenceId, string? SpellId, string? PriorAcquisitionEventId = null, long? ExpectedRevision = null);
 public sealed record NativeCastingIntent(string CastId, string GrantId, string OccurrenceId,
     string SpellId, string FormId, int Method, int ActualTier, int TimingIndex,
-    string TargetRef, string? EncounterId, int PaymentRoute, int Phase);
+    string TargetRef, string? EncounterId, int PaymentRoute, int Phase,
+    long? ExpectedRevision = null, CharacterMagicTableFacts? TableFacts = null);
 public sealed record NativeAcquisitionAuthorityResult(CharacterSpellAcquisitionReceipt Expected, JsonNode Response);
-public sealed record NativeStagedCastingAuthorityResult(JsonNode Casting, NativeLocalEffectAuthorityResult? Effect = null);
+public sealed record NativeStagedCastingAuthorityResult(JsonNode Casting, NativeLocalEffectAuthorityResult? Effect = null,
+    CharacterMagicRollRequirement? RollRequirement = null, CharacterMagicTableCastEvidence? TableEvidence = null);
 public sealed record NativeLocalEffectAuthorityResult(string DefinitionId, string SourceRelease,
     int SourcePage, JsonNode Response, JsonNode? PriorHealth);
 public sealed record NativePersistentEffectAuthorityResult(CharacterMagicLifecycleState EvaluatedPrior,
@@ -72,7 +74,8 @@ public interface INativeMagicOwnerAuthority
 }
 
 public sealed record NativeMagicOwnerResult(string Status, CharacterStateView? State = null,
-    CharacterMagicCastContext? Preview = null, string? Reason = null);
+    CharacterMagicCastContext? Preview = null, string? Reason = null,
+    CharacterMagicRollRequirement? RollRequirement = null, long? Revision = null);
 
 /// <summary>Connects trusted planners to the existing owner access and atomic
 /// write boundary. No production adapter is registered yet. No endpoint
@@ -183,6 +186,9 @@ public sealed class NativeMagicOwnerService(CharacterStateService states, IChara
         {
             var context = await LoadAsync(characterId, token);
             if (context is null || !context.Capabilities.Casting) return new("casting-unavailable");
+            if (intent.ExpectedRevision is long expected && expected != context.Saved.MutationRevision)
+                return new("conflict", Reason: "character-revision-changed");
+            if (intent.TableFacts is { } facts && !facts.Valid(intent.Phase)) return new("invalid-or-unsupported-request");
             var identity = new CharacterMagicCastIdentity(characterId.ToString("D"), intent.CastId,
                 "first-party-001", context.Capabilities.Fingerprint, intent.GrantId, intent.OccurrenceId,
                 intent.SpellId, intent.FormId, intent.Method, intent.ActualTier, intent.TimingIndex,
@@ -192,7 +198,7 @@ public sealed class NativeMagicOwnerService(CharacterStateService states, IChara
                 prior is not { State: CharacterMagicCastState.Initiated } || prior.Context.Identity != identity)
                 return new("conflict", Reason: "casting-event-conflict");
             var input = new VerifiedCastingTransitionInput(identity, context.Saved.MutationRevision!.Value,
-                intent.Phase, prior);
+                intent.Phase, prior, intent.TableFacts);
             var staged = await authority!.PlanStagedCastingAsync(context.Capabilities, context.Saved, input, token);
             if (staged is null) return new("unresolved");
             var plan = staged.Casting;
@@ -235,8 +241,18 @@ public sealed class NativeMagicOwnerService(CharacterStateService states, IChara
             }
             var translated = NativeCastingTransitionTranslator.Translate(context.Saved,
                 context.Capabilities.Fingerprint, input, plan, outcome);
-            if (translated.Status == "preview") return new("preview", Preview: translated.Context);
+            if (translated.Status == "preview") return new("preview", Preview: translated.Context,
+                RollRequirement: staged.RollRequirement, Revision: context.Saved.MutationRevision);
             if (translated.Batch is not { } batch) return new("unresolved", Reason: translated.Reason);
+            if (intent.TableFacts is not null)
+            {
+                if (staged.TableEvidence is not { } table || batch.MagicCast is not { } castChange ||
+                    !Guid.TryParse(context.Capabilities.OwnerId, out var actor) || table.ActorId != actor ||
+                    table.RollRequirement != staged.RollRequirement || table.Facts != intent.TableFacts)
+                    return new("unresolved", Reason: "table-evidence-unavailable");
+                batch = batch with { ExpectedOriginRevision = table.OriginRevision, RequireNoInnateSpellLedger = true,
+                    MagicCast = castChange with { Next = castChange.Next with { TableEvidence = table } } };
+            }
             if (payload is not null)
             {
                 var composed = NativeMagicLifecyclePlanTranslator.Translate(context.Saved,
@@ -245,7 +261,8 @@ public sealed class NativeMagicOwnerService(CharacterStateService states, IChara
                 if (composed.Batch is null) return new("unresolved", Reason: composed.Reason);
                 batch = composed.Batch;
             }
-            return await CommitAsync(characterId, batch, token);
+            var committed = await CommitAsync(characterId, batch, token);
+            return committed with { RollRequirement = staged.RollRequirement, Revision = committed.State?.MutationRevision };
         }
         catch (RulesCoreGatewayException) { return new("casting-unavailable"); }
         catch (NotSupportedException) { return new("casting-unavailable"); }

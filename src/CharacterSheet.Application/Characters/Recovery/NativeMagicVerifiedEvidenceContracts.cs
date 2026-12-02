@@ -14,7 +14,8 @@ public sealed record NativeMagicEvidenceFields(JsonElement? Acquisition = null,
     JsonElement? Effect = null, JsonElement? Lifecycle = null, JsonElement? LifecycleCommand = null);
 public sealed record NativeVerifiedMagicEvidence(string Operation, string EventId,
     NativeMagicEvidenceFields Fields, string? ApprovedEffectDefinitionId = null,
-    string? ApprovedEffectSourceRelease = null, int? ApprovedEffectSourcePage = null);
+    string? ApprovedEffectSourceRelease = null, int? ApprovedEffectSourcePage = null,
+    long? ExpectedOriginRevision = null, CharacterMagicRollRequirement? PriorRollRequirement = null);
 public sealed record NativeMagicAdvancementEvidence(int Operation, NativeVerifiedMagicEvidence? Evidence = null);
 
 /// <summary>The gameplay evidence source is independently trusted server code.
