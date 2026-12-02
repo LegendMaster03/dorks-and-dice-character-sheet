@@ -142,7 +142,8 @@ public static class NativeCharacterPresentationBridge
         IReadOnlyDictionary<string, string>? NativeClassNames = null,
         IReadOnlyList<string>? Diagnostics = null,
         int? VerifiedTotalLevel = null,
-        string? NativeFingerprint = null);
+        string? NativeFingerprint = null,
+        [property: System.Text.Json.Serialization.JsonIgnore] JsonNode? RestProjection = null);
 
     public static async Task<Outcome> ProjectAsync(
         INativeRulesCoreGateway gateway,
@@ -1065,6 +1066,37 @@ public static class NativeCharacterPresentationBridge
             ReadText(projection, "status") != "resolved" ||
             (projection["issues"] is JsonArray issues && issues.Count != 0) ||
             (projection["requiredChoices"] is JsonArray choices && choices.Count != 0);
+        // Only retain exact, nonprovisional health dependencies for the
+        // server-side recovery consumer. This is not a client display baseline.
+        JsonNode? restProjection = null;
+        if (state is not null && state.MutationRevision is >= 0 &&
+            state.MutationRevision == build.MutationRevision &&
+            !hpUnresolved && !abilityUnresolved && !classAbilityAllocationUnresolved &&
+            !manualRuleBaseline && !manualConditions && state.Conditions.Count == 0 &&
+            maximumHp is > 0 && !invalidHitPointHistory &&
+            configuration.Status == "resolved" &&
+            ReadText(values["hit-points.maximum"], "status") == "resolved" &&
+            ReadText(values["ability.constitution.modifier"], "status") == "resolved" &&
+            ReadText(projection["hitDieEntitlements"], "status") == "resolved")
+        {
+            restProjection = new JsonObject
+            {
+                ["contractVersion"] = projection["contractVersion"]?.DeepClone(),
+                ["rulesetId"] = projection["rulesetId"]?.DeepClone(),
+                ["fingerprint"] = projection["fingerprint"]?.DeepClone(),
+                ["status"] = projection["status"]?.DeepClone(),
+                ["values"] = new JsonObject
+                {
+                    ["hit-points.maximum"] = values["hit-points.maximum"]?.DeepClone(),
+                    ["ability.constitution.modifier"] = values["ability.constitution.modifier"]?.DeepClone()
+                },
+                ["featureIds"] = projection["featureIds"]?.DeepClone(),
+                ["resources"] = projection["resources"]?.DeepClone(),
+                ["requiredChoices"] = projection["requiredChoices"]?.DeepClone(),
+                ["issues"] = projection["issues"]?.DeepClone(),
+                ["hitDieEntitlements"] = projection["hitDieEntitlements"]?.DeepClone()
+            };
+        }
         return new(partial ? "partial" : "resolved", mechanics,
             partial
                 ? manualRuleBaseline || manualNativeCondition
@@ -1086,7 +1118,7 @@ public static class NativeCharacterPresentationBridge
                     : "Native Rules Core calculated only supported values. Unmapped selections, missing inputs, or rule effects remain unresolved."
                 : null,
             classNames, diagnosticCodes.Distinct(StringComparer.Ordinal).ToArray(),
-            Numeric(values, "advancement.total-level"), fingerprint);
+            Numeric(values, "advancement.total-level"), fingerprint, restProjection);
     }
 
     private static IReadOnlyList<CalculatedMechanicalValuePresentationView>

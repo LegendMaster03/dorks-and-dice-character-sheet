@@ -66,6 +66,9 @@ public sealed class NativeCharacterRestService(CharacterStateService states, INa
             var translated = NativeCharacterRestPlanTranslator.Translate(state, fingerprint, restEventId, response);
             if (translated.Batch is not { } batch)
                 return new("unresolved", Reason: translated.Reason);
+            if (completed is not null)
+                batch = batch with { ExpectedOriginRevision = completed.ExpectedOriginRevision,
+                    RequireNoInnateSpellLedger = completed.RequireNoInnateSpellLedger };
             var applied = await states.CommitVerifiedIntegerBatchAsync(characterId, batch, cancellationToken);
             return applied.Status == CharacterStateAccessStatus.Ready && applied.View is not null
                 ? new("committed", applied.View)

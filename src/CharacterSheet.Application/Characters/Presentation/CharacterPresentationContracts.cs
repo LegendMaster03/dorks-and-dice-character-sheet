@@ -15,7 +15,8 @@ public enum CharacterPresentationAccessStatus
 public sealed record CharacterPresentationResult(
     CharacterPresentationAccessStatus Status,
     CharacterPresentationView? View = null,
-    IReadOnlyList<string>? IntegrationDiagnostics = null);
+    IReadOnlyList<string>? IntegrationDiagnostics = null,
+    [property: JsonIgnore] VerifiedNativeRestPrimarySnapshot? RestPrimary = null);
 
 /// <summary>
 /// Combines always-available saved advancement with optional, separately

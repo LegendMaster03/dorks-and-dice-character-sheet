@@ -9,7 +9,8 @@ namespace CharacterSheet.Application.Characters;
 /// authority to accept arbitrary client-provided context/command JSON.
 /// </summary>
 public sealed record VerifiedCompletedRestSnapshot(string RestEventId, long CharacterRevision,
-    string RulesetId, string Fingerprint, JsonElement Context, JsonElement Command);
+    string RulesetId, string Fingerprint, JsonElement Context, JsonElement Command,
+    long? ExpectedOriginRevision = null, bool RequireNoInnateSpellLedger = false);
 public sealed record CompletedRestSignedEvidence(string Payload, string Signature);
 
 public interface ICompletedRestEvidenceIssuer

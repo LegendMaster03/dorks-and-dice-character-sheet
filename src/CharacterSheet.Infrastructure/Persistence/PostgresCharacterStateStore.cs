@@ -308,6 +308,19 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         if (locked.MutationRevision != batch.ExpectedRevision)
             throw new InvalidOperationException("Character state changed since the operation was evaluated.");
 
+        // Independently versioned ledgers serialize on the same root lock.
+        if (batch.ExpectedOriginRevision is long expectedOrigin)
+        {
+            var actualOrigin = await dbContext.AuthorizedOrigins.AsNoTracking()
+                .Where(x => x.CharacterId == characterId)
+                .Select(x => (long?)x.Revision).SingleOrDefaultAsync(cancellationToken);
+            if (expectedOrigin < 0 || (actualOrigin ?? 0) != expectedOrigin)
+                throw new InvalidOperationException("Character Origin changed since the operation was evaluated.");
+        }
+        if (batch.RequireNoInnateSpellLedger && await dbContext.InnateSpellLedgers.AsNoTracking()
+            .AnyAsync(x => x.CharacterId == characterId, cancellationToken))
+            throw new InvalidOperationException("A separate innate spell ledger requires coordinated rest recovery.");
+
         var root = await GetTrackedAsync(characterId, cancellationToken);
         if (root is null || root.MutationRevision != batch.ExpectedRevision)
             throw new InvalidOperationException("Character state changed since the operation was evaluated.");

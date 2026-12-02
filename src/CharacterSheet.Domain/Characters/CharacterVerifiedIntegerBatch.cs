@@ -10,4 +10,5 @@ public sealed record CharacterVerifiedIntegerBatch(
     long ExpectedRevision,
     IReadOnlyList<string> EventIds,
     IReadOnlyList<CharacterIntegerStateMutation> Mutations,
-    IReadOnlyList<CharacterHealthInputChange>? HealthInputs = null);
+    IReadOnlyList<CharacterHealthInputChange>? HealthInputs = null,
+    long? ExpectedOriginRevision = null, bool RequireNoInnateSpellLedger = false);
