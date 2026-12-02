@@ -26,7 +26,7 @@ public sealed class NativeEstablishmentTrainingVerificationTests
         });
         var plan = new VerifiedLifeExperienceGrantPlan(id, 7, 0, request.RulesetId, fingerprint,
             new LifeExperienceDraftProposal("upbringing.example", "background.example",
-                new Dictionary<string, IReadOnlyList<string>>(), new Dictionary<string, string>()), result);
+                new Dictionary<string, string[]>(), new Dictionary<string, string>()), result);
         var projected = JsonSerializer.SerializeToNode(new { contractVersion = 1, rulesetId = request.RulesetId,
             fingerprint, status = "partial", classSkillChoices = new[] { new { status = "resolved" } },
             skillDuplicateChoices = Array.Empty<object>(), issues = Array.Empty<object>() })!;

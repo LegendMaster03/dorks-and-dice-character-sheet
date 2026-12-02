@@ -8,7 +8,7 @@ namespace CharacterSheet.Application.Characters;
 /// ordinary projection. A detached source grant plan alone is insufficient.
 /// No second training calculation, persistent grant, or exception for a class.
 /// </summary>
-internal static class NativeEstablishmentTrainingVerification
+public static class NativeEstablishmentTrainingVerification
 {
     public static bool Matches(NativeClassDecisionPrimarySnapshot snapshot, VerifiedLifeExperienceGrantPlan plan,
         CharacterEstablishmentRequest request, Guid character, JsonNode? projection)
