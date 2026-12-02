@@ -16,7 +16,7 @@ import {
     RichSheetInitializationError,
     type CharacterSheetBootstrapResponse
 } from "./character-api.js";
-import { setCharacterAdvancementProgress, loadVerifiedMagicAccess, acquireVerifiedSpell } from "./character-state-api.js";
+import { setCharacterAdvancementProgress, loadVerifiedMagicAccess, acquireVerifiedSpell, submitVerifiedCast, type NativeCastingResponse } from "./character-state-api.js";
 import { resolveHostEnvironment } from "./host-environment.js";
 import { createApplication } from "./render-lifecycle.js";
 import { parseCharacterSheetRoute } from "./routes.js";
@@ -467,7 +467,21 @@ function renderWorkspace(
                 remove: occurrenceId => void featWorkflow.remove(character.characterId, occurrenceId)
             },
             spells: {
+                castingCharacterId: character.characterId,
                 loadVerifiedAccess: () => loadVerifiedMagicAccess(environment, character.characterId),
+                castVerified: async intent => {
+                    if (intent.phase === 0) return submitVerifiedCast(environment, character.characterId, intent);
+                    let response: NativeCastingResponse | null = null;
+                    const ok = await routineStateWorkflow.mutate("native-resource-action", async () => {
+                        response = await submitVerifiedCast(environment, character.characterId, intent);
+                        if (response.status !== "committed" || !response.state)
+                            throw new Error("Casting did not commit.");
+                        return response.state;
+                    }, intent.castId);
+                    if (!ok) return null;
+                    await presentationWorkflow.load(character.characterId);
+                    return response;
+                },
                 acquireVerified: intent => routineStateWorkflow.mutate("rules-input-update",
                     () => acquireVerifiedSpell(environment, character.characterId, intent), intent.eventId),
                 openChooser: () => knownSpellWorkflow.openChooser(),

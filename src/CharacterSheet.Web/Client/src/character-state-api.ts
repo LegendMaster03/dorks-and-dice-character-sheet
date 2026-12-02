@@ -251,7 +251,7 @@ export interface CharacterStateResponse {
 export function buildCharacterStateBackendUrl(
     environment: HostEnvironment,
     characterId: string,
-    resource?: "progression" | "currency" | "profile" | "health" | "death-saves" | "inventory" | "notes" | "conditions" | "magic/access" | "magic/acquisition",
+    resource?: "progression" | "currency" | "profile" | "health" | "death-saves" | "inventory" | "notes" | "conditions" | "magic/access" | "magic/acquisition" | "magic/cast",
     entryId?: string
 ): string {
     let path = `/api/characters/${encodeURIComponent(characterId)}/state`;
@@ -700,6 +700,7 @@ export interface NativeMagicEntitlementResponse {
     castingAbility: string; level: number; compatibleMethods: number[];
     paymentRoute: string; acquisitionEventId: string | null;
     verbal: boolean; somatic: boolean; material: boolean;
+    reviewedMinimumTier?: number | null; reviewedMaximumTier?: number | null;
 }
 export interface NativeMagicOpportunityResponse {
     id: string; classId: string; occurrenceId: string; classLevel: number; operation: number;
@@ -710,6 +711,7 @@ export interface NativeMagicOpportunityResponse {
 export interface NativeMagicAccessResponse {
     status: string; revision?: number; entitlements?: NativeMagicEntitlementResponse[];
     opportunities?: NativeMagicOpportunityResponse[]; castingAvailable: boolean; reason?: string;
+    pendingCast?: NativePendingTableCastResponse | null;
 }
 export interface NativeSpellAcquisitionRequest {
     eventId: string; opportunityId: string; occurrenceId: string; spellId: string | null;
@@ -727,4 +729,40 @@ export async function acquireVerifiedSpell(environment: HostEnvironment, charact
     intent: NativeSpellAcquisitionRequest, fetcher: FetchLike = window.fetch.bind(window)): Promise<CharacterStateResponse> {
     return requestState(fetcher, buildCharacterStateBackendUrl(environment, characterId, "magic/acquisition"),
         "POST", intent, "Unable to commit verified spell acquisition.");
+}
+
+export interface NativeMagicRollRequirement {
+    definitionId: string; sourceRelease: string; sourcePage: number;
+    componentId: string; diceCount: number; faces: number; temporaryHitPoints: boolean;
+}
+export interface NativeCastingIdentity {
+    casterId: string; eventId: string; rulesetId: string; fingerprint: string;
+    grantId: string; occurrenceId: string; spellId: string; formId: string; method: number;
+    actualTier: number; timingIndex: number; targetRef: string; encounterId: string | null; paymentRoute: number;
+}
+export interface NativePendingTableCastResponse {
+    identity: NativeCastingIdentity; rollRequirement: NativeMagicRollRequirement; gestureManipulatorId: string | null;
+}
+export interface NativeMagicTableFacts {
+    outsideEncounter: boolean; actionAuthorized: boolean; physicalRequirementsMet: boolean;
+    targetEligible: boolean; noOtherRequirements: boolean; gestureManipulatorId: string | null;
+    procedureCompleted: boolean; procedureInterrupted: boolean; rolls: number[] | null; temporaryChoice: number | null;
+}
+export interface NativeCastingRequest {
+    castId: string; grantId: string; occurrenceId: string; spellId: string; formId: string;
+    method: number; actualTier: number; timingIndex: number; targetRef: string; encounterId: string | null;
+    paymentRoute: number; phase: number; expectedRevision: number; tableFacts: NativeMagicTableFacts;
+}
+export interface NativeCastingResponse {
+    status: string; state?: CharacterStateResponse | null; revision?: number | null;
+    rollRequirement?: NativeMagicRollRequirement | null; reason?: string;
+}
+export async function submitVerifiedCast(environment: HostEnvironment, characterId: string,
+    intent: NativeCastingRequest, fetcher: FetchLike = window.fetch.bind(window)): Promise<NativeCastingResponse> {
+    const response = await fetcher(buildCharacterStateBackendUrl(environment, characterId, "magic/cast"), {
+        method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify(intent)
+    });
+    if (!response.ok) throw new CharacterSheetApiError(await readApiError(response, "Unable to verify casting."), response.status);
+    return await response.json() as NativeCastingResponse;
 }

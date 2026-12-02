@@ -101,6 +101,8 @@ export interface RulesInputCharacterHandlers {
 }
 
 export interface KnownSpellCharacterHandlers {
+    castingCharacterId?: string;
+    castVerified?(intent: import("../character-state-api.js").NativeCastingRequest): Promise<import("../character-state-api.js").NativeCastingResponse | null>;
     loadVerifiedAccess?(): Promise<import("../character-state-api.js").NativeMagicAccessResponse>;
     acquireVerified?(intent: import("../character-state-api.js").NativeSpellAcquisitionRequest): Promise<boolean>;
     openChooser(): void;

@@ -1,6 +1,7 @@
 import { createButton, createElement, createInlineState } from "../../ui/components.js";
 import { bindFloatingCard, prepareFloatingCard } from "../../ui/floating-card.js";
 import type { KnownSpellCharacterHandlers } from "../../ui/sheet-contracts.js";
+import { renderVerifiedLocalCasting } from "./verified-local-casting.js";
 
 const methods = ["Component", "Vocal", "Inscribed", "Material", "Ritual"];
 const name = (id: string): string => id.replace(/^(spell|class)\./, "").replace(/[-.]/g, " ")
@@ -42,6 +43,10 @@ export function renderVerifiedMagicAccess(handlers: KnownSpellCharacterHandlers,
                         grant.paymentRoute
                     ].filter(Boolean).join(" · ")));
                 card.append(row);
+            }
+            if (editable) {
+                const casting = renderVerifiedLocalCasting(result, handlers, () => void load());
+                if (casting) card.append(casting);
             }
             card.append(createElement("h4", "dd-spell-detail__title", "Earned acquisition opportunities"));
             if (!result.opportunities?.length) card.append(createElement("p", "dd-routine-meta", "No authorized unconsumed opportunities."));
