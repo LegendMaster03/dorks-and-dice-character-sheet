@@ -170,7 +170,7 @@ export function renderContextualCheck(
                 throw new Error("This roll mode is not supported for ordinary checks.");
             // All modes use the same live saved ongoing-effect projection.
             // Manual mode selection is not permission to omit active magic.
-            const magic = resolveMagic ? await resolveMagic(entry) : { status: "resolved", addition: 0, rolls: [] };
+            const magic: NativeMagicRollContribution = resolveMagic ? await resolveMagic(entry) : { status: "resolved", addition: 0, rolls: [] };
             if (magic.status !== "resolved" || !numeric(magic.addition ?? undefined))
                 throw new Error("Ongoing magic contributions are unresolved.");
             const addition = magic.addition!;

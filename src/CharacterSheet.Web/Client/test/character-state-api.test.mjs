@@ -11,6 +11,7 @@ import {
     removeCharacterNote,
     removeCharacterRulesInput,
     resolveNativeCharacterResource,
+    resolveMagicRollContribution,
     removeInventoryItemOccurrence,
     setCharacterAdvancementProgress,
     setCharacterCurrencyBalance,
@@ -293,4 +294,21 @@ test("custom items use ordinary inventory persistence with requested quantities"
         method: "POST",
         body: { customName: "  Provisional Hide  ", quantity: 5 }
     }]);
+});
+
+test("ongoing magic roll sends only the contextual roll identity and preserves unresolved results", async () => {
+    const calls = [];
+    const fetcher = async (input, init) => {
+        calls.push({ input: String(input), method: init?.method, body: JSON.parse(init.body) });
+        return Response.json({ status: "resolved", addition: 3, rolls: [3],
+            definitionId: "effect.fixture", occurrenceId: "effect-occurrence" });
+    };
+    const result = await resolveMagicRollContribution(environment, characterId, "save:save.fortitude", fetcher);
+    assert.deepEqual(calls, [{
+        input: `/tool-host/character-sheet/api/upstream/api/characters/${characterId}/state/magic/roll`,
+        method: "POST", body: { rollTargetId: "save:save.fortitude" }
+    }]);
+    assert.equal(result.addition, 3);
+    await assert.rejects(() => resolveMagicRollContribution(environment, characterId, "save:save.fortitude",
+        async () => Response.json({error:"modifier-stacking-unresolved"}, {status:422})), /modifier-stacking-unresolved/);
 });

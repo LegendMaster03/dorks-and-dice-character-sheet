@@ -48,6 +48,9 @@ try
         var fixture = JsonNode.Parse(File.ReadAllText(fixturePath))!.AsArray();
         fixture[0]!["definition"]!["spellcasting"]!["spellIds"] = new JsonArray(JsonValue.Create(spellId));
         fixture[1] = real.DeepClone();
+        var bless = JsonNode.Parse(File.ReadAllText(Path.Combine(args[0], "first-party-001", "native",
+            "spells", "srd-52-026-050.json")))!.AsArray().Single(x => x?["id"]?.GetValue<string>() == "spell.bless");
+        fixture.Add(bless!.DeepClone());
         File.WriteAllText(fixturePath, fixture.ToJsonString());
     }
     var catalog = NativeCatalogLoader.Load(NativeRulesetLayout.Resolve(root, "first-party-001"));
@@ -182,6 +185,51 @@ try
     var lifecycleBatch = NativeMagicLifecyclePlanTranslator.Translate(saved, fingerprint, null, scopeView,
         [new(commandView, Node(lifecycleResult))]);
     Check(lifecycleBatch.Batch?.MagicLifecycle?.Next.Tick == 20, "actual D digest/translation: " + lifecycleBatch.Reason);
+    if (published)
+    {
+        // Real C frozen payload, real D establishment/termination, exact
+        // signed contextual modifier request; review is fixture-only.
+        const string blessId = "effect.bless.srd52.v1";
+        var bless = new NativeCompletedMagicCast(ruleset, fingerprint, "bless-cast", caster, "bless-grant",
+            occurrence, "spell.bless", blessId, 1, 1, 1, null, 3, 0, 0);
+        var frozen = NativeMagicEffectResolution.Resolve(catalog, bless,
+            [target with { Kind = NativeMagicTargetKind.Creature,
+                ComponentRolls = new Dictionary<string, IReadOnlyList<int>>() }],
+            new ProbeEffectAuthority(), new ProbeEffectAuthority()).Persistent!.Single();
+        var ongoing = new NativeMagicEffectOccurrence("bless-occurrence", blessId, "class.fixture",
+            occurrence, "bless-establish", caster, [caster], 1, 1, NativeMagicEffectPhase.Active,
+            scope.Tick, scope.Tick + frozen.DurationSeconds,
+            [new("concentration", NativeMagicMaintenanceKind.Concentration, caster, "fixture-policy")],
+            null, null, []);
+        var establish = new NativeMagicLifecycleEvent("bless-establish", scope.Revision,
+            NativeMagicLifecycleEventKind.Establish, scope.Tick, caster, "fixture-policy",
+            Establishment: ongoing, Coexistence: NativeMagicCoexistence.Independent, EvidenceId: "fixture-establish");
+        var established = Plan<NativeMagicLifecycleResult>(Envelope("bless-establish", "lifecycle", 9) with {
+            Lifecycle = scope, LifecycleCommand = establish }).Snapshot!;
+        var binding = new NativeMagicPersistentBinding(ongoing.Id, "bless-grant", "class.fixture",
+            "srd-5.2.1", 113, "base", frozen);
+        var roll = new NativeMagicModifierCommand("modifier", established.Revision, caster,
+            "saving-throw", [3], "save:save.fortitude");
+        var evidence = Envelope("modifier", "modifier", 9) with {
+            Lifecycle = established, ModifierBindings = [binding], ModifierCommand = roll };
+        var verified = SignedNativeMagicAuthority.VerifyEvidence(actor, Sign(evidence), ruleset, fingerprint, key, now)
+            ?? throw new InvalidOperationException("Modifier evidence not accepted");
+        var approved = new HashSet<string> { blessId + "|save:save.fortitude" };
+        Check(((NativeMagicModifierResult)SignedNativeMagicAuthority.Resolve(catalog, verified)).Status == "unresolved",
+            "unreviewed contextual modifier");
+        var applied = (NativeMagicModifierResult)SignedNativeMagicAuthority.Resolve(catalog, verified, approved);
+        Check(applied.Addition == 3, "actual C/D contextual modifier");
+        var end = new NativeMagicLifecycleEvent("bless-end", established.Revision,
+            NativeMagicLifecycleEventKind.VoluntaryEnd, established.Tick, caster, "fixture-policy",
+            TargetId: ongoing.Id, EvidenceId: "fixture-end");
+        var ended = Plan<NativeMagicLifecycleResult>(Envelope("bless-end", "lifecycle", 9) with {
+            Lifecycle = established, LifecycleCommand = end }).Snapshot!;
+        var endEvidence = evidence with { Lifecycle = ended, ModifierCommand = roll with {
+            ScopeRevision = ended.Revision, Rolls = null } };
+        var endVerified = SignedNativeMagicAuthority.VerifyEvidence(actor, Sign(endEvidence), ruleset, fingerprint, key, now)!;
+        Check(((NativeMagicModifierResult)SignedNativeMagicAuthority.Resolve(catalog, endVerified, approved)).Addition == 0,
+            "terminated modifier does not contribute");
+    }
     Console.WriteLine("PASS: exact signed A acquisition/access, staged B/C payment and " +
         (published ? "published Cure Wounds" : "fixture temporary HP") +
         ", D scope transition; Sheet translators consume actual Core output.");
@@ -191,4 +239,11 @@ finally { Directory.Delete(root, recursive: true); }
 static void Check(bool condition, string message)
 {
     if (!condition) throw new InvalidOperationException(message);
+}
+
+sealed class ProbeEffectAuthority : INativeMagicEffectAuthority, INativeHealthAuthority
+{
+    public bool Authorizes(NativeCatalogSnapshot catalog, NativeCompletedMagicCast cast,
+        NativeMagicDefinition definition, IReadOnlyList<NativeMagicTarget> targets) => true;
+    public bool Authorizes(NativeHealthState state, NativeHealthCommand command) => true;
 }
