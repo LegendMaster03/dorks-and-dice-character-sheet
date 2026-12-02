@@ -12,13 +12,14 @@ namespace CharacterSheet.Web;
 /// not an action/clock/physical/target/roll authority.</summary>
 public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService builds,
     ICharacterStateStore states, INativeRulesCoreGateway core, SiteNativeMagicPlanClient client,
-    IConfiguration configuration) : INativeMagicVerifiedEvidenceSource
+    IConfiguration configuration) : INativeMagicVerifiedEvidenceSource, INativeMagicEstablishmentVerifier
 {
     private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
     private static JsonElement Element(object value) => JsonSerializer.SerializeToElement(value, Wire);
     // A configured signing key opts into this native advancement path; no
     // implicit default balance or acquisition-window policy.
     public bool AdvancementConfigured => !string.IsNullOrWhiteSpace(configuration["CharacterAuthority:MagicSigningKey"]);
+    public bool IsConfigured => AdvancementConfigured;
     private bool? OpenAccess => bool.TryParse(configuration["CharacterAuthority:OpenSpellAccess"], out var enabled) ? enabled : null;
     private bool AcquisitionConfigured => configuration["CharacterAuthority:SpellAcquisitionWindow"] == "current-earned-level" &&
         OpenAccess is not null;
@@ -120,6 +121,54 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
         var command = Element(new { eventId, expectedRevision = saved.MutationRevision, operation = op,
             occurrenceId = occurrenceId.ToString("D"), advancementBalancePolicy = op == 2 ? balancePolicy : null });
         return new(op, new("ordinary", eventId, new(Ordinary: context, OrdinaryCommand: command)));
+    }
+
+    public async Task<NativeMagicEstablishmentPlan?> PlanInitialAsync(Guid characterId,
+        CharacterEstablishmentRequest request, CharacterStateView saved, CancellationToken token)
+    {
+        // The aggregate establishment provider has already independently
+        // reviewed mandatory class choices, Origin and whole-character
+        // requirements. It calls this only for a real creation candidate.
+        var actual = await client.IdentifyAsync(characterId, token);
+        if (!AdvancementConfigured || actual is not { } identity || identity.Fingerprint != request.Fingerprint ||
+            saved.CharacterId != characterId || saved.MutationRevision != request.ExpectedCharacterRevision)
+            return null;
+        var build = await builds.GetAsync(characterId, token);
+        if (build.Status != CharacterBuildAccessStatus.Ready || build.View is not { } view ||
+            view.ProgressionEntries.Count != 1 || view.ProgressionEntries[0] is not { Level: 1, Ordinal: 0 } track ||
+            NativeMagicClassInput.Build(view, saved, identity.Fingerprint) is not { Managed: null } prospective ||
+            (saved.RulesInputs ?? []).Any(r => CharacterNativeMagicKeys.IsLearned(r.Key))) return null;
+        var accepted = await states.GetVerifiedEventIdsAsync(characterId, token);
+        if (accepted.Count > 16384 || (await states.GetEarnedClassLevelReceiptsAsync(characterId, token)).Count != 0 ||
+            (await states.GetSpellAcquisitionReceiptsAsync(characterId, token)).Count != 0) return null;
+        var eventId = NativeMagicEstablishmentPlan.EventId(request.RequestId);
+        if (accepted.Contains(eventId, StringComparer.Ordinal)) return null;
+        var earned = new CharacterEarnedClassLevelReceipt(eventId, request.ExpectedCharacterRevision,
+            identity.Fingerprint, track.Id, track.RuleConceptKey, 1);
+        var after = await PreviewAsync(prospective, identity.Fingerprint, token);
+        if (after?["status"]?.GetValue<string>() == "resolved" && after["effectiveLevel"]?.GetValue<int>() == 0)
+            return new(characterId, request.RequestId, earned, null);
+        if (after?["effectiveLevel"]?.GetValue<int>() is not (> 0)) return null;
+        // The saved choice is prospective, not yet an earned class level.
+        // Zero earned levels is independently established by creation status
+        // and absence of any earned/magic state, not by missing balances alone.
+        var prior = prospective.Character.DeepClone().AsObject();
+        prior["advancements"] = new JsonArray();
+        prior["selectedOptions"] = new JsonArray();
+        prior["abilityImprovements"] = new JsonObject();
+        var profile = prospective.SelectedProfile switch { "spell-points" => (int?)0, "spell-slots" => 1, _ => null };
+        var context = Element(new { ownerId = identity.OwnerId, characterId = characterId.ToString("D"),
+            revision = saved.MutationRevision, character = prospective.Character, hasManagedState = false,
+            profile, priorCharacter = prior, acceptedEventIds = accepted });
+        var command = Element(new { eventId, expectedRevision = saved.MutationRevision,
+            operation = 0, occurrenceId = track.Id.ToString("D") });
+        var caps = new NativeMagicOwnerCapabilities(identity.OwnerId, identity.Fingerprint, false, false, false);
+        var result = await client.PlanAsync(caps, saved, new("ordinary", eventId,
+            new(Ordinary: context, OrdinaryCommand: command)), token);
+        var batch = result is null ? null : NativeOrdinaryCastingPlanTranslator.TranslateVerifiedOperation(
+            saved, identity.OwnerId, identity.Fingerprint, eventId, 0, result);
+        return batch?.OrdinaryCasting is { Expected: null } ordinary
+            ? new(characterId, request.RequestId, earned, ordinary.Next) : null;
     }
 
     private async Task<JsonNode?> PreviewAsync(NativeMagicClassInput input, string fingerprint, CancellationToken token)
