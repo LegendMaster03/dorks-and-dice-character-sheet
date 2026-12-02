@@ -208,10 +208,10 @@ try
             Lifecycle = scope, LifecycleCommand = establish }).Snapshot!;
         var binding = new NativeMagicPersistentBinding(ongoing.Id, "bless-grant", "class.fixture",
             "srd-5.2.1", 113, "base", frozen);
-        var roll = new NativeMagicModifierCommand("modifier", established.Revision, caster,
+        var modifierRoll = new NativeMagicModifierCommand("modifier", established.Revision, caster,
             "saving-throw", [3], "save:save.fortitude");
         var evidence = Envelope("modifier", "modifier", 9) with {
-            Lifecycle = established, ModifierBindings = [binding], ModifierCommand = roll };
+            Lifecycle = established, ModifierBindings = [binding], ModifierCommand = modifierRoll };
         var verified = SignedNativeMagicAuthority.VerifyEvidence(actor, Sign(evidence), ruleset, fingerprint, key, now)
             ?? throw new InvalidOperationException("Modifier evidence not accepted");
         var approved = new HashSet<string> { blessId + "|save:save.fortitude" };
@@ -224,7 +224,7 @@ try
             TargetId: ongoing.Id, EvidenceId: "fixture-end");
         var ended = Plan<NativeMagicLifecycleResult>(Envelope("bless-end", "lifecycle", 9) with {
             Lifecycle = established, LifecycleCommand = end }).Snapshot!;
-        var endEvidence = evidence with { Lifecycle = ended, ModifierCommand = roll with {
+        var endEvidence = evidence with { Lifecycle = ended, ModifierCommand = modifierRoll with {
             ScopeRevision = ended.Revision, Rolls = null } };
         var endVerified = SignedNativeMagicAuthority.VerifyEvidence(actor, Sign(endEvidence), ruleset, fingerprint, key, now)!;
         Check(((NativeMagicModifierResult)SignedNativeMagicAuthority.Resolve(catalog, endVerified, approved)).Addition == 0,
