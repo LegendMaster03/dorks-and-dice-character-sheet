@@ -127,7 +127,7 @@ public sealed class CharacterRulesProjectionRequestBuilderTests
                 new CharacterRulesInputStateView(
                     Guid.NewGuid(),
                     CharacterRulesInputKinds.KnownSpell,
-                    "spell.magic-missile",
+                    CharacterSheet.Domain.Characters.CharacterNativeMagicKeys.Learned(classId, "spell.magic-missile"),
                     null,
                     null,
                     null,
@@ -226,7 +226,7 @@ public sealed class CharacterRulesProjectionRequestBuilderTests
         Assert.Equal(["condition.enlarged"], request.ConditionKeys);
         Assert.Equal(["item.long-sword"], request.ItemConceptKeys);
         Assert.Equal(["item.long-sword"], request.EquippedItemConceptKeys);
-        Assert.Null(request.KnownSpellConceptKeys); // Retired manual records are not native spell evidence.
+        Assert.Null(request.KnownSpellConceptKeys); // Source-scoped native spell decisions must not leak into the generic unscoped projection.
         Assert.Equal(4, request.CompetencyRanks!["skill.climb"]);
         Assert.Equal(
             "spell-points",
