@@ -119,8 +119,9 @@ try
             ConditionIds: []);
     var initiate = new NativeCastingRequest(identity, 8, NativeCastingPhase.Initiate);
     var begun = Plan<NativeLocalMagicCastPlan>(Envelope("cast", "casting", 8) with
-        { Acquisition = current, Casting = CastingEvidence(initiate) });
+        { Acquisition = current, Casting = CastingEvidence(initiate), ReviewedDefinitionId = "effect.false-life.srd52.v1" });
     Check(begun.Status == "resolved" && begun.Casting is not null, "actual initiation: " + begun.Reason);
+    Check(begun.RollPreview is { DiceCount: 2, Faces: 4, TemporaryHitPoints: true }, "actual Core roll requirements");
     var start = NativeCastingTransitionTranslator.Translate(saved, fingerprint,
         new(sheetIdentity, 8, 1, null), Node(begun.Casting!));
     Check(start.Batch?.MagicCast is not null && start.Batch.OrdinaryCasting is null, "actual B initiation translation");
@@ -134,7 +135,8 @@ try
         new Dictionary<string, IReadOnlyList<int>> { ["temporary-hp"] = [2, 3] });
     var effect = new NativeLocalMagicEffectEvidence("effect.false-life.srd52.v1", 5, 13, target);
     var resolved = Plan<NativeLocalMagicCastPlan>(Envelope("cast", "casting", 9) with
-        { Acquisition = current, Casting = CastingEvidence(complete, begun.Casting!.NextEvent), Effect = effect });
+        { Acquisition = current, Casting = CastingEvidence(complete, begun.Casting!.NextEvent), Effect = effect,
+        ReviewedDefinitionId = effect.DefinitionId });
     Check(resolved.Status == "resolved" && resolved.Casting is not null && resolved.Effect is not null,
         "actual staged completion: " + resolved.Reason);
     var context = Node(resolved.Casting!.Context!).Deserialize<CharacterMagicCastContext>(wire)!;

@@ -1285,6 +1285,14 @@ public static class NativeCharacterPresentationBridge
                 ["hitDieEntitlements"] = projection["hitDieEntitlements"]?.DeepClone(),
                 ["ordinaryCasting"] = managedOrdinaryProjection?.DeepClone()
             };
+            // Server-only resolved score inputs for operations that require
+            // effective abilities. Do not reconstruct from base scores when
+            // Origin/allocations are involved. The rest consumer ignores them.
+            if (hasCommittedOrigin && originProjection is not null && Abilities.All(a =>
+                ReadText(values["ability." + a + ".score"], "status") == "resolved" &&
+                Numeric(values, "ability." + a + ".score") is not null))
+                restProjection["effectiveAbilityScores"] = JsonSerializer.SerializeToNode(
+                    Abilities.ToDictionary(a => a, a => Numeric(values, "ability." + a + ".score")!.Value), JsonOptions);
         }
         return new(partial ? "partial" : "resolved", mechanics,
             partial

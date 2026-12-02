@@ -75,7 +75,8 @@ public sealed class SiteNativeMagicPlanClient(ISiteCharacterAccessGateway access
             acquisition = fields.Acquisition, acquisitionCommand = fields.AcquisitionCommand,
             ordinary = fields.Ordinary, ordinaryCommand = fields.OrdinaryCommand,
             casting = fields.Casting, effect = fields.Effect,
-            lifecycle = fields.Lifecycle, lifecycleCommand = fields.LifecycleCommand
+            lifecycle = fields.Lifecycle, lifecycleCommand = fields.LifecycleCommand,
+            reviewedDefinitionId = evidence.ApprovedEffectDefinitionId
         }, Wire);
         if (payload.Length is 0 or > 1_048_576) return null;
         var signed = new { payload = Convert.ToBase64String(payload),
