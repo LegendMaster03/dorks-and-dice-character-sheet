@@ -140,18 +140,33 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
                 facts["somatic"]?.GetValue<bool>() == true, facts["material"]?.GetValue<bool>() == true,
                 definition?.MinimumActualTier, definition?.MaximumActualTier));
         }
-        // Candidate menus are read-only Core repertoires projected against
-        // verified decisions only. They are not extra opportunity grants.
-        var character = data.Input.Character.DeepClone().AsObject();
-        character["learnedSpellSelections"] = JsonSerializer.SerializeToNode(
-            CharacterSpellAcquisitionReceipt.Replay(history).Select(r => new {
-                occurrenceId = r.OccurrenceId.ToString("D"), spellId = r.SpellId }), Wire);
-        var preview = await core.PreviewNativeSpellcastingAsync(Element(new { character,
-            ordinaryProfile = data.Input.SelectedProfile, highTierMask = data.Input.Managed?.HighTierMask }), token);
-        if (preview["fingerprint"]?.GetValue<string>() != authority.Fingerprint ||
-            preview["rulesetId"]?.GetValue<string>() != "first-party-001" ||
-            preview["contractVersion"]?.GetValue<int>() != 1 ||
-            preview["result"]?["access"]?["classRepertoires"] is not JsonArray repertoires) return null;
+        // Prefer the exact repertoire from the already verified Core access
+        // response. A separate public preview cannot reconstruct earned
+        // source-scoped method grants. Retain the old preview only for older
+        // Core deployments which do not yet expose this additive field.
+        JsonArray repertoires;
+        if (result["classRepertoires"] is JsonArray verifiedRepertoires)
+        {
+            if (result["status"]?.GetValue<string>() != "resolved" ||
+                result["rulesetId"]?.GetValue<string>() != "first-party-001")
+                return null;
+            repertoires = verifiedRepertoires;
+        }
+        else
+        {
+            if (result["classRepertoires"] is not null) return null;
+            var character = data.Input.Character.DeepClone().AsObject();
+            character["learnedSpellSelections"] = JsonSerializer.SerializeToNode(
+                CharacterSpellAcquisitionReceipt.Replay(history).Select(r => new {
+                    occurrenceId = r.OccurrenceId.ToString("D"), spellId = r.SpellId }), Wire);
+            var preview = await core.PreviewNativeSpellcastingAsync(Element(new { character,
+                ordinaryProfile = data.Input.SelectedProfile, highTierMask = data.Input.Managed?.HighTierMask }), token);
+            if (preview["fingerprint"]?.GetValue<string>() != authority.Fingerprint ||
+                preview["rulesetId"]?.GetValue<string>() != "first-party-001" ||
+                preview["contractVersion"]?.GetValue<int>() != 1 ||
+                preview["result"]?["access"]?["classRepertoires"] is not JsonArray legacyRepertoires) return null;
+            repertoires = legacyRepertoires;
+        }
         var available = new List<NativeMagicOpportunityView>();
         foreach (var opportunity in opportunities.OfType<JsonObject>())
         {
