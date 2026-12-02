@@ -352,6 +352,10 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
                     row.Kind != CharacterRulesInputKind.StringFact) ||
                 magicRows.Length > 1 ||
                 root.RulesInputs.Any(row => CharacterOrdinaryCastingState.IsLegacyOrdinary(row.Key)) ||
+                root.RulesInputs.Any(row => row.Kind == CharacterRulesInputKind.Choice &&
+                    row.Key == "spellcasting.resource-system" &&
+                    row.TextValue != batch.OrdinaryCasting!.Next.Profile) ||
+                mutations.Any(m => CharacterOrdinaryCastingState.IsLegacyOrdinary(m.ResourceKey)) ||
                 magicRows.SingleOrDefault()?.TextValue != previousCasting)
                 throw new InvalidOperationException("Ordinary casting state is stale, conflicting, or requires migration.");
         }
