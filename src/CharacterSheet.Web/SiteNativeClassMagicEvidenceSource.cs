@@ -111,7 +111,10 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
         var context = Context(authority, saved, data.Input, data.State);
         var result = await client.PlanAsync(authority, saved, new("access", "access:" + Guid.NewGuid().ToString("D"),
             new(Acquisition: context)), token);
-        if (result?["ownerId"]?.GetValue<string>() != authority.OwnerId ||
+        if (result?["status"]?.GetValue<string>() != "resolved" ||
+            result["committed"]?.GetValue<bool>() != false ||
+            result["rulesetId"]?.GetValue<string>() != "first-party-001" ||
+            result["ownerId"]?.GetValue<string>() != authority.OwnerId ||
             result["characterId"]?.GetValue<string>() != saved.CharacterId.ToString("D") ||
             result["expectedRevision"]?.GetValue<long>() != saved.MutationRevision ||
             result["fingerprint"]?.GetValue<string>() != authority.Fingerprint ||
@@ -274,7 +277,7 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
         if (build.Status != CharacterBuildAccessStatus.Ready || build.View is not { } view ||
             view.ProgressionEntries.Count != 1 || view.ProgressionEntries[0] is not { Level: 1, Ordinal: 0 } track ||
             NativeMagicClassInput.Build(view, saved, identity.Fingerprint) is not { Managed: null } prospective ||
-            (saved.RulesInputs ?? []).Any(r => CharacterNativeMagicKeys.IsLearned(r.Key))) return null;
+            (saved.RulesInputs ?? []).Any(r => r.Kind == CharacterRulesInputKinds.KnownSpell || CharacterNativeMagicKeys.IsLearned(r.Key))) return null;
         var accepted = await states.GetVerifiedEventIdsAsync(characterId, token);
         if (accepted.Count > 16384 || (await states.GetEarnedClassLevelReceiptsAsync(characterId, token)).Count != 0 ||
             (await states.GetSpellAcquisitionReceiptsAsync(characterId, token)).Count != 0) return null;

@@ -67,15 +67,16 @@ public static class NativeSpellAcquisitionPlanTranslator
             var active = CharacterSpellAcquisitionReceipt.Replay(history);
             var nextActive = CharacterSpellAcquisitionReceipt.Replay(history.Append(expected));
             var decisions = new HashSet<Decision>();
-            foreach (var input in (saved.RulesInputs ?? []).Where(i => CharacterNativeMagicKeys.IsLearned(i.Key)))
+            foreach (var input in (saved.RulesInputs ?? []).Where(i => i.Kind == CharacterRulesInputKinds.KnownSpell || CharacterNativeMagicKeys.IsLearned(i.Key)))
             {
-                if (input.Kind != CharacterRulesInputKinds.Choice ||
-                    input.TextValue != CharacterNativeMagicKeys.Selected ||
+                if (input.Kind != CharacterRulesInputKinds.KnownSpell ||
+                    input.TextValue is not null || input.IntegerValue is not null || input.BooleanValue is not null ||
                     !CharacterNativeMagicKeys.TryReadLearned(input.Key, out var occurrence, out var spell) ||
                     !decisions.Add(new(occurrence.ToString("D"), spell)))
                     return null;
             }
-            if (active.Any(a => !decisions.Contains(new(a.OccurrenceId.ToString("D"), a.SpellId!))) ||
+            if (decisions.Count != active.Count ||
+                active.Any(a => !decisions.Contains(new(a.OccurrenceId.ToString("D"), a.SpellId!))) ||
                 !SetMatches(decisions, response["previousDecisions"]) ||
                 !SetMatches(active.Select(ToAcquired), before["acquired"]) ||
                 !SetMatches(nextActive.Select(ToAcquired), after["acquired"]) ||
@@ -86,19 +87,19 @@ public static class NativeSpellAcquisitionPlanTranslator
                 !SetMatches(acceptedEventIds.Append(expected.EventId), after["acceptedEventIds"]) ||
                 before["openSpellAccess"] is null ||
                 before["openSpellAccess"]!.GetValue<bool>() != after["openSpellAccess"]?.GetValue<bool>() ||
-                !JsonNode.DeepEquals(before["additionalGrants"], after["additionalGrants"]))
+                !JsonNode.DeepEquals(before["additionalGrants"], after["additionalGrants"]) ||
+                !JsonNode.DeepEquals(before["methodGrants"], after["methodGrants"]))
                 return null;
             if (expected.PriorAcquisitionEventId is { } prior)
             {
                 var removed = active.Single(a => a.EventId == prior);
                 decisions.Remove(new(removed.OccurrenceId.ToString("D"), removed.SpellId!));
             }
-            bool alreadyRecorded = false;
-            if (expected.SpellId is { } newSpell)
-                alreadyRecorded = !decisions.Add(new(expected.OccurrenceId.ToString("D"), newSpell));
+            if (expected.SpellId is { } newSpell &&
+                !decisions.Add(new(expected.OccurrenceId.ToString("D"), newSpell))) return null;
             if (!SetMatches(decisions, response["nextDecisions"])) return null;
             return new(expected.ExpectedRevision, [expected.EventId], [],
-                SpellAcquisition: new(expected, alreadyRecorded));
+                SpellAcquisition: new(expected));
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentException or
             FormatException or OverflowException)

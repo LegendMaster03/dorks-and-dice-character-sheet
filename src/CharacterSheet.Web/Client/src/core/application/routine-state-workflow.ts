@@ -19,6 +19,7 @@ import { requestErrorMessage } from "./request-error.js";
 export interface RoutineMutationOptions {
     render?: boolean;
     resolveReferences?: boolean;
+    reloadOnConflict?: boolean;
 }
 
 export interface RoutineStateWorkflow {
@@ -41,9 +42,8 @@ export function createRoutineStateWorkflow(
             ...state.inventoryItemOccurrences
                 .filter(entry => entry.ruleConceptKey !== null)
                 .map(entry => ({ id: entry.id, key: entry.ruleConceptKey!, category: "item" as const })),
-            ...(state.rulesInputs ?? [])
-                .filter(entry => entry.kind === "knownSpell")
-                .map(entry => ({ id: entry.id, key: entry.key, category: "spell" as const })),
+            ...Array.from(new Set((state.magicDisplay?.acquisitions ?? []).map(entry => entry.spellId)))
+                .map(key => ({ id: "acquired-spell:" + key, key, category: "spell" as const })),
             ...(state.conditions ?? [])
                 .filter(entry => entry.ruleConceptKey !== null)
                 .map(entry => ({ id: entry.id, key: entry.ruleConceptKey!, category: "condition" as const }))
@@ -162,7 +162,7 @@ export function createRoutineStateWorkflow(
                 }
                 return true;
             } catch (error) {
-                if (kind === "native-resource-action" &&
+                if ((kind === "native-resource-action" || options.reloadOnConflict === true) &&
                     error instanceof CharacterSheetApiError &&
                     error.status === 409) {
                     // The conflict indicates that a previous resource value is

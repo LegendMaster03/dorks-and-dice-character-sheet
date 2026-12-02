@@ -298,14 +298,9 @@ public sealed class CharacterStatePersistenceTests
                 null,
                 null,
                 DateTimeOffset.UtcNow.AddSeconds(3));
-            await stateStore.SetRulesInputAsync(
-                characterId,
-                CharacterRulesInputKind.KnownSpell,
-                "spell.magic-missile",
-                null,
-                null,
-                null,
-                DateTimeOffset.UtcNow.AddSeconds(4));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => stateStore.SetRulesInputAsync(
+                characterId, CharacterRulesInputKind.KnownSpell, "spell.magic-missile",
+                null, null, null, DateTimeOffset.UtcNow.AddSeconds(4)));
             await stateStore.SetHitPointGainAsync(
                 characterId,
                 classId,
@@ -324,7 +319,7 @@ public sealed class CharacterStatePersistenceTests
         {
             var state = await new PostgresCharacterStateStore(secondContext).GetAsync(characterId);
             Assert.NotNull(state);
-            Assert.Equal(3, state.RulesInputs.Count);
+            Assert.Equal(2, state.RulesInputs.Count);
             Assert.Contains(
                 state.RulesInputs,
                 value => value.Kind == CharacterRulesInputKind.Choice
@@ -335,10 +330,7 @@ public sealed class CharacterStatePersistenceTests
                 value => value.Kind == CharacterRulesInputKind.Resource
                     && value.Key == "resource.spell-points"
                     && value.IntegerValue == 11);
-            Assert.Contains(
-                state.RulesInputs,
-                value => value.Kind == CharacterRulesInputKind.KnownSpell
-                    && value.Key == "spell.magic-missile");
+            Assert.DoesNotContain(state.RulesInputs, value => value.Kind == CharacterRulesInputKind.KnownSpell);
             Assert.Collection(
                 state.HitPointGains.OrderBy(value => value.ClassLevel),
                 value =>
@@ -872,8 +864,6 @@ public sealed class CharacterStatePersistenceTests
         await db.Database.MigrateAsync();
         await new PostgresCharacterSheetStore(db).GetOrCreateAsync(characterId);
         var store = new PostgresCharacterStateStore(db);
-        await store.SetRulesInputAsync(characterId, CharacterRulesInputKind.KnownSpell,
-            "spell.darkness", null, null, null, now);
         await store.SetCurrentHitPointsAsync(characterId, 10, now);
         var root = (await store.GetAsync(characterId))!;
         var fingerprint = new string('a', 64);
@@ -887,9 +877,23 @@ public sealed class CharacterStatePersistenceTests
         var b = Receipt("learn-b", acquired.MutationRevision, second, "op-b", "spell.darkness");
         var both = (await store.CommitVerifiedIntegerBatchAsync(characterId,
             new(acquired.MutationRevision, [b.EventId], [], SpellAcquisition: new(b)), now))!;
-        Assert.Equal(2, both.RulesInputs.Count(x => CharacterNativeMagicKeys.IsLearned(x.Key)));
+        var learned = both.RulesInputs.Where(x => CharacterNativeMagicKeys.IsLearned(x.Key)).ToArray();
+        Assert.Equal(2, learned.Length);
+        Assert.All(learned, row =>
+        {
+            Assert.Equal(CharacterRulesInputKind.KnownSpell, row.Kind);
+            Assert.Null(row.TextValue);
+            Assert.Null(row.IntegerValue);
+            Assert.Null(row.BooleanValue);
+        });
+        var key = CharacterNativeMagicKeys.Learned(first, "spell.darkness");
         await Assert.ThrowsAsync<InvalidOperationException>(() => store.RemoveRulesInputAsync(characterId,
-            CharacterRulesInputKind.Choice, CharacterNativeMagicKeys.Learned(first, "spell.darkness"), now));
+            CharacterRulesInputKind.KnownSpell, key, now));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.SetRulesInputAsync(characterId,
+            CharacterRulesInputKind.KnownSpell, CharacterNativeMagicKeys.Learned(first, "spell.light"),
+            null, null, null, now));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.SetRulesInputAsync(characterId,
+            CharacterRulesInputKind.Choice, key, null, null, "selected", now));
         var replacement = Receipt("replace-a", both.MutationRevision, first, "op-c", "spell.light", a.EventId);
         var plan = new CharacterVerifiedIntegerBatch(both.MutationRevision, [replacement.EventId],
             [new(CharacterIntegerStateMutationTarget.CurrentHitPoints, CharacterIntegerStateMutationOperation.Set,
@@ -902,7 +906,6 @@ public sealed class CharacterStatePersistenceTests
         Assert.DoesNotContain(replaced.RulesInputs, x => x.Key == CharacterNativeMagicKeys.Learned(first, "spell.darkness"));
         Assert.Contains(replaced.RulesInputs, x => x.Key == CharacterNativeMagicKeys.Learned(first, "spell.light"));
         Assert.Contains(replaced.RulesInputs, x => x.Key == CharacterNativeMagicKeys.Learned(second, "spell.darkness"));
-        Assert.Contains(replaced.RulesInputs, x => x.Kind == CharacterRulesInputKind.KnownSpell);
         var duplicate = Receipt("learn-again", replaced.MutationRevision, first, "op-a", "spell.darkness");
         await Assert.ThrowsAsync<InvalidOperationException>(() => store.CommitVerifiedIntegerBatchAsync(characterId,
             new(replaced.MutationRevision, [duplicate.EventId], [], SpellAcquisition: new(duplicate)), now));

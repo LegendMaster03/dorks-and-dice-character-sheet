@@ -138,18 +138,6 @@ export type InventoryChooserState =
         message?: string;
     };
 
-export type SpellChooserState =
-    | { kind: "closed" }
-    | {
-        kind: "open";
-        query: string;
-        status: "idle" | "loading" | "ready" | "error";
-        results: NativeOptionSummary[];
-        total?: number;
-        offset?: number;
-        message?: string;
-    };
-
 export type ConditionChooserState =
     | { kind: "closed" }
     | {
@@ -186,7 +174,6 @@ export interface CharacterRoutineUiState {
     message?: string;
     references: Record<string, RuleReferenceState>;
     inventoryChooser: InventoryChooserState;
-    spellChooser: SpellChooserState;
     conditionChooser: ConditionChooserState;
     recovery: RecoveryUiState;
     mutation: { kind: RoutineMutationKind; entryId?: string } | null;
@@ -351,12 +338,6 @@ export type CharacterSheetAction =
     | { type: "inventory-chooser-loaded"; query: string; results: NativeOptionSummary[] }
     | { type: "inventory-chooser-load-failed"; query: string; message: string }
     | { type: "inventory-chooser-closed" }
-    | { type: "spell-chooser-opened" }
-    | { type: "spell-chooser-query-changed"; query: string }
-    | { type: "spell-chooser-load-started"; query: string; offset?: number }
-    | { type: "spell-chooser-loaded"; query: string; results: NativeOptionSummary[]; total?: number; offset?: number }
-    | { type: "spell-chooser-load-failed"; query: string; message: string }
-    | { type: "spell-chooser-closed" }
     | { type: "condition-chooser-opened" }
     | { type: "condition-chooser-query-changed"; query: string }
     | { type: "condition-chooser-load-started"; query: string }
