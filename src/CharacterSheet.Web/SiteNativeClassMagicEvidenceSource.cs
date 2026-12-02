@@ -260,6 +260,21 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
                 return new(-1);
             if (after?["effectiveLevel"]?.GetValue<int>() is not (> 0)) return null;
         }
+        JsonObject? nextSpellState = null;
+        if (reviewed.RequiresResolvedDecisions)
+        {
+            if (reviewed.ClassDecisionResponse is not { } response ||
+                NativeMagicAdvancementTranslator.ReadClassDecisions(response, saved, reviewed, occurrenceId,
+                    authority.Fingerprint) is not { } decisions) return null;
+            if (spellState is not null)
+            {
+                var advanced = next.WithProspectiveMethodGrants(spellState, decisions,
+                    reviewed.ClassConceptKey, occurrenceId, reviewed.TargetClassLevel);
+                if (advanced is null) return null;
+                if (op == 0) spellState = advanced;
+                else nextSpellState = advanced;
+            }
+        }
         int? balancePolicy = configuration["CharacterAuthority:OrdinaryAdvancementBalancePolicy"] switch {
             "preserve-remaining" => 0, "preserve-expenditure" => 1, _ => null
         };
@@ -267,7 +282,7 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
             ownerId = authority.OwnerId, characterId = saved.CharacterId.ToString("D"), revision = saved.MutationRevision,
             character = op == 0 ? next.Character : prior.Character, hasManagedState = prior.Managed is not null,
             profile, highTierMask = prior.Managed?.HighTierMask, priorCharacter = op == 0 ? prior.Character : null,
-            nextCharacter = op == 2 ? next.Character : null, spellState, acceptedEventIds = accepted
+            nextCharacter = op == 2 ? next.Character : null, spellState, nextSpellState, acceptedEventIds = accepted
         });
         var command = Element(new { eventId, expectedRevision = saved.MutationRevision, operation = op,
             occurrenceId = occurrenceId.ToString("D"), advancementBalancePolicy = op == 2 ? balancePolicy : null });

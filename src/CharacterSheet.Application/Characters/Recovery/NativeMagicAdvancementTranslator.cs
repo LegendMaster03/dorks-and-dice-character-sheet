@@ -102,7 +102,7 @@ public static class NativeMagicAdvancementTranslator
         string RulesetId, string Fingerprint, string ClassConceptKey, Guid? AdvancementOccurrenceId,
         int TargetLevel, IReadOnlyList<CharacterResolvedClassDecision> Decisions, Guid ProposedOccurrenceId);
 
-    private static CharacterEarnedClassDecisions? ReadClassDecisions(JsonNode response, CharacterStateView state,
+    public static CharacterEarnedClassDecisions? ReadClassDecisions(JsonNode response, CharacterStateView state,
         CharacterAdvancementPlanView review, Guid occurrence, string fingerprint)
     {
         if (response is not JsonObject envelope ||

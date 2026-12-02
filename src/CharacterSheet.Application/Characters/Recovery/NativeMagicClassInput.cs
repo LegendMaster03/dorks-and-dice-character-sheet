@@ -155,15 +155,8 @@ public sealed record NativeMagicClassInput(JsonObject Character, CharacterOrdina
             if (decisions.RulesetId != Character["rulesetId"]?.GetValue<string>()) return null;
             foreach (var decision in decisions.Outcomes.Where(d => d.DecisionId == MethodGrantDecision))
             {
-                if (decision.Outcome.Deserialize<MethodGrant>(Wire) is not { } grant ||
-                    decision.Outcome.EnumerateObject().Count() != 5 ||
-                    !Id(grant.SourceId) || !Id(grant.GrantOccurrenceId) ||
-                    grant.TargetClassId != receipt.ClassId ||
-                    grant.TargetOccurrenceId != receipt.OccurrenceId.ToString("D") ||
-                    grant.GrantedAtClassLevel != receipt.ClassLevel ||
-                    !tracks.Any(t => t?["classId"]?.GetValue<string>() == receipt.ClassId &&
-                        t["occurrenceId"]?.GetValue<string>() == grant.TargetOccurrenceId &&
-                        t["level"]?.GetValue<int>() >= receipt.ClassLevel)) return null;
+                var grant = ReadGrant(decision, receipt.ClassId, receipt.OccurrenceId, receipt.ClassLevel, tracks);
+                if (grant is null) return null;
                 grants.Add(grant);
             }
         }
@@ -172,6 +165,50 @@ public sealed record NativeMagicClassInput(JsonObject Character, CharacterOrdina
             grants.Select(g => (g.SourceId, g.TargetOccurrenceId)).Distinct().Count() != grants.Count)
             return null;
         return grants;
+    }
+
+    private static MethodGrant? ReadGrant(CharacterResolvedClassDecision decision, string classId,
+        Guid occurrence, int level, JsonArray tracks)
+    {
+        if (decision.Outcome.ValueKind != JsonValueKind.Object ||
+            decision.Outcome.Deserialize<MethodGrant>(Wire) is not { } grant ||
+            decision.Outcome.EnumerateObject().Count() != 5 ||
+            !Id(grant.SourceId) || !Id(grant.GrantOccurrenceId) || grant.TargetClassId != classId ||
+            grant.TargetOccurrenceId != occurrence.ToString("D") || grant.GrantedAtClassLevel != level ||
+            !tracks.Any(t => t?["classId"]?.GetValue<string>() == classId &&
+                t["occurrenceId"]?.GetValue<string>() == grant.TargetOccurrenceId &&
+                t["level"]?.GetValue<int>() >= level)) return null;
+        return grant;
+    }
+
+    // Detached next state for an independently resolved class decision plan.
+    // Never turn a proposed method into an accepted receipt before commit.
+    public JsonObject? WithProspectiveMethodGrants(JsonObject prior, CharacterEarnedClassDecisions decisions,
+        string classId, Guid occurrence, int level)
+    {
+        try
+        {
+            if (Character["advancements"] is not JsonArray tracks ||
+                decisions.RulesetId != Character["rulesetId"]?.GetValue<string>() ||
+                prior["methodGrants"]?.Deserialize<MethodGrant[]>(Wire) is not { } existing)
+                return null;
+            var grants = existing.ToList();
+            foreach (var decision in decisions.Outcomes.Where(d => d.DecisionId == MethodGrantDecision))
+            {
+                var grant = ReadGrant(decision, classId, occurrence, level, tracks);
+                if (grant is null) return null;
+                grants.Add(grant);
+            }
+            if (grants.Count > 128 ||
+                grants.Select(g => g.GrantOccurrenceId).Distinct(StringComparer.Ordinal).Count() != grants.Count ||
+                grants.Select(g => (g.SourceId, g.TargetOccurrenceId)).Distinct().Count() != grants.Count)
+                return null;
+            var next = prior.DeepClone().AsObject();
+            next["methodGrants"] = JsonSerializer.SerializeToNode(grants, Wire);
+            return next;
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or JsonException)
+        { return null; }
     }
 
     private static bool Id(string? value) => value is { Length: > 0 and <= 256 } &&
