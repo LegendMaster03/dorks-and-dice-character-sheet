@@ -87,8 +87,5 @@ public sealed record CharacterSpellAcquisitionReceipt(
     }
 }
 
-/// <summary>Exact prior recorded-choice presence for the new spell, if any.
-/// A provisional existing choice may be attached to an authorized acquisition;
-/// this does not promote any other provisional or unscoped record.</summary>
-public sealed record CharacterSpellAcquisitionChange(
-    CharacterSpellAcquisitionReceipt Receipt, bool ExpectedNewDecisionExists = false);
+/// <summary>One verified acquisition mutation, committed with its native choice.</summary>
+public sealed record CharacterSpellAcquisitionChange(CharacterSpellAcquisitionReceipt Receipt);
