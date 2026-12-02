@@ -162,6 +162,10 @@ public interface INativeRulesCoreGateway
     // Independently authorized rest plan, not a generic health mutation.
     Task<JsonNode> PlanVerifiedNativeRestAsync(JsonElement request, CancellationToken cancellationToken) =>
         Task.FromException<JsonNode>(new RulesCoreGatewayException("Native verified rest authority is unavailable."));
+    Task<JsonNode> GetReviewedLocalMagicDefinitionsAsync(string fingerprint, CancellationToken cancellationToken) =>
+        Task.FromException<JsonNode>(new RulesCoreGatewayException("Reviewed local magic effects are unavailable."));
+    Task<JsonNode> PlanVerifiedNativeMagicAsync(JsonElement request, CancellationToken cancellationToken) =>
+        Task.FromException<JsonNode>(new RulesCoreGatewayException("Native verified magic authority is unavailable."));
     Task<JsonNode> ResolveNativeResourceAsync(
         JsonElement request, CancellationToken cancellationToken) =>
         Task.FromException<JsonNode>(new RulesCoreGatewayException(

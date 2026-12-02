@@ -19,6 +19,123 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         BuildQuery(tracking: false)
             .SingleOrDefaultAsync(value => value.CharacterId == characterId, cancellationToken);
 
+    public async Task<IReadOnlyList<string>> GetVerifiedEventIdsAsync(Guid characterId,
+        CancellationToken cancellationToken = default) =>
+        await dbContext.Database.SqlQuery<string>(
+            $"""SELECT "EventId" AS "Value" FROM character_verified_state_events WHERE "CharacterId" = {characterId}""")
+            .ToArrayAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<CharacterSpellAcquisitionReceipt>> GetSpellAcquisitionReceiptsAsync(
+        Guid characterId, CancellationToken cancellationToken = default)
+    {
+        // Retain removal receipts as well as current acquisitions. A mismatch
+        // between the receipt payload and its owning event fails closed.
+        var rows = await dbContext.Database.SqlQuery<string>(
+            $"""SELECT CASE WHEN ("SpellAcquisition"::jsonb->>'eventId') = "EventId" THEN "SpellAcquisition" ELSE '' END AS "Value" FROM character_verified_state_events WHERE "CharacterId" = {characterId} AND "SpellAcquisition" IS NOT NULL""")
+            .ToArrayAsync(cancellationToken);
+        var receipts = rows.Select(CharacterSpellAcquisitionReceipt.Decode)
+            .OrderBy(x => x.ExpectedRevision).ToArray();
+        CharacterSpellAcquisitionReceipt.Replay(receipts);
+        return receipts;
+    }
+
+    public async Task<IReadOnlyList<CharacterEarnedClassLevelReceipt>> GetEarnedClassLevelReceiptsAsync(
+        Guid characterId, CancellationToken cancellationToken = default)
+    {
+        var rows = await dbContext.Database.SqlQuery<string>(
+            $"""SELECT CASE WHEN ("EarnedClassLevel"::jsonb->>'eventId') = "EventId" THEN "EarnedClassLevel" ELSE '' END AS "Value" FROM character_verified_state_events WHERE "CharacterId" = {characterId} AND "EarnedClassLevel" IS NOT NULL""")
+            .ToArrayAsync(cancellationToken);
+        var receipts = rows.Select(CharacterEarnedClassLevelReceipt.Decode).OrderBy(r => r.ExpectedRevision).ToArray();
+        if (receipts.Select(r => (r.OccurrenceId, r.ClassLevel)).Distinct().Count() != receipts.Length)
+            throw new InvalidOperationException("Earned class level history is inconsistent.");
+        return receipts;
+    }
+
+    public async Task<IReadOnlyList<CharacterMagicCastReceipt>> GetPendingTableCastsAsync(Guid characterId,
+        CancellationToken cancellationToken = default)
+    {
+        // Find initiated receipts without the deterministic terminal receipt.
+        // Revalidate the exact saved event chain; never treat a malformed
+        // terminal record as an open or validly completed cast.
+        var rows = await dbContext.Database.SqlQuery<string>(
+            $"""SELECT CASE WHEN (a."MagicCast"::jsonb->>'receiptId') = a."EventId" THEN a."MagicCast" ELSE '' END AS "Value" FROM character_verified_state_events a WHERE a."CharacterId" = {characterId} AND a."MagicCast" IS NOT NULL AND a."MagicCast"::jsonb->'tableEvidence' IS NOT NULL AND a."MagicCast"::jsonb->'event'->>'state' = '0' AND NOT EXISTS (SELECT 1 FROM character_verified_state_events b WHERE b."CharacterId" = a."CharacterId" AND b."MagicCast" IS NOT NULL AND (b."MagicCast"::jsonb->'event'->'context'->'identity'->>'eventId') = (a."MagicCast"::jsonb->'event'->'context'->'identity'->>'eventId') AND b."MagicCast"::jsonb->'event'->>'state' IN ('1','2'))""")
+            .ToArrayAsync(cancellationToken);
+        var pending = rows.Select(CharacterMagicCastReceipt.Decode).ToArray();
+        foreach (var receipt in pending)
+            if (receipt.TableEvidence is null || receipt.Event.State != CharacterMagicCastState.Initiated ||
+                receipt.Event.Context.Identity.CasterId != characterId.ToString("D") ||
+                await GetMagicCastAsync(characterId, receipt.Event.Context.Identity.EventId, cancellationToken) != receipt.Event)
+                throw new InvalidOperationException("Pending table cast history is inconsistent.");
+        return pending;
+    }
+
+    public async Task<CharacterMagicCastEvent?> GetMagicCastAsync(Guid characterId, string castId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(castId) || castId.Length > 256 ||
+            castId != castId.Trim() || castId.Any(char.IsControl))
+            throw new ArgumentException("Invalid cast identity.", nameof(castId));
+        // SQL returns only the two possible lifecycle receipts. Reconstruct
+        // and verify the exact identity and transition, including tombstones.
+        var rows = await dbContext.Database.SqlQuery<string>(
+            $"""SELECT CASE WHEN ("MagicCast"::jsonb->>'receiptId') = "EventId" THEN "MagicCast" ELSE '' END AS "Value" FROM character_verified_state_events WHERE "CharacterId" = {characterId} AND "MagicCast" IS NOT NULL AND (("MagicCast"::jsonb -> 'event' -> 'context' -> 'identity' ->> 'eventId') COLLATE "C") = {castId}""")
+            .ToArrayAsync(cancellationToken);
+        CharacterMagicCastEvent? current = null;
+        foreach (var receipt in rows.Select(CharacterMagicCastReceipt.Decode).OrderBy(x => x.ExpectedRevision))
+        {
+            if (receipt.Event.Context.Identity.CasterId != characterId.ToString("D") ||
+                receipt.Event.Context.Identity.EventId != castId ||
+                !CharacterMagicCastReceipt.MatchesPrior(current, receipt))
+                throw new InvalidOperationException("Verified cast history is inconsistent.");
+            current = receipt.Event;
+        }
+        return current;
+    }
+
+    public async Task<CharacterMagicLifecycleState?> GetMagicLifecycleAsync(Guid characterId,
+        CancellationToken cancellationToken = default)
+    {
+        var rows = await dbContext.Database.SqlQuery<string>(
+            $"""SELECT "Snapshot" AS "Value" FROM character_magic_lifecycle WHERE "CharacterId" = {characterId}""")
+            .ToArrayAsync(cancellationToken);
+        if (rows.Length == 0) return null;
+        var state = CharacterMagicLifecycleState.DecodeStored(rows.Single());
+        if (state.ScopeId != characterId.ToString("D"))
+            throw new InvalidOperationException("Magical lifecycle scope does not match the character.");
+        return state;
+    }
+
+    public async Task<CharacterMagicDisplaySnapshot?> GetMagicDisplayAsync(Guid characterId,
+        long expectedRevision, CancellationToken cancellationToken = default)
+    {
+        // One statement uses the same PostgreSQL MVCC snapshot for the root
+        // revision and both ledgers. Never present newer receipts alongside
+        // older ordinary state.
+        var rows = await dbContext.Database.SqlQuery<string>(
+            $"""
+            SELECT jsonb_build_object('snapshot',
+                (SELECT "Snapshot" FROM character_magic_lifecycle WHERE "CharacterId" = r."CharacterId"),
+                'acquisitions', COALESCE((SELECT jsonb_agg(CASE WHEN ("SpellAcquisition"::jsonb->>'eventId') = "EventId"
+                    THEN "SpellAcquisition" ELSE '' END)
+                    FROM character_verified_state_events WHERE "CharacterId" = r."CharacterId" AND "SpellAcquisition" IS NOT NULL),
+                    '[]'::jsonb))::text AS "Value"
+            FROM character_sheet_roots r WHERE r."CharacterId" = {characterId} AND r."MutationRevision" = {expectedRevision}
+            """).ToArrayAsync(cancellationToken);
+        if (rows.Length == 0) return null;
+        using var document = JsonDocument.Parse(rows.Single());
+        var root = document.RootElement;
+        var receipts = root.GetProperty("acquisitions").EnumerateArray()
+            .Select(x => CharacterSpellAcquisitionReceipt.Decode(x.GetString()!)).ToArray();
+        var active = CharacterSpellAcquisitionReceipt.Replay(receipts);
+        if (receipts.Any(x => x.ExpectedRevision >= expectedRevision))
+            throw new InvalidOperationException("Acquisition display revision mismatch.");
+        var stored = root.GetProperty("snapshot").GetString();
+        var lifecycle = stored is null ? null : CharacterMagicLifecycleState.DecodeStored(stored);
+        if (lifecycle is not null && lifecycle.ScopeId != characterId.ToString("D"))
+            throw new InvalidOperationException("Magical display scope mismatch.");
+        return new(active, lifecycle);
+    }
+
     public async Task<CharacterSheetRoot?> SetAdvancementProgressAsync(
         Guid characterId,
         int? value,
@@ -250,7 +367,8 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
             batch.EventIds.Distinct(StringComparer.Ordinal).Count() != batch.EventIds.Count ||
             batch.Mutations is null || batch.Mutations.Count > 300 ||
             (batch.HealthInputs?.Count ?? 0) > 300 ||
-            batch.Mutations.Count + (batch.HealthInputs?.Count ?? 0) == 0 && batch.OrdinaryCasting is null)
+            batch.Mutations.Count + (batch.HealthInputs?.Count ?? 0) == 0 &&
+                batch.OrdinaryCasting is null && batch.SpellAcquisition is null && batch.MagicCast is null && batch.MagicLifecycle is null && batch.Advancement is null)
             throw new ArgumentException("A bounded verified batch and distinct event IDs are required.", nameof(batch));
 
         // Copy the plan before asynchronous work. Restrict it to exact Set
@@ -266,6 +384,80 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
             (nextCasting is null || previousCasting == nextCasting ||
              casting.Expected is { } old && old.Profile != casting.Next.Profile))
             throw new ArgumentException("Ordinary casting initialization/change must preserve a valid selected profile.", nameof(batch));
+        var acquisition = batch.SpellAcquisition;
+        var acquisitionEvidence = acquisition?.Receipt.Encode();
+        if (acquisition is not null &&
+            (acquisition.Receipt.ExpectedRevision != batch.ExpectedRevision ||
+             !events.Contains(acquisition.Receipt.EventId, StringComparer.Ordinal) ||
+             acquisition.Receipt.SpellId is null && acquisition.ExpectedNewDecisionExists))
+            throw new ArgumentException("Spell acquisition evidence must bind the same revision and event.", nameof(batch));
+        var cast = batch.MagicCast;
+        var castEvidence = cast?.Next.Encode();
+        var materials = cast?.Materials?.ToArray() ?? [];
+        if (cast is not null)
+        {
+            var next = cast.Next;
+            if (next.Event.Context.Identity.CasterId != characterId.ToString("D") ||
+                next.ExpectedRevision != batch.ExpectedRevision ||
+                !events.Contains(next.ReceiptId, StringComparer.Ordinal) ||
+                !CharacterMagicCastReceipt.MatchesPrior(cast.Expected, next) ||
+                acquisition is not null ||
+                materials.Length > 64 ||
+                materials.Any(m => m is null || m.OccurrenceId == Guid.Empty ||
+                    m.NextQuantity < 0 || m.ExpectedQuantity <= m.NextQuantity) ||
+                materials.Select(m => m.OccurrenceId).Distinct().Count() != materials.Length ||
+                next.Event.State != CharacterMagicCastState.Completed &&
+                    (materials.Length > 0 || batch.OrdinaryCasting is not null ||
+                        mutations.Length > 0 || healthInputs.Length > 0) ||
+                next.Event.State == CharacterMagicCastState.Completed &&
+                    ((next.Event.Context.Identity.PaymentRoute == 0) != (batch.OrdinaryCasting is not null)) ||
+                next.Event.State == CharacterMagicCastState.Completed &&
+                    batch.OrdinaryCasting is { Expected: null })
+                throw new ArgumentException("Invalid verified cast transaction shape.", nameof(batch));
+        }
+        var lifecycle = batch.MagicLifecycle;
+        string? expectedLifecycle = null;
+        string? nextLifecycle = null;
+        if (lifecycle is not null)
+        {
+            var lifecycleEvents = lifecycle.Validate(characterId);
+            expectedLifecycle = lifecycle.Expected?.EncodeStored();
+            nextLifecycle = lifecycle.Next.EncodeStored();
+            var payloads = lifecycle.Next.PersistentPayloads.Where(p =>
+                !lifecycle.EvaluatedPrior.PersistentPayloads.Any(o => o.OccurrenceId == p.OccurrenceId)).ToArray();
+            if (payloads.Length > 0 &&
+                (cast is null || cast.Next.Event.State != CharacterMagicCastState.Completed ||
+                    payloads.Any(p => p.Plan.CastId != cast.Next.Event.Context.Identity.EventId ||
+                        p.Plan.SpellId != cast.Next.Event.Context.Identity.SpellId ||
+                        p.GrantId != cast.Next.Event.Context.Identity.GrantId ||
+                        p.Plan.SourceOccurrenceId != cast.Next.Event.Context.Identity.OccurrenceId ||
+                        p.SourceId != cast.Next.Event.Context.SourceId ||
+                        p.FormId != cast.Next.Event.Context.Identity.FormId ||
+                        p.Plan.ActualTier != cast.Next.Event.Context.Identity.ActualTier ||
+                        p.Plan.EffectiveTier != cast.Next.Event.Context.EffectiveTier ||
+                        p.Plan.TargetId != cast.Next.Event.Context.Identity.TargetRef)))
+                throw new ArgumentException("Persistent payload must bind the same completed cast.", nameof(batch));
+            if (lifecycleEvents.Any(id => !events.Contains(id, StringComparer.Ordinal)) ||
+                acquisition is not null ||
+                cast is not null && (cast.Next.Event.State != CharacterMagicCastState.Completed ||
+                    cast.Next.Event.Context.Identity.Fingerprint != lifecycle.Next.Fingerprint))
+                throw new ArgumentException("Magical lifecycle change must bind its events and compatible transaction.", nameof(batch));
+        }
+        var advancement = batch.Advancement;
+        var advancementOptions = advancement?.SelectedOptions?.ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal);
+        string? advancementPrior = null;
+        string? earnedLevelEvidence = null;
+        if (advancement is not null)
+        {
+            advancement = advancement with { SelectedOptions = advancementOptions! };
+            advancement.Validate();
+            advancementPrior = advancement.ExpectedOrdinary?.Encode();
+            earnedLevelEvidence = advancement.Fingerprint is null ? null : advancement.Receipt(batch.ExpectedRevision).Encode();
+            if (!events.Contains(advancement.EventId, StringComparer.Ordinal) ||
+                acquisition is not null || cast is not null || lifecycle is not null ||
+                batch.OrdinaryCasting is not null && advancementPrior != previousCasting)
+                throw new ArgumentException("Verified advancement must bind its ordinary transition and event.", nameof(batch));
+        }
         var healthKeys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var change in healthInputs)
         {
@@ -337,6 +529,11 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
             .AnyAsync(x => x.CharacterId == characterId, cancellationToken))
             throw new InvalidOperationException("A separate innate spell ledger requires coordinated rest recovery.");
 
+        if (batch.RequireNoLiveMagicEffects &&
+            (await GetMagicLifecycleAsync(characterId, cancellationToken))?.Occurrences.Any(
+                o => o.Phase != CharacterMagicEffectPhase.Terminated) == true)
+            throw new InvalidOperationException("Live magical effects require coordinated lifecycle recovery.");
+
         var root = await GetTrackedAsync(characterId, cancellationToken);
         if (root is null || root.MutationRevision != batch.ExpectedRevision)
             throw new InvalidOperationException("Character state changed since the operation was evaluated.");
@@ -362,6 +559,96 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         if (magicRows.Length > 0 && mutations.Any(m =>
                 CharacterOrdinaryCastingState.IsLegacyOrdinary(m.ResourceKey)))
             throw new InvalidOperationException("Managed casting excludes legacy ordinary resource transitions.");
+
+        CharacterAdvancementEntry? advancedEntry = null;
+        if (advancement is not null)
+        {
+            if (magicRows.Length > 1 ||
+                magicRows.Any(row => row.Key != CharacterOrdinaryCastingState.Key ||
+                    row.Kind != CharacterRulesInputKind.StringFact) ||
+                magicRows.SingleOrDefault()?.TextValue != advancementPrior ||
+                root.RulesInputs.Any(row => CharacterOrdinaryCastingState.IsLegacyOrdinary(row.Key)) ||
+                root.AdvancementEntries.Any(e => e.Kind != CharacterAdvancementKind.Class &&
+                    e.Kind != CharacterAdvancementKind.Feat) ||
+                root.AdvancementEntries.Any(e => e.Kind == CharacterAdvancementKind.Class &&
+                    e.RuleConceptKey == advancement.ClassId && e.Id != advancement.OccurrenceId))
+                throw new InvalidOperationException("Advancement source or ordinary resource state changed since review.");
+            advancedEntry = root.AdvancementEntries.SingleOrDefault(e => e.Id == advancement.OccurrenceId);
+            if (advancement.PreviousLevel == 0)
+            {
+                if (advancedEntry is not null || !root.AdvancementEntries.Any(e => e.Kind == CharacterAdvancementKind.Class))
+                    throw new InvalidOperationException("Verified multiclass occurrence is unavailable.");
+                CharacterNormalProgressionPolicy.EnsureNewProgressionAllowed(root.AdvancementEntries, CharacterAdvancementKind.Class);
+            }
+            else
+            {
+                if (advancedEntry is null || advancedEntry.Kind != CharacterAdvancementKind.Class ||
+                    advancedEntry.RuleConceptKey != advancement.ClassId || advancedEntry.Level != advancement.PreviousLevel)
+                    throw new InvalidOperationException("Verified class level changed since review.");
+                CharacterNormalProgressionPolicy.EnsureLevelChangeAllowed(root.AdvancementEntries, advancedEntry, advancement.NextLevel);
+            }
+        }
+
+        CharacterSpellAcquisitionReceipt? removedAcquisition = null;
+        if (acquisition is not null)
+        {
+            var history = await GetSpellAcquisitionReceiptsAsync(characterId, cancellationToken);
+            var active = CharacterSpellAcquisitionReceipt.Replay(history);
+            var scoped = root.RulesInputs.Where(row => CharacterNativeMagicKeys.IsLearned(row.Key)).ToArray();
+            if (scoped.Any(row => row.Kind != CharacterRulesInputKind.Choice ||
+                    row.TextValue != CharacterNativeMagicKeys.Selected ||
+                    !CharacterNativeMagicKeys.TryReadLearned(row.Key, out _, out _)) ||
+                active.Any(receipt => !scoped.Any(row => row.Key ==
+                    CharacterNativeMagicKeys.Learned(receipt.OccurrenceId, receipt.SpellId!))))
+                throw new InvalidOperationException("Scoped decisions conflict with verified acquisition history.");
+            CharacterSpellAcquisitionReceipt.Replay(history.Append(acquisition.Receipt));
+            if (acquisition.Receipt.PriorAcquisitionEventId is { } prior)
+                removedAcquisition = active.Single(row => row.EventId == prior);
+            if (acquisition.Receipt.SpellId is { } spell &&
+                scoped.Any(row => row.Key == CharacterNativeMagicKeys.Learned(
+                    acquisition.Receipt.OccurrenceId, spell)) != acquisition.ExpectedNewDecisionExists)
+                throw new InvalidOperationException("The recorded spell decision changed since evaluation.");
+        }
+
+        if (cast is not null)
+        {
+            var prior = await GetMagicCastAsync(characterId, cast.Next.Event.Context.Identity.EventId, cancellationToken);
+            if (prior != cast.Expected || !CharacterMagicCastReceipt.MatchesPrior(prior, cast.Next))
+                throw new InvalidOperationException("The casting event changed since evaluation.");
+            var pending = await GetPendingTableCastsAsync(characterId, cancellationToken);
+            // A pending table-authorized cast may not be finalized via a
+            // different adapter that omits its durable claim and evidence.
+            if (cast.Next.TableEvidence is null && pending.Any(p => p.Event == prior))
+                throw new InvalidOperationException("Local table casting evidence is required for this terminal phase.");
+            if (cast.Next.TableEvidence is { } table)
+            {
+                if (batch.ExpectedOriginRevision != table.OriginRevision || !batch.RequireNoInnateSpellLedger ||
+                    materials.Length != 0)
+                    throw new ArgumentException("Local table casting must retain exact Origin and ledger evidence and have no material debit.", nameof(batch));
+                if (cast.Next.Event.State == CharacterMagicCastState.Initiated
+                    ? pending.Count != 0
+                    : pending.Count != 1 || pending[0].Event != prior ||
+                        pending[0].TableEvidence!.ActorId != table.ActorId ||
+                        pending[0].TableEvidence!.OriginRevision != table.OriginRevision ||
+                        pending[0].TableEvidence!.RollRequirement != table.RollRequirement)
+                    throw new InvalidOperationException("Local table casting claim changed since evaluation.");
+            }
+            foreach (var material in materials)
+            {
+                var item = root.InventoryItemOccurrences.SingleOrDefault(x => x.Id == material.OccurrenceId);
+                if (item?.Quantity != material.ExpectedQuantity)
+                    throw new InvalidOperationException("A casting material quantity changed since evaluation.");
+                // Depleting a container could detach unrelated inventory.
+                // That consequence needs its own verified operation.
+                if (material.NextQuantity == 0 && root.InventoryItemOccurrences.Any(
+                    x => x.ContainerOccurrenceId == material.OccurrenceId))
+                    throw new InvalidOperationException("Casting material contains other inventory.");
+            }
+        }
+
+        if (lifecycle is not null &&
+            (await GetMagicLifecycleAsync(characterId, cancellationToken))?.EncodeStored() != expectedLifecycle)
+            throw new InvalidOperationException("Magical lifecycle scope changed since evaluation.");
 
         // Check every value against the locked, freshly read aggregate.
         // Current HP and death saves were not previously supported by the
@@ -410,6 +697,20 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
 
         try
         {
+            if (advancement is not null)
+            {
+                if (advancedEntry is null)
+                {
+                    var ordinal = root.AdvancementEntries.Where(e => e.Kind == CharacterAdvancementKind.Class)
+                        .Select(e => e.Ordinal ?? -1).DefaultIfEmpty(-1).Max() + 1;
+                    advancedEntry = root.AddAdvancement(CharacterAdvancementKind.Class, advancement.ClassId,
+                        Math.Max(1, ordinal), null, changedAt, advancement.OccurrenceId);
+                }
+                else root.SetAdvancementLevel(advancedEntry.Id, advancement.NextLevel, changedAt);
+                foreach (var pair in advancement.SelectedOptions)
+                    root.SetRulesInput(CharacterRulesInputKind.Choice, pair.Key, null, null, pair.Value, changedAt);
+                root.SetHitPointGain(advancedEntry.Id, advancement.NextLevel, advancement.HitDieValue, changedAt);
+            }
             root.ApplyIntegerStateMutations(mutations, changedAt);
             foreach (var change in healthInputs)
             {
@@ -421,13 +722,52 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
             if (nextCasting is not null)
                 root.SetRulesInput(CharacterRulesInputKind.StringFact, CharacterOrdinaryCastingState.Key,
                     null, null, nextCasting, changedAt);
+            if (removedAcquisition is not null)
+                root.RemoveRulesInput(CharacterRulesInputKind.Choice,
+                    CharacterNativeMagicKeys.Learned(removedAcquisition.OccurrenceId, removedAcquisition.SpellId!), changedAt);
+            if (acquisition?.Receipt.SpellId is { } acquiredSpell)
+                root.SetRulesInput(CharacterRulesInputKind.Choice,
+                    CharacterNativeMagicKeys.Learned(acquisition.Receipt.OccurrenceId, acquiredSpell),
+                    null, null, CharacterNativeMagicKeys.Selected, changedAt);
+            if (cast is not null)
+            {
+                if (materials.Length > 0)
+                    root.ApplyInventoryTransaction(materials.Select(m => new CharacterInventoryConsumption(
+                        m.OccurrenceId, m.ExpectedQuantity - m.NextQuantity)).ToArray(), [], changedAt);
+            }
+            if (cast is not null || lifecycle is not null)
+                root.RecordVerifiedStateChange(changedAt);
             await dbContext.SaveChangesAsync(cancellationToken);
+            if (lifecycle is not null)
+            {
+                var count = expectedLifecycle is null
+                    ? await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                        $"""INSERT INTO character_magic_lifecycle ("CharacterId", "Snapshot") VALUES ({characterId}, {nextLifecycle})""", cancellationToken)
+                    : await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                        $"""UPDATE character_magic_lifecycle SET "Snapshot" = {nextLifecycle} WHERE "CharacterId" = {characterId} AND "Snapshot" = {expectedLifecycle}""", cancellationToken);
+                if (count != 1) throw new InvalidOperationException("Magical lifecycle scope changed before commit.");
+            }
             // The existing PostgreSQL root trigger advances the database
             // revision once, irrespective of the number of aggregate setters.
             foreach (var eventId in events)
-                await dbContext.Database.ExecuteSqlInterpolatedAsync(
-                    $"""INSERT INTO character_verified_state_events ("CharacterId", "EventId", "CreatedAt") VALUES ({characterId}, {eventId}, {changedAt})""",
-                    cancellationToken);
+            {
+                if (acquisition is not null && eventId == acquisition.Receipt.EventId)
+                    await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                        $"""INSERT INTO character_verified_state_events ("CharacterId", "EventId", "CreatedAt", "SpellAcquisition") VALUES ({characterId}, {eventId}, {changedAt}, {acquisitionEvidence})""",
+                        cancellationToken);
+                else if (advancement is not null && eventId == advancement.EventId && earnedLevelEvidence is not null)
+                    await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                        $"""INSERT INTO character_verified_state_events ("CharacterId", "EventId", "CreatedAt", "EarnedClassLevel") VALUES ({characterId}, {eventId}, {changedAt}, {earnedLevelEvidence})""",
+                        cancellationToken);
+                else if (cast is not null && eventId == cast.Next.ReceiptId)
+                    await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                        $"""INSERT INTO character_verified_state_events ("CharacterId", "EventId", "CreatedAt", "MagicCast") VALUES ({characterId}, {eventId}, {changedAt}, {castEvidence})""",
+                        cancellationToken);
+                else
+                    await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                        $"""INSERT INTO character_verified_state_events ("CharacterId", "EventId", "CreatedAt") VALUES ({characterId}, {eventId}, {changedAt})""",
+                        cancellationToken);
+            }
             await transaction.CommitAsync(cancellationToken);
         }
         catch
@@ -586,8 +926,9 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default)
     {
-        if (CharacterNativeHealthKeys.IsManaged(key) || CharacterNativeMagicKeys.IsManaged(key))
-            throw new InvalidOperationException("Native health inputs require a verified health transition.");
+        if (CharacterNativeHealthKeys.IsManaged(key) || CharacterNativeMagicKeys.IsManaged(key) ||
+            CharacterNativeMagicKeys.IsLearned(key))
+            throw new InvalidOperationException("Managed native inputs require a verified transition.");
         await using var ordinaryLock = CharacterOrdinaryCastingState.IsLegacyOrdinary(key) ||
             string.Equals(key?.Trim(), "spellcasting.resource-system", StringComparison.OrdinalIgnoreCase)
             ? await LockLegacyOrdinaryAsync(characterId, cancellationToken) : null;
@@ -606,8 +947,9 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default)
     {
-        if (CharacterNativeHealthKeys.IsManaged(key) || CharacterNativeMagicKeys.IsManaged(key))
-            throw new InvalidOperationException("Native health inputs require a verified health transition.");
+        if (CharacterNativeHealthKeys.IsManaged(key) || CharacterNativeMagicKeys.IsManaged(key) ||
+            CharacterNativeMagicKeys.IsLearned(key))
+            throw new InvalidOperationException("Managed native inputs require a verified transition.");
         await using var ordinaryLock = CharacterOrdinaryCastingState.IsLegacyOrdinary(key) ||
             string.Equals(key?.Trim(), "spellcasting.resource-system", StringComparison.OrdinalIgnoreCase)
             ? await LockLegacyOrdinaryAsync(characterId, cancellationToken) : null;

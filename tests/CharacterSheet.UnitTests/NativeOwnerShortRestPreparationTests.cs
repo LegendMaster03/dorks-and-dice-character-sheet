@@ -81,6 +81,22 @@ public sealed class NativeOwnerShortRestPreparationTests
     }
 
     [Fact]
+    public void SharedHealthEvidencePreservesExactPriorWithoutRestOrCastingDeclaration()
+    {
+        var state = State();
+        var primary = Primary();
+        var verified = Assert.IsType<NativeVerifiedHealthSnapshot>(
+            NativeVerifiedHealthSnapshotBuilder.Prepare(state, primary).Snapshot);
+        Assert.Equal(8, verified.Health.GetProperty("currentHitPoints").GetInt32());
+        Assert.Equal(20, verified.Health.GetProperty("maximumHitPoints").GetInt32());
+        Assert.Equal(2, verified.Health.GetProperty("hitDice")[0].GetProperty("remaining").GetInt32());
+        Assert.Equal(2, verified.PoolBalances[Occurrence].Remaining);
+        Assert.Null(NativeVerifiedHealthSnapshotBuilder.Prepare(state with { MutationRevision = 8 }, primary).Snapshot);
+        Assert.Null(NativeVerifiedHealthSnapshotBuilder.Prepare(state with { RulesInputs = [] }, primary).Snapshot);
+        Assert.Null(NativeVerifiedHealthSnapshotBuilder.Prepare(state with { CurrentHitPoints = 0 }, primary).Snapshot);
+    }
+
+    [Fact]
     public void RefusesUnapprovedPolicyUnconfirmedDeclarationStaleRevisionAndInvalidRolls()
     {
         var d = Declaration();

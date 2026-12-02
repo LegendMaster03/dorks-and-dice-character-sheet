@@ -101,6 +101,12 @@ export interface RulesInputCharacterHandlers {
 }
 
 export interface KnownSpellCharacterHandlers {
+    castingCharacterId?: string;
+    loadVoluntaryMagicEnds?(): Promise<import("../character-state-api.js").NativeMagicVoluntaryEndResponse>;
+    endVoluntaryMagic?(intent: import("../character-state-api.js").NativeMagicVoluntaryEndRequest): Promise<boolean>;
+    castVerified?(intent: import("../character-state-api.js").NativeCastingRequest): Promise<import("../character-state-api.js").NativeCastingResponse | null>;
+    loadVerifiedAccess?(): Promise<import("../character-state-api.js").NativeMagicAccessResponse>;
+    acquireVerified?(intent: import("../character-state-api.js").NativeSpellAcquisitionRequest): Promise<boolean>;
     openChooser(): void;
     closeChooser(): void;
     search(query: string, offset?: number): void;
@@ -119,6 +125,7 @@ export interface FeatCharacterHandlers {
 export interface CharacterSheetHandlers {
     resolveOrdinaryCheckMode?: import("../features/checks/ordinary-checks.js").ResolveOrdinaryCheckMode;
     resolveTaskCheck?: import("../features/checks/ordinary-checks.js").ResolveTaskCheck;
+    resolveMagicRoll?: import("../features/checks/ordinary-checks.js").ResolveMagicRoll;
     renderInnateLedger?(profiles: readonly import("./character-mechanics.js").SpellcastingProfileView[], readOnly: boolean, usageTargets?: ReadonlyMap<string, HTMLElement>): HTMLElement;
     renderLifeExperiences?(mode?: "equipment"): HTMLElement;
     establishmentReview?: import("../features/guided/establishment-review.js").EstablishmentReview;

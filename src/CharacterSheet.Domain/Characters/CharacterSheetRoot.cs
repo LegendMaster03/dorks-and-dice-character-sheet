@@ -611,8 +611,12 @@ public sealed class CharacterSheetRoot
         string ruleConceptKey,
         int? ordinal,
         Guid? parentAdvancementEntryId,
-        DateTimeOffset createdAt)
+        DateTimeOffset createdAt,
+        Guid? verifiedOccurrenceId = null)
     {
+        if (verifiedOccurrenceId is Guid proposed &&
+            (proposed == Guid.Empty || AdvancementEntries.Any(x => x.Id == proposed)))
+            throw new ArgumentException("Invalid verified advancement occurrence identity.");
         if (ordinal < 0)
         {
             throw new ArgumentOutOfRangeException(nameof(ordinal), "Advancement ordinal can not be negative.");
@@ -649,7 +653,7 @@ public sealed class CharacterSheetRoot
         }
 
         var entry = new CharacterAdvancementEntry(
-            Guid.NewGuid(),
+            verifiedOccurrenceId ?? Guid.NewGuid(),
             CharacterId,
             kind,
             CharacterRuleReference.NormalizeConceptKey(ruleConceptKey),
@@ -1243,6 +1247,10 @@ public sealed class CharacterSheetRoot
         kind == CharacterAdvancementKind.Class
         && ordinal == 0
         && parentAdvancementEntryId is null;
+
+    // Verified receipt-only transitions must advance the same root revision
+    // even when no ordinary aggregate value changes (e.g. a cast initiation).
+    public void RecordVerifiedStateChange(DateTimeOffset changedAt) => Touch(changedAt);
 
     private void Touch(DateTimeOffset changedAt)
     {

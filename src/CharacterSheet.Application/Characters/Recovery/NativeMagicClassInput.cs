@@ -1,0 +1,128 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using CharacterSheet.Domain.Characters;
+
+namespace CharacterSheet.Application.Characters;
+
+/// <summary>Server-owned class/ordinary-resource request. This is NOT a
+/// complete effective creature projection and must never be used to certify
+/// casting ability, physiology, conditions or action eligibility.</summary>
+public sealed record NativeMagicClassInput(JsonObject Character, CharacterOrdinaryCastingState? Managed,
+    string? SelectedProfile)
+{
+    private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
+    private static readonly string[] Abilities =
+        ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"];
+
+    public static NativeMagicClassInput? Build(CharacterBuildView build, CharacterStateView saved,
+        string fingerprint, CharacterAdvancementPlanView? reviewed = null,
+        CharacterClassAdvancementRequest? request = null, Guid? occurrence = null)
+    {
+        try
+        {
+            if (build.ReadOnly || saved.ReadOnly || build.CharacterId != saved.CharacterId ||
+                build.MutationRevision != saved.MutationRevision || saved.MutationRevision is not >= 0 ||
+                fingerprint is not { Length: 64 } || !fingerprint.All(char.IsAsciiHexDigitLower) ||
+                build.BaseAbilityScoreInputs.Count != Abilities.Length ||
+                Abilities.Any(key => build.BaseAbilityScoreInputs.Count(x => x.AbilityKey == key) != 1) ||
+                build.ProgressionEntries.Count > 100 ||
+                build.ProgressionEntries.Any(x => x.Kind != CharacterBuildAdvancementKinds.Class ||
+                    x.Id == Guid.Empty || x.Level is not (> 0 and <= 20) ||
+                    !x.RuleConceptKey.StartsWith("class.", StringComparison.Ordinal)) ||
+                build.ProgressionEntries.Select(x => x.Id).Distinct().Count() != build.ProgressionEntries.Count ||
+                build.ProgressionEntries.Select(x => x.RuleConceptKey).Distinct(StringComparer.Ordinal).Count() != build.ProgressionEntries.Count)
+                return null;
+            var tracks = build.ProgressionEntries.Select(x => new {
+                classId = x.RuleConceptKey, level = x.Level!.Value, occurrenceId = x.Id.ToString("D") }).ToList();
+            var inputs = (saved.RulesInputs ?? []).ToList();
+            if (reviewed is not null)
+            {
+                if (request is null || occurrence is not Guid id || id == Guid.Empty || !reviewed.CanApply ||
+                    request.ConfigureCurrentLevel || reviewed.NativeFingerprint != fingerprint ||
+                    reviewed.TargetClassLevel != reviewed.CurrentClassLevel + 1)
+                    return null;
+                var index = tracks.FindIndex(x => x.occurrenceId == id.ToString("D"));
+                if (reviewed.CurrentClassLevel == 0 ? index >= 0 :
+                    index < 0 || tracks[index].classId != reviewed.ClassConceptKey ||
+                    tracks[index].level != reviewed.CurrentClassLevel)
+                    return null;
+                var next = new { classId = reviewed.ClassConceptKey, level = reviewed.TargetClassLevel,
+                    occurrenceId = id.ToString("D") };
+                if (index >= 0) tracks[index] = next;
+                else tracks.Add(next);
+                foreach (var choice in request.SelectedOptions ?? new Dictionary<string, string>())
+                {
+                    inputs.RemoveAll(x => x.Kind == CharacterRulesInputKinds.Choice && x.Key == choice.Key);
+                    inputs.Add(new(Guid.Empty, CharacterRulesInputKinds.Choice, choice.Key,
+                        null, null, choice.Value, default, default));
+                }
+            }
+            var choices = NativeCharacterOptionSelections.FromState(saved with { RulesInputs = inputs });
+            if (choices.HasUnmappedChoices ||
+                inputs.Any(x => CharacterOrdinaryCastingState.IsLegacyOrdinary(x.Key))) return null;
+            var magic = inputs.Where(x => CharacterNativeMagicKeys.IsManaged(x.Key)).ToArray();
+            if (magic.Length > 1 || magic.Any(x => x.Key != CharacterOrdinaryCastingState.Key ||
+                x.Kind != CharacterRulesInputKinds.StringFact || x.TextValue is null)) return null;
+            var managed = magic.Length == 0 ? null : CharacterOrdinaryCastingState.Decode(magic[0].TextValue!);
+            var profileRows = inputs.Where(x => x.Key == "spellcasting.resource-system").ToArray();
+            if (profileRows.Length > 1 || profileRows.Any(x => x.Kind != CharacterRulesInputKinds.Choice ||
+                x.TextValue is not ("spell-points" or "spell-slots")) ||
+                managed is not null && profileRows.Length > 0 && profileRows[0].TextValue != managed.Profile)
+                return null;
+            var resources = inputs.Where(x => x.Kind == CharacterRulesInputKinds.Resource &&
+                !CharacterNativeHealthKeys.IsManaged(x.Key) && !CharacterNativeHealthKeys.IsLegacyDice(x.Key) &&
+                !CharacterNativeHealthKeys.IsLegacyTemporary(x.Key)).ToDictionary(x => x.Key,
+                    x => x.IntegerValue ?? throw new ArgumentException("Missing resource balance."), StringComparer.Ordinal);
+            if (managed?.Profile == "spell-points") resources.Add("resource.spell-points", managed.Points!.Value);
+            if (managed?.SlotsByTier is { } slots)
+                for (var i = 0; i < slots.Count; i++) resources.Add("resource.spell-slot." + (i + 1), slots[i]);
+            const string improvementPrefix = "native-asi.";
+            var improvements = inputs.Where(x => x.Kind == CharacterRulesInputKinds.Choice &&
+                x.Key.StartsWith(improvementPrefix, StringComparison.Ordinal)).ToDictionary(
+                x => x.Key[improvementPrefix.Length..], x => x.TextValue ??
+                    throw new ArgumentException("Missing ability allocation."), StringComparer.Ordinal);
+            var learned = new List<object>();
+            foreach (var choice in inputs.Where(x => CharacterNativeMagicKeys.IsLearned(x.Key)))
+            {
+                if (choice.Kind != CharacterRulesInputKinds.Choice || choice.TextValue != CharacterNativeMagicKeys.Selected ||
+                    !CharacterNativeMagicKeys.TryReadLearned(choice.Key, out var source, out var spell)) return null;
+                learned.Add(new { occurrenceId = source.ToString("D"), spellId = spell });
+            }
+            var character = JsonSerializer.SerializeToNode(new {
+                rulesetId = "first-party-001", fingerprint,
+                abilityScores = build.BaseAbilityScoreInputs.ToDictionary(x => x.AbilityKey, x => x.Score, StringComparer.Ordinal),
+                abilityScoresAreBaseInputs = true, includeProvisionalAbilityValues = false,
+                abilityImprovements = improvements, advancements = tracks, selectedOptions = choices.Ids,
+                currentResources = resources, learnedSpellSelections = learned
+            }, Wire)!.AsObject();
+            return new(character, managed, managed?.Profile ?? profileRows.SingleOrDefault()?.TextValue);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or JsonException or OverflowException)
+        { return null; }
+    }
+
+    public JsonObject? VerifiedSpellState(CharacterStateView saved,
+        IReadOnlyList<CharacterSpellAcquisitionReceipt> history, IReadOnlyList<string> accepted, bool openSpellAccess)
+    {
+        try
+        {
+            if (history.Count > 16384 || accepted.Count > 16384 ||
+                accepted.Distinct(StringComparer.Ordinal).Count() != accepted.Count ||
+                history.Any(x => x.ExpectedRevision >= saved.MutationRevision ||
+                    !accepted.Contains(x.EventId, StringComparer.Ordinal) || x.GrantOccurrenceId is not null))
+                return null;
+            var active = CharacterSpellAcquisitionReceipt.Replay(history);
+            if (active.Any(x => !(saved.RulesInputs ?? []).Any(r => r.Key ==
+                CharacterNativeMagicKeys.Learned(x.OccurrenceId, x.SpellId!) &&
+                r.Kind == CharacterRulesInputKinds.Choice && r.TextValue == CharacterNativeMagicKeys.Selected))) return null;
+            return JsonSerializer.SerializeToNode(new {
+                acquired = active.Select(x => new { acquisitionEventId = x.EventId, classId = x.ClassId,
+                    occurrenceId = x.OccurrenceId.ToString("D"), spellId = x.SpellId, opportunityId = x.OpportunityId }),
+                consumedOpportunityIds = history.Select(x => x.OpportunityId),
+                acceptedEventIds = accepted, openSpellAccess
+            }, Wire)!.AsObject();
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or JsonException)
+        { return null; }
+    }
+}

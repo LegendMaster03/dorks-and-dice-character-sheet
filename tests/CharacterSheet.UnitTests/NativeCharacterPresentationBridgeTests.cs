@@ -702,7 +702,11 @@ public sealed class NativeCharacterPresentationBridgeTests
             var source = Assert.Single(profiles, p => p.Key == "native.casting-source." + occurrence.Id.ToString("D"));
             Assert.Null(source.SpellConceptKey);
             Assert.Equal("charisma", source.CastingAbility);
-            Assert.Contains(source.Metadata!, m => m.Key == "fixed:spell.eldritch-blast");
+            Assert.Contains(source.Metadata!, m => m.Key == "fixed:spell.eldritch-blast" &&
+                m.Value.Contains("Component"));
+            Assert.Contains(source.Metadata!, m => m.Key == "source-knowledge" && m.Value == "known");
+            Assert.Contains(source.Metadata!, m => m.Key == "candidate-count" && m.Value == "1");
+            Assert.Contains(source.Metadata!, m => m.Key == "selection:spell.example" && m.Value.Contains("unresolved"));
         }
     }
 
@@ -1117,7 +1121,15 @@ public sealed class NativeCharacterPresentationBridgeTests
                             castingAbility = "charisma", maximumOrdinaryAccessLevel = 1,
                             ordinarySpellsKnown = 2, repertoireStatus = "host-repertoire-unresolved" }},
                         fixedClassSpells = new[] { new { occurrenceId = occurrence,
-                            spellId = "spell.eldritch-blast", status = "eligible" }}
+                            spellId = "spell.eldritch-blast", status = "eligible",
+                            compatibleMethods = new[] { 0 }, facts = new { level = 0 } }},
+                        classRepertoires = new[] { new { classId = "class.warlock", occurrenceId = occurrence,
+                            status = "unresolved", knowledgePolicy = "known", maximumAccessLevel = 1,
+                            cantripLimit = 2, leveledSpellLimit = 2,
+                            eligibleCandidates = new[] { new { spellId = "spell.example" } },
+                            grantedSpells = Array.Empty<object>(),
+                            recordedSelections = new[] { new { spellId = "spell.example", status = "unresolved",
+                                reason = "selection-unverified" } } } }
                     }
                 }
             })!);

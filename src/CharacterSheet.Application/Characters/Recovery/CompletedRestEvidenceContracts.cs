@@ -10,7 +10,8 @@ namespace CharacterSheet.Application.Characters;
 /// </summary>
 public sealed record VerifiedCompletedRestSnapshot(string RestEventId, long CharacterRevision,
     string RulesetId, string Fingerprint, JsonElement Context, JsonElement Command,
-    long? ExpectedOriginRevision = null, bool RequireNoInnateSpellLedger = false);
+    long? ExpectedOriginRevision = null, bool RequireNoInnateSpellLedger = false,
+    VerifiedRestMagicEvidence? MagicLifecycle = null);
 public sealed record CompletedRestSignedEvidence(string Payload, string Signature);
 
 public interface ICompletedRestEvidenceIssuer

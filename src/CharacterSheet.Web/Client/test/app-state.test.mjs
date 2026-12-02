@@ -241,6 +241,24 @@ test("ability mutation state replaces the coherent build for set, replace, and c
     assert.deepEqual(state.builder.build.baseAbilityScoreInputs, []);
 });
 
+test("acknowledged ability save remains gated through dependent refresh", () => {
+    let state = createInitialState({ kind: "character", characterId });
+    state = reduceAppState(state, { type: "character-loaded", character: rich });
+    state = reduceAppState(state, { type: "builder-loaded", build });
+    state = reduceAppState(state, { type: "ability-save-started", abilityKey: "wisdom" });
+    const saved = { ...build, baseAbilityScoreInputs: [{
+        id: "ffffffff-ffff-ffff-ffff-ffffffffffff", abilityKey: "wisdom", score: 14,
+        createdAt: "now", updatedAt: "now"
+    }] };
+    state = reduceAppState(state, { type: "ability-saved", build: saved, refreshPending: true });
+    assert.equal(state.builder.savingAbility, "wisdom");
+    assert.equal(state.builder.build.baseAbilityScoreInputs[0].score, 14);
+    state = reduceAppState(state, { type: "ability-refresh-finished", abilityKey: "strength" });
+    assert.equal(state.builder.savingAbility, "wisdom");
+    state = reduceAppState(state, { type: "ability-refresh-finished", abilityKey: "wisdom" });
+    assert.equal(state.builder.savingAbility, null);
+});
+
 test("ability mutation failure is attached to the attempted ability", () => {
     let state = createInitialState({ kind: "character", characterId });
     state = reduceAppState(state, { type: "character-loaded", character: rich });

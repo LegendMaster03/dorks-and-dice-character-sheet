@@ -34,7 +34,8 @@ public sealed class NativeCharacterEstablishmentPlanProvider(
     ICharacterAuthorizedOriginStore origins, CharacterOriginInitialActivationService conventional,
     CustomOriginEstablishmentService custom, CharacterOriginParentNativeReviewService directReviews,
     CharacterStateService states, CharacterAdvancementService advancement,
-    INativeRulesCoreGateway core, IEnumerable<IEstablishmentLifeExperienceVerifier> experiences)
+    INativeRulesCoreGateway core, IEnumerable<IEstablishmentLifeExperienceVerifier> experiences,
+    INativeMagicEstablishmentVerifier? magic = null)
     : ICharacterEstablishmentPlanProvider
 {
     private static readonly string[] Abilities =
@@ -205,6 +206,19 @@ public sealed class NativeCharacterEstablishmentPlanProvider(
                     issues.Add("mandatory-life-experiences-plan-missing");
             }
 
+            // Participate only in the existing aggregate creation workflow.
+            // A legacy existing Origin is not proof of first class entitlement.
+            if (issues.Count == 0 && magic is { IsConfigured: true })
+            {
+                if (!root.CreationCandidate || state.View is not { } saved)
+                    issues.Add("initial-magic-entitlement-unverified");
+                else
+                {
+                    var plan = await magic.PlanInitialAsync(id, request, saved, ct);
+                    if (plan is null) issues.Add("initial-magic-entitlement-unresolved");
+                    else participants = participants.Append(plan.Participant()).ToArray();
+                }
+            }
             if (!Matches(await core.GetNativeRulesetAsync(ct), request))
                 issues.Add("native-ruleset-changed");
             if (issues.Count != 0) return new(null, issues.Distinct(StringComparer.Ordinal).ToArray());

@@ -75,6 +75,60 @@ public sealed class NativeOrdinaryCastingPlanTranslatorTests
     }
 
     [Fact]
+    public void VerifiedAdvancementUsesExactOwnerAndCoreNextBalancesForBothProfiles()
+    {
+        var character = Guid.NewGuid();
+        var owner = Guid.NewGuid().ToString("D");
+        var fingerprint = new string('a', 64);
+        var now = DateTimeOffset.UtcNow;
+        var current = new CharacterOrdinaryCastingState("spell-points", 7, 0);
+        CharacterStateView Saved(CharacterOrdinaryCastingState state) =>
+            new(character, false, 10, new(0, 0), [], [], [],
+                RulesInputs: [new(Guid.NewGuid(), CharacterRulesInputKinds.StringFact,
+                    CharacterOrdinaryCastingState.Key, null, null, state.Encode(), now, now)],
+                MutationRevision: 4);
+        var plan = JsonNode.Parse("""
+            {"status":"resolved","committed":false,"rulesetId":"first-party-001",
+             "eventId":"advance","expectedRevision":4,"operation":2,
+             "previous":{"status":"resolved","profile":0,"effectiveLevel":2,"maximumTier":1,
+                "resources":[{"id":"resource.spell-points","maximum":8,"current":7,"recovery":"long-rest"}],"highTierMask":0},
+             "next":{"status":"resolved","profile":0,"effectiveLevel":3,"maximumTier":2,
+                "resources":[{"id":"resource.spell-points","maximum":14,"current":13,"recovery":"long-rest"}],"highTierMask":0}}
+            """)!;
+        plan["ownerId"] = owner;
+        plan["characterId"] = character.ToString("D");
+        plan["fingerprint"] = fingerprint;
+        var result = NativeOrdinaryCastingPlanTranslator.TranslateVerifiedAdvancement(Saved(current),
+            owner, fingerprint, "advance", plan);
+        Assert.Equal("resolved", result.Status);
+        Assert.Equal(13, result.Change!.Next.Points);
+        Assert.Equal(7, result.Change.Expected!.Points);
+        Assert.Equal("unresolved", NativeOrdinaryCastingPlanTranslator.TranslateVerifiedAdvancement(
+            Saved(current), character.ToString("D"), fingerprint, "advance", plan).Status);
+        plan["next"]!["resources"]![0]!["current"] = 7;
+        var unchanged = NativeOrdinaryCastingPlanTranslator.TranslateVerifiedAdvancement(Saved(current),
+            owner, fingerprint, "advance", plan);
+        Assert.Equal("resolved", unchanged.Status);
+        Assert.Null(unchanged.Change);
+        plan["previous"] = JsonNode.Parse("""
+            {"status":"resolved","profile":1,"effectiveLevel":2,"maximumTier":1,
+             "resources":[{"id":"resource.spell-slot.1","maximum":3,"current":1,"recovery":"long-rest"}]}
+            """);
+        plan["next"] = JsonNode.Parse("""
+            {"status":"resolved","profile":1,"effectiveLevel":3,"maximumTier":2,
+             "resources":[{"id":"resource.spell-slot.1","maximum":4,"current":2,"recovery":"long-rest"},
+                          {"id":"resource.spell-slot.2","maximum":2,"current":2,"recovery":"long-rest"}]}
+            """);
+        var slots = new CharacterOrdinaryCastingState("spell-slots", SlotsByTier: [1]);
+        var slotResult = NativeOrdinaryCastingPlanTranslator.TranslateVerifiedAdvancement(Saved(slots),
+            owner, fingerprint, "advance", plan);
+        Assert.Equal("resolved", slotResult.Status);
+        Assert.Equal(new[] { 2, 2 }, slotResult.Change!.Next.SlotsByTier);
+        Assert.Equal("unresolved", NativeOrdinaryCastingPlanTranslator.TranslateVerifiedAdvancement(
+            Saved(current), owner, fingerprint, "advance", plan).Status);
+    }
+
+    [Fact]
     public void SlotsPreserveUnchangedTiersAndRefuseMixedProfiles()
     {
         var saved = new CharacterOrdinaryCastingState("spell-slots", SlotsByTier: [3, 1, 0]);

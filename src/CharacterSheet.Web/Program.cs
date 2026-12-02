@@ -142,6 +142,20 @@ builder.Services.AddScoped<CharacterRecoveryService>();
 builder.Services.AddScoped<NativeCharacterResourceService>();
 builder.Services.AddScoped<ICompletedRestEvidenceIssuer, SiteCompletedRestEvidenceIssuer>();
 builder.Services.AddScoped<NativeCharacterRestService>();
+builder.Services.AddScoped<INativeRestMagicComposer, SiteNativeRestMagicComposer>();
+builder.Services.AddScoped<SiteNativeMagicPlanClient>();
+builder.Services.AddScoped<SiteNativeMagicRollService>();
+builder.Services.AddScoped<SiteNativeClassMagicEvidenceSource>();
+builder.Services.AddScoped<INativeMagicVerifiedEvidenceSource>(services => services.GetRequiredService<SiteNativeClassMagicEvidenceSource>());
+builder.Services.AddScoped<INativeMagicEstablishmentVerifier>(services => services.GetRequiredService<SiteNativeClassMagicEvidenceSource>());
+builder.Services.AddScoped<ICharacterEstablishmentParticipantWriter, PostgresNativeMagicEstablishmentWriter>();
+builder.Services.AddScoped<SiteNativeMagicAuthority>();
+builder.Services.AddScoped<INativeMagicOwnerAuthority>(services => services.GetRequiredService<SiteNativeMagicAuthority>());
+builder.Services.AddScoped<NativeMagicOwnerService>();
+// The existing non-managed advancement flow must remain usable when no
+// independently trusted gameplay evidence source is installed.
+builder.Services.AddScoped<INativeMagicAdvancementAuthority>(services =>
+    services.GetRequiredService<SiteNativeMagicAuthority>());
 // Explicit table-adjudication option, not a selected global healing policy.
 builder.Services.AddSingleton(new NativeOwnerShortRestPolicy(
     string.Equals(builder.Configuration["CharacterAuthority:AllowOwnerShortRestDeclaration"],
@@ -221,6 +235,7 @@ app.MapCustomOriginEstablishmentEndpoints();
 app.MapCharacterLifeExperienceDraftEndpoints();
 app.MapNativeCharacterResourceEndpoints();
 app.MapNativeOwnerShortRestEndpoints();
+app.MapNativeMagicOwnerEndpoints();
 app.MapInnateSpellLedgerEndpoints();
 
 app.MapGet("/api/characters/{characterId:guid}/sheet", async (

@@ -33,18 +33,35 @@ export function createAbilityWorkflow(
         abilityKey: CharacterAbilityKey,
         operation: () => ReturnType<typeof setCharacterBaseAbilityScore>
     ): Promise<void> {
+        // Keep the existing structural mutation gate held until the
+        // acknowledged build's dependent refreshes finish. Otherwise a new
+        // edit can be interrupted by the preceding save's DOM replacements.
+        const current = buildState.current();
+        if (current.status !== "ready" || !current.build || current.build.readOnly ||
+            current.build.characterId !== characterId || current.saving !== null ||
+            current.savingAbility !== null || current.savingAdvancementLevel !== null ||
+            current.savingFeat !== null) return;
         application.dispatch({ type: "ability-save-started", abilityKey });
+        let build;
         try {
-            const build = await operation();
-            application.dispatch({ type: "ability-saved", build });
-            await buildState.resolveReferences(build);
-            await presentation.load(characterId);
+            build = await operation();
         } catch (error) {
             application.dispatch({
                 type: "ability-save-failed",
                 abilityKey,
                 message: requestErrorMessage(error)
             });
+            return;
+        }
+        application.dispatch({ type: "ability-saved", build, refreshPending: true });
+        try {
+            await buildState.resolveReferences(build);
+        } finally {
+            try {
+                await presentation.load(characterId);
+            } finally {
+                application.dispatch({ type: "ability-refresh-finished", abilityKey });
+            }
         }
     }
 

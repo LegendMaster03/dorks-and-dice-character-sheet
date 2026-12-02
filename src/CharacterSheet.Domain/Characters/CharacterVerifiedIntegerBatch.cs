@@ -12,4 +12,9 @@ public sealed record CharacterVerifiedIntegerBatch(
     IReadOnlyList<CharacterIntegerStateMutation> Mutations,
     IReadOnlyList<CharacterHealthInputChange>? HealthInputs = null,
     long? ExpectedOriginRevision = null, bool RequireNoInnateSpellLedger = false,
-    CharacterOrdinaryCastingChange? OrdinaryCasting = null);
+    CharacterOrdinaryCastingChange? OrdinaryCasting = null,
+    CharacterSpellAcquisitionChange? SpellAcquisition = null,
+    CharacterMagicCastChange? MagicCast = null,
+    CharacterMagicLifecycleChange? MagicLifecycle = null,
+    CharacterVerifiedAdvancementChange? Advancement = null,
+    bool RequireNoLiveMagicEffects = false);

@@ -140,10 +140,19 @@ export function reduceBuilderState(
                 abilitySaveError: undefined
             };
             break;
-        case "ability-saved":
-            builder = builderStateFromBuild(
-                { ...builder, savingAbility: null, abilitySaveError: undefined },
-                action.build);
+        case "ability-saved": {
+            const pending = action.refreshPending ? builder.savingAbility : null;
+            builder = {
+                ...builderStateFromBuild(
+                    { ...builder, savingAbility: null, abilitySaveError: undefined },
+                    action.build),
+                savingAbility: pending
+            };
+            break;
+        }
+        case "ability-refresh-finished":
+            if (builder.savingAbility === action.abilityKey)
+                builder = { ...builder, savingAbility: null };
             break;
         case "ability-save-failed":
             builder = {

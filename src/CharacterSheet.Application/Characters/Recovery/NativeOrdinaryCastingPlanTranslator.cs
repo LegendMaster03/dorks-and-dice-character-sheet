@@ -58,7 +58,37 @@ public static class NativeOrdinaryCastingPlanTranslator
     /// response into the existing root-revision transaction. Not a public
     /// request translator or a source of verified operation evidence.</summary>
     public static CharacterVerifiedIntegerBatch? TranslateOperation(CharacterStateView saved,
-        string fingerprint, string eventId, int operation, JsonNode response)
+        string fingerprint, string eventId, int operation, JsonNode response) =>
+        TranslateOperationCore(saved, saved.CharacterId.ToString("D"), fingerprint, eventId, operation, response);
+
+    /// <summary>Workstream A binds the authenticated owner separately from
+    /// the character identity. A paid cast must identify the exact verified
+    /// grant and, where relevant, its acquisition event. The caller already
+    /// established first entitlement or actual completed cast evidence.</summary>
+    public static CharacterVerifiedIntegerBatch? TranslateVerifiedOperation(CharacterStateView saved,
+        string ownerId, string fingerprint, string eventId, int operation, JsonNode response,
+        string? expectedGrantId = null, string? expectedAcquisitionEventId = null)
+    {
+        try
+        {
+            if (!ValidIdentity(ownerId) ||
+                response["characterId"]?.GetValue<string>() != saved.CharacterId.ToString("D") ||
+                operation == 1 && !ValidIdentity(expectedGrantId) ||
+                operation == 0 && (expectedGrantId is not null || expectedAcquisitionEventId is not null) ||
+                response["grantId"]?.GetValue<string>() != expectedGrantId ||
+                response["acquisitionEventId"]?.GetValue<string>() != expectedAcquisitionEventId)
+                return null;
+            return TranslateOperationCore(saved, ownerId, fingerprint, eventId, operation, response);
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentException)
+        { return null; }
+    }
+
+    private static bool ValidIdentity(string? id) => id is { Length: > 0 and <= 256 } &&
+        id == id.Trim() && !id.Any(char.IsControl);
+
+    private static CharacterVerifiedIntegerBatch? TranslateOperationCore(CharacterStateView saved,
+        string ownerId, string fingerprint, string eventId, int operation, JsonNode response)
     {
         try
         {
@@ -69,7 +99,7 @@ public static class NativeOrdinaryCastingPlanTranslator
                 operation is not (0 or 1) ||
                 response["status"]?.GetValue<string>() != "resolved" ||
                 response["committed"]?.GetValue<bool>() != false ||
-                response["ownerId"]?.GetValue<string>() != saved.CharacterId.ToString("D") ||
+                response["ownerId"]?.GetValue<string>() != ownerId ||
                 response["rulesetId"]?.GetValue<string>() != "first-party-001" ||
                 response["fingerprint"]?.GetValue<string>() != fingerprint ||
                 response["eventId"]?.GetValue<string>() != eventId ||
@@ -139,6 +169,67 @@ public static class NativeOrdinaryCastingPlanTranslator
         catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentException
             or FormatException or OverflowException)
         { return null; }
+    }
+
+    /// <summary>Translate Core's resolved advancement resource transition.
+    /// This is deliberately not a standalone batch or a level mutation.
+    /// The owning advancement operation must commit the verified level event,
+    /// all resulting state and this optional change in one authoritative boundary.
+    /// Core determines the policy, effective progression and new balances.</summary>
+    public static OrdinaryCastingTranslation TranslateVerifiedAdvancement(CharacterStateView saved,
+        string ownerId, string fingerprint, string eventId, JsonNode response)
+    {
+        OrdinaryCastingTranslation Fail(string reason) => new("unresolved", Reason: reason);
+        try
+        {
+            if (saved.ReadOnly || saved.CharacterId == Guid.Empty ||
+                saved.MutationRevision is not long revision || revision is < 0 or long.MaxValue ||
+                !ValidIdentity(ownerId) || !ValidIdentity(eventId) || eventId.Length > 160 ||
+                fingerprint is not { Length: 64 } || !fingerprint.All(char.IsAsciiHexDigitLower) ||
+                response["status"]?.GetValue<string>() != "resolved" ||
+                response["committed"]?.GetValue<bool>() != false ||
+                response["ownerId"]?.GetValue<string>() != ownerId ||
+                response["characterId"]?.GetValue<string>() != saved.CharacterId.ToString("D") ||
+                response["rulesetId"]?.GetValue<string>() != "first-party-001" ||
+                response["fingerprint"]?.GetValue<string>() != fingerprint ||
+                response["eventId"]?.GetValue<string>() != eventId ||
+                response["expectedRevision"]?.GetValue<long>() != revision ||
+                response["operation"]?.GetValue<int>() != 2 ||
+                response["expenditure"] is not null || response["grantId"] is not null ||
+                response["acquisitionEventId"] is not null)
+                return Fail("advancement-plan-identity-mismatch");
+            var inputs = saved.RulesInputs ?? [];
+            var managed = inputs.Where(row => CharacterNativeMagicKeys.IsManaged(row.Key)).ToArray();
+            if (inputs.Any(row => CharacterOrdinaryCastingState.IsLegacyOrdinary(row.Key)) ||
+                managed.Length != 1 || managed[0].Kind != CharacterRulesInputKinds.StringFact ||
+                managed[0].Key != CharacterOrdinaryCastingState.Key ||
+                managed[0].TextValue is not string encoded)
+                return Fail("ordinary-state-unavailable");
+            var current = CharacterOrdinaryCastingState.Decode(encoded);
+            if (!MatchesProjection(current, response["previous"]))
+                return Fail("ordinary-state-stale");
+            var prior = response["previous"]!.Deserialize<Projection>(Wire)!;
+            var next = response["next"]?.Deserialize<Projection>(Wire);
+            if (next is null || next.Profile != prior.Profile ||
+                next.EffectiveLevel < prior.EffectiveLevel ||
+                next.HighTierMask != current.HighTierMask ||
+                next.Resources is not { Length: >= 1 and <= 9 } resources ||
+                resources.Any(r => r is null || r.Current is not >= 0))
+                return Fail("ordinary-next-state-invalid");
+            CharacterOrdinaryCastingState? result = next.Profile switch
+            {
+                0 when resources.Length == 1 => new("spell-points", resources[0].Current, next.HighTierMask),
+                1 => new("spell-slots", SlotsByTier: resources.Select(r => r.Current!.Value).ToArray()),
+                _ => null
+            };
+            if (result is null || !MatchesProjection(result, response["next"]))
+                return Fail("ordinary-next-state-invalid");
+            return result.Encode() == current.Encode() ? new("resolved") :
+                new("resolved", new(current, result));
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentException or
+            FormatException or OverflowException)
+        { return Fail("invalid-advancement-plan"); }
     }
 
     public static OrdinaryCastingTranslation TranslateRest(CharacterOrdinaryCastingState saved,

@@ -81,6 +81,45 @@ public interface ICharacterStateStore
         CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("Verified integer batch persistence is unavailable.");
 
+    /// <summary>Complete verified root/child event IDs for the trusted evaluator.
+    /// The caller must pair this with the same saved root revision.</summary>
+    Task<IReadOnlyList<string>> GetVerifiedEventIdsAsync(Guid characterId,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Verified event history is unavailable.");
+
+    /// <summary>Read server-owned acquisition provenance, not a spell entitlement projection.
+    /// A caller must bind this read to the same root revision before evaluation.</summary>
+    Task<IReadOnlyList<CharacterSpellAcquisitionReceipt>> GetSpellAcquisitionReceiptsAsync(
+        Guid characterId, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Verified spell acquisition history is unavailable.");
+
+    /// <summary>Server-only current casting event; not an authorization.
+    /// Read at the same root revision as the other verified inputs.</summary>
+    Task<IReadOnlyList<CharacterEarnedClassLevelReceipt>> GetEarnedClassLevelReceiptsAsync(Guid characterId,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Earned class level history is unavailable.");
+
+    /// <summary>Pending local table cast receipts; no inference from resource balances.</summary>
+    Task<IReadOnlyList<CharacterMagicCastReceipt>> GetPendingTableCastsAsync(Guid characterId,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Pending table casting history is unavailable.");
+
+    Task<CharacterMagicCastEvent?> GetMagicCastAsync(Guid characterId, string castId,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Verified casting history is unavailable.");
+
+    /// <summary>Read the independently revisioned same-character magical
+    /// scope. Null means absent, never an initialized empty snapshot.</summary>
+    Task<CharacterMagicLifecycleState?> GetMagicLifecycleAsync(Guid characterId,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Verified magical lifecycle state is unavailable.");
+
+    /// <summary>Read display evidence at the exact supplied root revision.
+    /// Null means the read is unavailable or the root changed.</summary>
+    Task<CharacterMagicDisplaySnapshot?> GetMagicDisplayAsync(Guid characterId, long expectedRevision,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<CharacterMagicDisplaySnapshot?>(null);
+
     Task<CharacterSheetRoot?> AddInventoryItemOccurrenceAsync(
         Guid characterId,
         string ruleConceptKey,

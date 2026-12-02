@@ -14,6 +14,7 @@ import type { NativeSpellPresentation } from "../../rules-core-native-api.js";
 import type { SpellcastingProfileView } from "../../ui/character-mechanics.js";
 import { renderSourceAttributions } from "../../ui/source-attribution.js";
 import type { KnownSpellCharacterHandlers } from "../../ui/sheet-contracts.js";
+import { renderVerifiedMagicAccess } from "./verified-magic-access.js";
 
 interface SpellEntry {
     key: string;
@@ -24,6 +25,8 @@ interface SpellEntry {
     innate?: SpellcastingProfileView;
     remove?: () => void;
     pending?: boolean;
+    scopedSelections?: readonly string[];
+    acquisitionEvidence?: readonly string[];
 }
 
 function levelLabel(level: number): string {
@@ -97,6 +100,8 @@ function renderSpellRow(entry: SpellEntry, innateUsageTargets?: Map<string, HTML
         list.append(pair);
     };
     addFact("Source", entry.source);
+    for (const occurrence of entry.scopedSelections ?? []) addFact("Source occurrence", occurrence);
+    for (const evidence of entry.acquisitionEvidence ?? []) addFact("Recorded acquisition", evidence);
     addFact("Level", facts?.level == null ? undefined : levelLabel(facts.level));
     addFact("School", facts?.school);
     addFact("Casting time", facts?.castingTime);
@@ -144,7 +149,9 @@ function renderSpellRow(entry: SpellEntry, innateUsageTargets?: Map<string, HTML
             innateUsageTargets.set(entry.key, usage);
         }
     } else {
-        accessCell.append(createElement("span", "dd-spell-access-label", "Recorded"));
+        accessCell.append(createElement("span", "dd-spell-access-label",
+            entry.acquisitionEvidence?.length ? "Acquisition recorded" :
+                entry.scopedSelections?.length ? "Scoped selection" : "Recorded"));
     }
     const hit = textCell(referenceAttack(facts), "dd-spell-row__hit");
     const effect = textCell(referenceDamage(facts), "dd-spell-row__effect");
@@ -193,9 +200,15 @@ export function renderKnownSpellsSection(
         manage.setAttribute("data-spell-manage", "true");
         toolbar.append(manage);
     }
+    const verifiedAccess = renderVerifiedMagicAccess(handlers, editable && !pending);
+    if (verifiedAccess) toolbar.append(verifiedAccess);
     if (innateManagement) toolbar.append(innateManagement);
     (toolbarHost ?? section).append(toolbar);
     if (routine.spellChooser.kind === "open" && editable) section.append(renderSpellChooser(routine, handlers));
+    section.append(createElement("p", "dd-routine-meta",
+        "Manual spell records are reference entries, not verified entitlements. Open Verified spell access to check current authority and earned acquisition opportunities."));
+    if (routine.state.magicDisplay?.status === "unavailable")
+        section.append(createInlineState("Saved magical provenance is unavailable.", "error"));
     const entries: SpellEntry[] = known.map(input => {
         const reference = routine.references[input.id] ?? { status: "loading" as const, conceptKey: input.key };
         const display = toRuleReferenceDisplay(reference);
@@ -209,6 +222,34 @@ export function renderKnownSpellsSection(
             facts, remove: editable ? () => handlers.remove(input.key) : undefined, pending
         };
     });
+    // The saved decision is not acquisition evidence. Group identical spell
+    // identities while retaining every exact source occurrence in the card.
+    const scoped = new Map<string, string[]>();
+    for (const input of routine.state.rulesInputs ?? []) {
+        if (input.kind !== "choice" || input.textValue !== "selected") continue;
+        const match = /^native-spell\.learned\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.(spell\.[a-z0-9.-]+)$/.exec(input.key);
+        if (!match) continue;
+        const occurrences = scoped.get(match[2]) ?? [];
+        occurrences.push(match[1]);
+        scoped.set(match[2], occurrences);
+    }
+    for (const [spell, occurrences] of scoped) {
+        // Reuse resolved reference facts only if the exact manual record is
+        // also present. No new fetch-per-spell or local rules calculation.
+        const reference = entries.find(entry => entry.key === spell);
+        const evidence = (routine.state.magicDisplay?.acquisitions ?? []).filter(a =>
+            a.spellId === spell && occurrences.includes(a.occurrenceId));
+        entries.push({
+            key: "scoped:" + spell, name: reference?.name ?? spell,
+            source: occurrences.length === 1 ? "1 source-scoped selection" : occurrences.length + " source-scoped selections",
+            status: evidence.length > 0 ?
+                evidence.length + " recorded acquisition(s) · current entitlement and execution unresolved" :
+                "Recorded source selections · verified entitlement and execution unavailable",
+            facts: reference?.facts, scopedSelections: occurrences,
+            acquisitionEvidence: evidence.map(a => a.classId + " · level " + a.classLevel +
+                " · " + a.occurrenceId + " · " + a.eventId)
+        });
+    }
     for (const profile of innateProfiles) {
         const facts = profile.spellReference;
         entries.push({ key: profile.key, name: facts?.name ?? profile.label.replace(/^Innate — /, ""),

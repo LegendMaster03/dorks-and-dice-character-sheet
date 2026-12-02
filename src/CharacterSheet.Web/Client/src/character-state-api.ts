@@ -219,7 +219,20 @@ export interface CharacterProfileResponse {
 
 export type CharacterProfileInput = Omit<CharacterProfileResponse, "createdAt" | "updatedAt">;
 
+export interface CharacterMagicDisplayResponse {
+    status: string;
+    acquisitions: { spellId: string; occurrenceId: string; classId: string; classLevel: number; eventId: string }[];
+    gameTick: number | null;
+    occurrences: {
+        id: string; effectId: string; spellId: string | null; sourceId: string; sourceOccurrenceId: string;
+        phase: string; paidTier: number | null; effectiveTier: number; expiresAt: number | null;
+        maintenance: { kind: number; policyId: string; deadline: number | null; actionType: string | null }[];
+        reservedPoolId: string | null; reservedAmount: number | null; suppressionCount: number; payloadRecorded: boolean;
+    }[];
+}
+
 export interface CharacterStateResponse {
+    magicDisplay?: CharacterMagicDisplayResponse | null;
     characterId: string;
     readOnly: boolean;
     currentHitPoints: number | null;
@@ -238,7 +251,7 @@ export interface CharacterStateResponse {
 export function buildCharacterStateBackendUrl(
     environment: HostEnvironment,
     characterId: string,
-    resource?: "progression" | "currency" | "profile" | "health" | "death-saves" | "inventory" | "notes" | "conditions",
+    resource?: "progression" | "currency" | "profile" | "health" | "death-saves" | "inventory" | "notes" | "conditions" | "magic/access" | "magic/acquisition" | "magic/cast" | "magic/roll" | "magic/voluntary-end",
     entryId?: string
 ): string {
     let path = `/api/characters/${encodeURIComponent(characterId)}/state`;
@@ -680,4 +693,110 @@ async function readApiError(response: Response, fallback: string): Promise<strin
     } catch {
         return fallback;
     }
+}
+
+export interface NativeMagicEntitlementResponse {
+    spellId: string; grantId: string; sourceId: string; occurrenceId: string;
+    castingAbility: string; level: number; compatibleMethods: number[];
+    paymentRoute: string; acquisitionEventId: string | null;
+    verbal: boolean; somatic: boolean; material: boolean;
+    reviewedMinimumTier?: number | null; reviewedMaximumTier?: number | null;
+}
+export interface NativeMagicOpportunityResponse {
+    id: string; classId: string; occurrenceId: string; classLevel: number; operation: number;
+    maximumAccessLevel: number; category: number;
+    candidates: { spellId: string; level: number }[];
+    priorSelections: NativeMagicEntitlementResponse[];
+}
+export interface NativeMagicAccessResponse {
+    status: string; revision?: number; entitlements?: NativeMagicEntitlementResponse[];
+    opportunities?: NativeMagicOpportunityResponse[]; castingAvailable: boolean; reason?: string;
+    pendingCast?: NativePendingTableCastResponse | null;
+}
+export interface NativeSpellAcquisitionRequest {
+    eventId: string; opportunityId: string; occurrenceId: string; spellId: string | null;
+    priorAcquisitionEventId: string | null; expectedRevision: number;
+}
+export async function loadVerifiedMagicAccess(environment: HostEnvironment, characterId: string,
+    fetcher: FetchLike = window.fetch.bind(window)): Promise<NativeMagicAccessResponse> {
+    const response = await fetcher(buildCharacterStateBackendUrl(environment, characterId, "magic/access"), {
+        credentials: "include", cache: "no-store"
+    });
+    if (!response.ok) throw new Error("Unable to load verified class spell access.");
+    return await response.json() as NativeMagicAccessResponse;
+}
+export async function acquireVerifiedSpell(environment: HostEnvironment, characterId: string,
+    intent: NativeSpellAcquisitionRequest, fetcher: FetchLike = window.fetch.bind(window)): Promise<CharacterStateResponse> {
+    return requestState(fetcher, buildCharacterStateBackendUrl(environment, characterId, "magic/acquisition"),
+        "POST", intent, "Unable to commit verified spell acquisition.");
+}
+
+export interface NativeMagicRollRequirement {
+    definitionId: string; sourceRelease: string; sourcePage: number;
+    componentId: string; diceCount: number; faces: number; temporaryHitPoints: boolean;
+}
+export interface NativeCastingIdentity {
+    casterId: string; eventId: string; rulesetId: string; fingerprint: string;
+    grantId: string; occurrenceId: string; spellId: string; formId: string; method: number;
+    actualTier: number; timingIndex: number; targetRef: string; encounterId: string | null; paymentRoute: number;
+}
+export interface NativePendingTableCastResponse {
+    identity: NativeCastingIdentity; rollRequirement: NativeMagicRollRequirement; gestureManipulatorId: string | null;
+}
+export interface NativeMagicTableFacts {
+    outsideEncounter: boolean; actionAuthorized: boolean; physicalRequirementsMet: boolean;
+    targetEligible: boolean; noOtherRequirements: boolean; gestureManipulatorId: string | null;
+    procedureCompleted: boolean; procedureInterrupted: boolean; rolls: number[] | null; temporaryChoice: number | null;
+}
+export interface NativeCastingRequest {
+    castId: string; grantId: string; occurrenceId: string; spellId: string; formId: string;
+    method: number; actualTier: number; timingIndex: number; targetRef: string; encounterId: string | null;
+    paymentRoute: number; phase: number; expectedRevision: number; tableFacts: NativeMagicTableFacts;
+}
+export interface NativeCastingResponse {
+    status: string; state?: CharacterStateResponse | null; revision?: number | null;
+    rollRequirement?: NativeMagicRollRequirement | null; reason?: string;
+}
+export async function submitVerifiedCast(environment: HostEnvironment, characterId: string,
+    intent: NativeCastingRequest, fetcher: FetchLike = window.fetch.bind(window)): Promise<NativeCastingResponse> {
+    const response = await fetcher(buildCharacterStateBackendUrl(environment, characterId, "magic/cast"), {
+        method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify(intent)
+    });
+    if (!response.ok) throw new CharacterSheetApiError(await readApiError(response, "Unable to verify casting."), response.status);
+    return await response.json() as NativeCastingResponse;
+}
+
+export interface NativeMagicRollContribution {
+    status: string; addition?: number | null; rolls?: number[] | null;
+    definitionId?: string | null; occurrenceId?: string | null;
+}
+export async function resolveMagicRollContribution(environment: HostEnvironment, characterId: string,
+    rollTargetId: string, fetcher: FetchLike = window.fetch.bind(window)): Promise<NativeMagicRollContribution> {
+    const response = await fetcher(buildCharacterStateBackendUrl(environment, characterId, "magic/roll"), {
+        method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({ rollTargetId })
+    });
+    if (!response.ok) throw new CharacterSheetApiError(await readApiError(response,
+        "Ongoing magic contributions could not be resolved."), response.status);
+    return await response.json() as NativeMagicRollContribution;
+}
+
+export interface NativeMagicVoluntaryEndResponse {
+    status: string; revision?: number | null; scopeRevision?: number | null; occurrenceIds?: string[] | null;
+}
+export interface NativeMagicVoluntaryEndRequest {
+    requestId: string; occurrenceId: string; expectedRevision: number; expectedScopeRevision: number;
+}
+export async function loadVoluntaryMagicEnds(environment: HostEnvironment, characterId: string,
+    fetcher: FetchLike = window.fetch.bind(window)): Promise<NativeMagicVoluntaryEndResponse> {
+    const response = await fetcher(buildCharacterStateBackendUrl(environment, characterId, "magic/voluntary-end"),
+        { credentials: "include", cache: "no-store" });
+    if (!response.ok) throw new Error("Unable to review ongoing effect termination.");
+    return await response.json() as NativeMagicVoluntaryEndResponse;
+}
+export async function endVoluntaryMagic(environment: HostEnvironment, characterId: string,
+    intent: NativeMagicVoluntaryEndRequest, fetcher: FetchLike = window.fetch.bind(window)): Promise<CharacterStateResponse> {
+    return requestState(fetcher, buildCharacterStateBackendUrl(environment, characterId, "magic/voluntary-end"),
+        "POST", intent, "Unable to end ongoing magic.");
 }
