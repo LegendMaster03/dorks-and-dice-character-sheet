@@ -561,7 +561,7 @@ public sealed class CharacterStatePersistenceTests
         root = (await states.GetAsync(characterId))!;
         var next = new CharacterOrdinaryCastingState("spell-points", 4, 0);
         var change = new CharacterVerifiedAdvancementChange("earned-2", classId, "class.example",
-            1, 2, 5, new Dictionary<string, string>(), null);
+            1, 2, 5, new Dictionary<string, string>(), null, new string('a', 64));
         var batch = new CharacterVerifiedIntegerBatch(root.MutationRevision, [change.EventId], [],
             OrdinaryCasting: new(null, next), Advancement: change);
         await Assert.ThrowsAsync<InvalidOperationException>(() => states.CommitVerifiedIntegerBatchAsync(characterId,
@@ -578,7 +578,7 @@ public sealed class CharacterStatePersistenceTests
             characterId, classId, CharacterAdvancementKind.Class, "class.example", 5, null, now));
         var second = Guid.NewGuid();
         var advance = new CharacterVerifiedAdvancementChange("earned-multiclass", second, "class.other",
-            0, 1, 4, new Dictionary<string, string>(), next);
+            0, 1, 4, new Dictionary<string, string>(), next, new string('a', 64));
         var after = next with { Points = 6 };
         var multiclass = new CharacterVerifiedIntegerBatch(root.MutationRevision, [advance.EventId], [],
             OrdinaryCasting: new(next, after), Advancement: advance);
@@ -593,6 +593,10 @@ public sealed class CharacterStatePersistenceTests
         Assert.Equal(2, fresh.AdvancementEntries.Count);
         Assert.Equal(2, fresh.HitPointGains.Count);
         Assert.Contains(advance.EventId, await freshStore.GetVerifiedEventIdsAsync(characterId));
+        var earned = await freshStore.GetEarnedClassLevelReceiptsAsync(characterId);
+        Assert.Equal(2, earned.Count);
+        Assert.Contains(earned, e => e.OccurrenceId == classId && e.ClassLevel == 2 && e.EventId == change.EventId);
+        Assert.Contains(earned, e => e.OccurrenceId == second && e.ClassLevel == 1 && e.EventId == advance.EventId);
     }
 
     [Fact]

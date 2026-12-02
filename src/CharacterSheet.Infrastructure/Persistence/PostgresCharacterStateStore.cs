@@ -39,6 +39,18 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         return receipts;
     }
 
+    public async Task<IReadOnlyList<CharacterEarnedClassLevelReceipt>> GetEarnedClassLevelReceiptsAsync(
+        Guid characterId, CancellationToken cancellationToken = default)
+    {
+        var rows = await dbContext.Database.SqlQuery<string>(
+            $"""SELECT CASE WHEN ("EarnedClassLevel"::jsonb->>'eventId') = "EventId" THEN "EarnedClassLevel" ELSE '' END AS "Value" FROM character_verified_state_events WHERE "CharacterId" = {characterId} AND "EarnedClassLevel" IS NOT NULL""")
+            .ToArrayAsync(cancellationToken);
+        var receipts = rows.Select(CharacterEarnedClassLevelReceipt.Decode).OrderBy(r => r.ExpectedRevision).ToArray();
+        if (receipts.Select(r => (r.OccurrenceId, r.ClassLevel)).Distinct().Count() != receipts.Length)
+            throw new InvalidOperationException("Earned class level history is inconsistent.");
+        return receipts;
+    }
+
     public async Task<CharacterMagicCastEvent?> GetMagicCastAsync(Guid characterId, string castId,
         CancellationToken cancellationToken = default)
     {
@@ -48,7 +60,7 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         // SQL returns only the two possible lifecycle receipts. Reconstruct
         // and verify the exact identity and transition, including tombstones.
         var rows = await dbContext.Database.SqlQuery<string>(
-            $"""SELECT "MagicCast" AS "Value" FROM character_verified_state_events WHERE "CharacterId" = {characterId} AND "MagicCast" IS NOT NULL AND (("MagicCast"::jsonb -> 'event' -> 'context' -> 'identity' ->> 'eventId') COLLATE "C") = {castId}""")
+            $"""SELECT CASE WHEN ("MagicCast"::jsonb->>'receiptId') = "EventId" THEN "MagicCast" ELSE '' END AS "Value" FROM character_verified_state_events WHERE "CharacterId" = {characterId} AND "MagicCast" IS NOT NULL AND (("MagicCast"::jsonb -> 'event' -> 'context' -> 'identity' ->> 'eventId') COLLATE "C") = {castId}""")
             .ToArrayAsync(cancellationToken);
         CharacterMagicCastEvent? current = null;
         foreach (var receipt in rows.Select(CharacterMagicCastReceipt.Decode).OrderBy(x => x.ExpectedRevision))
@@ -416,11 +428,13 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         var advancement = batch.Advancement;
         var advancementOptions = advancement?.SelectedOptions?.ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal);
         string? advancementPrior = null;
+        string? earnedLevelEvidence = null;
         if (advancement is not null)
         {
             advancement = advancement with { SelectedOptions = advancementOptions! };
             advancement.Validate();
             advancementPrior = advancement.ExpectedOrdinary?.Encode();
+            earnedLevelEvidence = advancement.Fingerprint is null ? null : advancement.Receipt(batch.ExpectedRevision).Encode();
             if (!events.Contains(advancement.EventId, StringComparer.Ordinal) ||
                 acquisition is not null || cast is not null || lifecycle is not null ||
                 batch.OrdinaryCasting is not null && advancementPrior != previousCasting)
@@ -699,6 +713,10 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
                 if (acquisition is not null && eventId == acquisition.Receipt.EventId)
                     await dbContext.Database.ExecuteSqlInterpolatedAsync(
                         $"""INSERT INTO character_verified_state_events ("CharacterId", "EventId", "CreatedAt", "SpellAcquisition") VALUES ({characterId}, {eventId}, {changedAt}, {acquisitionEvidence})""",
+                        cancellationToken);
+                else if (advancement is not null && eventId == advancement.EventId && earnedLevelEvidence is not null)
+                    await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                        $"""INSERT INTO character_verified_state_events ("CharacterId", "EventId", "CreatedAt", "EarnedClassLevel") VALUES ({characterId}, {eventId}, {changedAt}, {earnedLevelEvidence})""",
                         cancellationToken);
                 else if (cast is not null && eventId == cast.Next.ReceiptId)
                     await dbContext.Database.ExecuteSqlInterpolatedAsync(

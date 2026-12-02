@@ -70,7 +70,7 @@ public static class NativeMagicAdvancementTranslator
                 return null;
             var change = new CharacterVerifiedAdvancementChange(eventId, occurrence, reviewed.ClassConceptKey,
                 reviewed.CurrentClassLevel, reviewed.TargetClassLevel, request.HitDieValue.Value,
-                request.SelectedOptions ?? new Dictionary<string, string>(), previous);
+                request.SelectedOptions ?? new Dictionary<string, string>(), previous, decision.Fingerprint);
             change.Validate();
             return new(revision, [eventId], [], OrdinaryCasting: ordinary, Advancement: change);
         }

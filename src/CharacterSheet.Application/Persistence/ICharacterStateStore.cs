@@ -95,6 +95,10 @@ public interface ICharacterStateStore
 
     /// <summary>Server-only current casting event; not an authorization.
     /// Read at the same root revision as the other verified inputs.</summary>
+    Task<IReadOnlyList<CharacterEarnedClassLevelReceipt>> GetEarnedClassLevelReceiptsAsync(Guid characterId,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Earned class level history is unavailable.");
+
     Task<CharacterMagicCastEvent?> GetMagicCastAsync(Guid characterId, string castId,
         CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("Verified casting history is unavailable.");
