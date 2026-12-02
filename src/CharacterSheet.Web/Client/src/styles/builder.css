@@ -454,7 +454,9 @@
     gap: var(--dd-sheet-space-3);
 }
 
-.dd-feature-subsection + .dd-feature-subsection {
+/* Filtering hides sections without removing them from the DOM. Only a
+   preceding visible category warrants a section separator. */
+.dd-feature-subsection:not([hidden]) ~ .dd-feature-subsection:not([hidden]) {
     padding-top: var(--dd-sheet-space-4);
     border-top: 1px solid var(--dd-sheet-border);
 }
