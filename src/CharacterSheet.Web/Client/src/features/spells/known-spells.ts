@@ -194,10 +194,14 @@ export function renderKnownSpellsSection(
     (toolbarHost ?? section).append(toolbar);
     section.append(createElement("p", "dd-routine-meta",
         "Acquire, replace, or remove spells through Verified spell access when an earned opportunity is available."));
-    if (routine.state.magicDisplay?.status === "unavailable")
+    const magic = routine.state.magicDisplay;
+    const provenanceUnavailable = magic?.status === "unavailable" ||
+        (!magic && (routine.state.rulesInputs ?? []).some(input => input.kind === "knownSpell" &&
+            input.key.startsWith("native-spell.learned.")));
+    if (provenanceUnavailable)
         section.append(createInlineState("Saved magical provenance is unavailable.", "error"));
     const entries: SpellEntry[] = [];
-    const acquired = routine.state.magicDisplay?.acquisitions ?? [];
+    const acquired = provenanceUnavailable ? [] : magic?.acquisitions ?? [];
     const grouped = new Map<string, typeof acquired>();
     for (const grant of acquired) {
         const group = grouped.get(grant.spellId) ?? [];
@@ -229,8 +233,9 @@ export function renderKnownSpellsSection(
             facts, innate: profile });
     }
     if (!entries.length && levelResources.size === 0) {
-        section.append(createElement("p", "dd-routine-empty",
-            "No acquired spells or projected innate entitlements. Check Verified spell access for derived entitlements and available opportunities."));
+        if (!provenanceUnavailable)
+            section.append(createElement("p", "dd-routine-empty",
+                "No acquired spells or projected innate entitlements. Check Verified spell access for derived entitlements and available opportunities."));
         return section;
     }
     const groups = Array.from(new Set([...entries.map(spellGroup), ...Array.from(levelResources.keys(), String)])).sort((a, b) =>
