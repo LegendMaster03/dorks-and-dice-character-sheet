@@ -478,8 +478,14 @@ function renderWorkspace(
                     await presentationWorkflow.load(character.characterId);
                     return response;
                 },
-                acquireVerified: intent => routineStateWorkflow.mutate("rules-input-update",
-                    () => acquireVerifiedSpell(environment, character.characterId, intent), intent.eventId)
+                acquireVerified: async intent => {
+                    const ok = await routineStateWorkflow.mutate("rules-input-update",
+                        () => acquireVerifiedSpell(environment, character.characterId, intent), intent.eventId,
+                        { reloadOnConflict: true });
+                    if (ok && routineStateWorkflow.current().state?.characterId === character.characterId)
+                        await presentationWorkflow.load(character.characterId);
+                    return ok;
+                }
             },
             rules: {
                 setChoice: (choiceKey, value) =>
