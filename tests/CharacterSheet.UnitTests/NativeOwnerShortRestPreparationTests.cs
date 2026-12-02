@@ -52,6 +52,35 @@ public sealed class NativeOwnerShortRestPreparationTests
     }
 
     [Fact]
+    public void ManagedCastingEvidenceRequiresExactSavedProjectionAndDoesNotIncludeLegacyPoolTwice()
+    {
+        var state = State();
+        var managed = new CharacterOrdinaryCastingState("spell-points", 30, 1);
+        state = state with { RulesInputs = state.RulesInputs!.Append(
+            new CharacterRulesInputStateView(Guid.NewGuid(), CharacterRulesInputKinds.StringFact,
+                CharacterOrdinaryCastingState.Key, null, null, managed.Encode(), Now, Now)).ToArray() };
+        var primary = Primary();
+        Assert.Null(NativeOwnerShortRestPreparationBuilder.Prepare(
+            state, primary, Declaration(), Policy()).Completed);
+        primary.Projection["ordinaryCasting"] = JsonNode.Parse("""
+            {"status":"resolved","profile":0,"effectiveLevel":20,"maximumTier":9,
+             "resources":[{"id":"resource.spell-points","maximum":133,"current":30,"recovery":"long-rest"}],
+             "highTierMask":1}
+            """);
+        primary.Projection["resources"]!.AsArray().Add(JsonNode.Parse("""
+            {"id":"resource.spell-slot.1","maximum":4,"current":null,"recovery":"unsupported"}
+            """));
+        var completed = Assert.IsType<VerifiedCompletedRestSnapshot>(
+            NativeOwnerShortRestPreparationBuilder.Prepare(state, primary, Declaration(), Policy()).Completed);
+        Assert.Equal(1, completed.Context.GetProperty("ordinaryCasting").GetProperty("highTierMask").GetInt32());
+        Assert.Equal(30, completed.Context.GetProperty("ordinaryCasting").GetProperty("resources")[0]
+            .GetProperty("current").GetInt32());
+        primary.Projection["ordinaryCasting"]!["highTierMask"] = 0;
+        Assert.Null(NativeOwnerShortRestPreparationBuilder.Prepare(
+            state, primary, Declaration(), Policy()).Completed);
+    }
+
+    [Fact]
     public void RefusesUnapprovedPolicyUnconfirmedDeclarationStaleRevisionAndInvalidRolls()
     {
         var d = Declaration();
