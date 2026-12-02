@@ -36,6 +36,9 @@ public sealed class NativeSpellAcquisitionPlanTranslatorTests
         var batch = Assert.IsType<CharacterVerifiedIntegerBatch>(
             NativeSpellAcquisitionPlanTranslator.Translate(saved, owner, receipt, [], ["rest"], plan));
         Assert.Equal(receipt, batch.SpellAcquisition!.Receipt);
+        plan["next"]!["methodGrants"] = new JsonArray(new JsonObject { ["sourceId"] = "feat.unapproved" });
+        Assert.Null(NativeSpellAcquisitionPlanTranslator.Translate(saved, owner, receipt, [], ["rest"], plan));
+        plan["next"]!.AsObject().Remove("methodGrants");
         var unmatched = saved with { RulesInputs = [
             new(Guid.NewGuid(), CharacterRulesInputKinds.KnownSpell,
                 CharacterNativeMagicKeys.Learned(occurrence, "spell.light"), null, null,
@@ -44,6 +47,10 @@ public sealed class NativeSpellAcquisitionPlanTranslatorTests
         plan["previousDecisions"] = plan["nextDecisions"]!.DeepClone();
         Assert.Null(NativeSpellAcquisitionPlanTranslator.Translate(unmatched, owner, receipt, [], ["rest"], plan));
         plan["previousDecisions"] = new JsonArray();
+        Assert.Null(NativeSpellAcquisitionPlanTranslator.Translate(unmatched with { RulesInputs = [
+            new(Guid.NewGuid(), CharacterRulesInputKinds.Choice,
+                CharacterNativeMagicKeys.Learned(occurrence, "spell.light"), null, null, "selected", now, now)] },
+            owner, receipt, [], ["rest"], plan));
         Assert.Null(NativeSpellAcquisitionPlanTranslator.Translate(saved, Guid.NewGuid().ToString("D"),
             receipt, [], ["rest"], plan));
         Assert.Null(NativeSpellAcquisitionPlanTranslator.Translate(saved, owner, receipt, [], [], plan));
