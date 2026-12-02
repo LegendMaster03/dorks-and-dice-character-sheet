@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { renderCharacterWorkspace } from "../.test-dist/ui/sheet.js";
+import { filterAcquisitionCandidates } from "../.test-dist/features/spells/verified-magic-access.js";
 import { renderInnateLedger } from "../.test-dist/features/spells/innate-ledger.js";
 import { ordinaryCheckTargets, renderContextualCheck, taskCheckEntries } from "../.test-dist/features/checks/ordinary-checks.js";
 
@@ -2535,6 +2536,18 @@ test("Ordinary spell slots are shown exactly once in their level headers, even w
     byAttribute(rendered, "data-spell-filter", "2")[0].dispatchEvent({ type: "click" });
     assert.equal(first.hidden, true);
     assert.equal(second.hidden, false);
+});
+
+test("Acquisition search filters only the server-supplied candidates", () => {
+    const candidates = [
+        { spellId: "spell.acid-splash", level: 0 },
+        { spellId: "spell.magic-missile", level: 1 }
+    ];
+    assert.deepEqual(filterAcquisitionCandidates(candidates, "  magic MISSILE "), [candidates[1]]);
+    assert.deepEqual(filterAcquisitionCandidates(candidates, "acid cantrip"), [candidates[0]]);
+    assert.deepEqual(filterAcquisitionCandidates(candidates, "level 1"), [candidates[1]]);
+    assert.deepEqual(filterAcquisitionCandidates(candidates, "fireball"), []);
+    assert.deepEqual(filterAcquisitionCandidates(candidates, ""), candidates);
 });
 
 test("Innate usage controls are assigned to the corresponding unique spell row", () => {
