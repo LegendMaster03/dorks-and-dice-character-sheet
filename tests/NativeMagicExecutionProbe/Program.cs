@@ -163,7 +163,7 @@ try
     var completed = NativeCastingTransitionTranslator.Translate(saved, fingerprint,
         new(sheetIdentity, 9, 2, prior), Node(resolved.Casting!), outcome);
     Check(completed.Batch?.OrdinaryCasting?.Next.Points == 2 &&
-        (published ? completed.Batch.Mutations.Single().Value == 16 :
+        (published ? completed.Batch.Mutations.Single().Amount == 16 :
             completed.Batch.HealthInputs?.Count == 2) && completed.Batch.MagicCast is not null,
         "actual B/C atomic batch: " + completed.Reason);
     Check(NativeCastingTransitionTranslator.Translate(saved, fingerprint,

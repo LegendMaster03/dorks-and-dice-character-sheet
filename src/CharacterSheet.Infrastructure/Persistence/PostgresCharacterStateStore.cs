@@ -618,7 +618,7 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
             if (cast.Next.TableEvidence is { } table)
             {
                 if (batch.ExpectedOriginRevision != table.OriginRevision || !batch.RequireNoInnateSpellLedger ||
-                    materials.Count != 0)
+                    materials.Length != 0)
                     throw new ArgumentException("Local table casting must retain exact Origin and ledger evidence and have no material debit.", nameof(batch));
                 if (cast.Next.Event.State == CharacterMagicCastState.Initiated
                     ? pending.Count != 0
