@@ -1244,6 +1244,10 @@ public sealed class CharacterSheetRoot
         && ordinal == 0
         && parentAdvancementEntryId is null;
 
+    // Verified receipt-only transitions must advance the same root revision
+    // even when no ordinary aggregate value changes (e.g. a cast initiation).
+    public void RecordVerifiedStateChange(DateTimeOffset changedAt) => Touch(changedAt);
+
     private void Touch(DateTimeOffset changedAt)
     {
         MutationRevision = checked(MutationRevision + 1);

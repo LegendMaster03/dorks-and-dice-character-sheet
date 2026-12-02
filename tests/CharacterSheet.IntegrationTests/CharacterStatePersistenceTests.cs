@@ -545,6 +545,65 @@ public sealed class CharacterStatePersistenceTests
     }
 
     [Fact]
+    public async Task CastingPhasesShareRootRevisionPaymentAndMaterialTransaction()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = database.CreateOptions();
+        var characterId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        await using var db = new CharacterSheetDbContext(options);
+        await db.Database.MigrateAsync();
+        await new PostgresCharacterSheetStore(db).GetOrCreateAsync(characterId);
+        var store = new PostgresCharacterStateStore(db);
+        await store.SetCurrentHitPointsAsync(characterId, 10, now);
+        await store.AddCustomInventoryItemOccurrenceAsync(characterId, "Material", 2, now);
+        var root = (await store.GetAsync(characterId))!;
+        var materialId = root.InventoryItemOccurrences.Single().Id;
+        var initial = new CharacterOrdinaryCastingState("spell-points", 7, 0);
+        root = (await store.CommitVerifiedIntegerBatchAsync(characterId,
+            new(root.MutationRevision, ["magic-init"], [], OrdinaryCasting: new(null, initial)), now))!;
+        var identity = new CharacterMagicCastIdentity(characterId.ToString("D"), "cast-1",
+            "first-party-001", new string('a', 64), "grant", Guid.NewGuid().ToString("D"),
+            "spell.example", "base", 0, 1, 0, characterId.ToString("D"), null, 0);
+        var context = new CharacterMagicCastContext(identity, "class.example", "wisdom", 1, 1,
+            new("action", 1, 0));
+        var initiated = new CharacterMagicCastEvent(context, CharacterMagicCastState.Initiated,
+            root.MutationRevision, "action-claim", "payment-claim");
+        var start = new CharacterMagicCastReceipt(root.MutationRevision, initiated);
+        var before = root.MutationRevision;
+        root = (await store.CommitVerifiedIntegerBatchAsync(characterId,
+            new(before, [start.ReceiptId], [], MagicCast: new(null, start)), now))!;
+        Assert.Equal(before + 1, root.MutationRevision);
+        Assert.Equal(initiated, await store.GetMagicCastAsync(characterId, identity.EventId));
+        Assert.Equal(initial.Encode(), root.RulesInputs.Single(x => x.Key == CharacterOrdinaryCastingState.Key).TextValue);
+        var completed = initiated with { State = CharacterMagicCastState.Completed };
+        var finish = new CharacterMagicCastReceipt(root.MutationRevision, completed);
+        var after = initial with { Points = 5 };
+        var batch = new CharacterVerifiedIntegerBatch(root.MutationRevision, [finish.ReceiptId, "effect-1"],
+            [new(CharacterIntegerStateMutationTarget.CurrentHitPoints, CharacterIntegerStateMutationOperation.Set,
+                12, ExpectedValue: 10)], OrdinaryCasting: new(initial, after),
+            MagicCast: new(initiated, finish, [new(materialId, 3, 1)]));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.CommitVerifiedIntegerBatchAsync(characterId, batch, now));
+        var unchanged = (await store.GetAsync(characterId))!;
+        Assert.Equal(root.MutationRevision, unchanged.MutationRevision);
+        Assert.Equal(10, unchanged.CurrentHitPoints);
+        Assert.Equal(initiated, await store.GetMagicCastAsync(characterId, identity.EventId));
+        var committed = (await store.CommitVerifiedIntegerBatchAsync(characterId,
+            batch with { MagicCast = new(initiated, finish, [new(materialId, 2, 1)]) }, now))!;
+        Assert.Equal(12, committed.CurrentHitPoints);
+        Assert.Equal(1, committed.InventoryItemOccurrences.Single().Quantity);
+        Assert.Equal(after.Encode(), committed.RulesInputs.Single(x => x.Key == CharacterOrdinaryCastingState.Key).TextValue);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.CommitVerifiedIntegerBatchAsync(characterId,
+            batch with { ExpectedRevision = committed.MutationRevision,
+                MagicCast = new(initiated, finish with { ExpectedRevision = committed.MutationRevision },
+                    [new(materialId, 1, 0)]) }, now));
+        await using var freshDb = new CharacterSheetDbContext(options);
+        var fresh = new PostgresCharacterStateStore(freshDb);
+        Assert.Equal(completed, await fresh.GetMagicCastAsync(characterId, identity.EventId));
+        Assert.Contains("effect-1", await fresh.GetVerifiedEventIdsAsync(characterId));
+    }
+
+    [Fact]
     public async Task SpellAcquisitionPersistsScopedDecisionsAndReceiptHistoryAtomically()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();

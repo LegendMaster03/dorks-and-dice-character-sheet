@@ -39,6 +39,29 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         return receipts;
     }
 
+    public async Task<CharacterMagicCastEvent?> GetMagicCastAsync(Guid characterId, string castId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(castId) || castId.Length > 256 ||
+            castId != castId.Trim() || castId.Any(char.IsControl))
+            throw new ArgumentException("Invalid cast identity.", nameof(castId));
+        // SQL returns only the two possible lifecycle receipts. Reconstruct
+        // and verify the exact identity and transition, including tombstones.
+        var rows = await dbContext.Database.SqlQuery<string>(
+            $"""SELECT "MagicCast" AS "Value" FROM character_verified_state_events WHERE "CharacterId" = {{characterId}} AND "MagicCast" IS NOT NULL AND (("MagicCast"::jsonb #>> '{event,context,identity,eventId}') COLLATE "C") = {{castId}}""")
+            .ToArrayAsync(cancellationToken);
+        CharacterMagicCastEvent? current = null;
+        foreach (var receipt in rows.Select(CharacterMagicCastReceipt.Decode).OrderBy(x => x.ExpectedRevision))
+        {
+            if (receipt.Event.Context.Identity.CasterId != characterId.ToString("D") ||
+                receipt.Event.Context.Identity.EventId != castId ||
+                !CharacterMagicCastReceipt.MatchesPrior(current, receipt))
+                throw new InvalidOperationException("Verified cast history is inconsistent.");
+            current = receipt.Event;
+        }
+        return current;
+    }
+
     public async Task<CharacterSheetRoot?> SetAdvancementProgressAsync(
         Guid characterId,
         int? value,
@@ -271,7 +294,7 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
             batch.Mutations is null || batch.Mutations.Count > 300 ||
             (batch.HealthInputs?.Count ?? 0) > 300 ||
             batch.Mutations.Count + (batch.HealthInputs?.Count ?? 0) == 0 &&
-                batch.OrdinaryCasting is null && batch.SpellAcquisition is null)
+                batch.OrdinaryCasting is null && batch.SpellAcquisition is null && batch.MagicCast is null)
             throw new ArgumentException("A bounded verified batch and distinct event IDs are required.", nameof(batch));
 
         // Copy the plan before asynchronous work. Restrict it to exact Set
@@ -294,6 +317,30 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
              !events.Contains(acquisition.Receipt.EventId, StringComparer.Ordinal) ||
              acquisition.Receipt.SpellId is null && acquisition.ExpectedNewDecisionExists))
             throw new ArgumentException("Spell acquisition evidence must bind the same revision and event.", nameof(batch));
+        var cast = batch.MagicCast;
+        var castEvidence = cast?.Next.Encode();
+        var materials = cast?.Materials?.ToArray() ?? [];
+        if (cast is not null)
+        {
+            var next = cast.Next;
+            if (next.Event.Context.Identity.CasterId != characterId.ToString("D") ||
+                next.ExpectedRevision != batch.ExpectedRevision ||
+                !events.Contains(next.ReceiptId, StringComparer.Ordinal) ||
+                !CharacterMagicCastReceipt.MatchesPrior(cast.Expected, next) ||
+                acquisition is not null ||
+                materials.Length > 64 ||
+                materials.Any(m => m is null || m.OccurrenceId == Guid.Empty ||
+                    m.NextQuantity < 0 || m.ExpectedQuantity <= m.NextQuantity) ||
+                materials.Select(m => m.OccurrenceId).Distinct().Count() != materials.Length ||
+                next.Event.State != CharacterMagicCastState.Completed &&
+                    (materials.Length > 0 || batch.OrdinaryCasting is not null ||
+                        mutations.Length > 0 || healthInputs.Length > 0) ||
+                next.Event.State == CharacterMagicCastState.Completed &&
+                    ((next.Event.Context.Identity.PaymentRoute == 0) != (batch.OrdinaryCasting is not null)) ||
+                next.Event.State == CharacterMagicCastState.Completed &&
+                    batch.OrdinaryCasting is { Expected: null })
+                throw new ArgumentException("Invalid verified cast transaction shape.", nameof(batch));
+        }
         var healthKeys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var change in healthInputs)
         {
@@ -412,6 +459,24 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
                 throw new InvalidOperationException("The recorded spell decision changed since evaluation.");
         }
 
+        if (cast is not null)
+        {
+            var prior = await GetMagicCastAsync(characterId, cast.Next.Event.Context.Identity.EventId, cancellationToken);
+            if (prior != cast.Expected || !CharacterMagicCastReceipt.MatchesPrior(prior, cast.Next))
+                throw new InvalidOperationException("The casting event changed since evaluation.");
+            foreach (var material in materials)
+            {
+                var item = root.InventoryItemOccurrences.SingleOrDefault(x => x.Id == material.OccurrenceId);
+                if (item?.Quantity != material.ExpectedQuantity)
+                    throw new InvalidOperationException("A casting material quantity changed since evaluation.");
+                // Depleting a container could detach unrelated inventory.
+                // That consequence needs its own verified operation.
+                if (material.NextQuantity == 0 && root.InventoryItemOccurrences.Any(
+                    x => x.ContainerOccurrenceId == material.OccurrenceId))
+                    throw new InvalidOperationException("Casting material contains other inventory.");
+            }
+        }
+
         // Check every value against the locked, freshly read aggregate.
         // Current HP and death saves were not previously supported by the
         // single-resource ExpectedValue branch.
@@ -477,6 +542,13 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
                 root.SetRulesInput(CharacterRulesInputKind.Choice,
                     CharacterNativeMagicKeys.Learned(acquisition.Receipt.OccurrenceId, acquiredSpell),
                     null, null, CharacterNativeMagicKeys.Selected, changedAt);
+            if (cast is not null)
+            {
+                if (materials.Length > 0)
+                    root.ApplyInventoryTransaction(materials.Select(m => new CharacterInventoryConsumption(
+                        m.OccurrenceId, m.ExpectedQuantity - m.NextQuantity)).ToArray(), [], changedAt);
+                root.RecordVerifiedStateChange(changedAt);
+            }
             await dbContext.SaveChangesAsync(cancellationToken);
             // The existing PostgreSQL root trigger advances the database
             // revision once, irrespective of the number of aggregate setters.
@@ -485,6 +557,10 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
                 if (acquisition is not null && eventId == acquisition.Receipt.EventId)
                     await dbContext.Database.ExecuteSqlInterpolatedAsync(
                         $"""INSERT INTO character_verified_state_events ("CharacterId", "EventId", "CreatedAt", "SpellAcquisition") VALUES ({characterId}, {eventId}, {changedAt}, {acquisitionEvidence})""",
+                        cancellationToken);
+                else if (cast is not null && eventId == cast.Next.ReceiptId)
+                    await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                        $"""INSERT INTO character_verified_state_events ("CharacterId", "EventId", "CreatedAt", "MagicCast") VALUES ({characterId}, {eventId}, {changedAt}, {castEvidence})""",
                         cancellationToken);
                 else
                     await dbContext.Database.ExecuteSqlInterpolatedAsync(

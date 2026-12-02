@@ -13,4 +13,5 @@ public sealed record CharacterVerifiedIntegerBatch(
     IReadOnlyList<CharacterHealthInputChange>? HealthInputs = null,
     long? ExpectedOriginRevision = null, bool RequireNoInnateSpellLedger = false,
     CharacterOrdinaryCastingChange? OrdinaryCasting = null,
-    CharacterSpellAcquisitionChange? SpellAcquisition = null);
+    CharacterSpellAcquisitionChange? SpellAcquisition = null,
+    CharacterMagicCastChange? MagicCast = null);
