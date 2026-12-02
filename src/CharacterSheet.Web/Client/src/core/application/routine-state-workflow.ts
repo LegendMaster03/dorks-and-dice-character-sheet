@@ -41,9 +41,8 @@ export function createRoutineStateWorkflow(
             ...state.inventoryItemOccurrences
                 .filter(entry => entry.ruleConceptKey !== null)
                 .map(entry => ({ id: entry.id, key: entry.ruleConceptKey!, category: "item" as const })),
-            ...(state.rulesInputs ?? [])
-                .filter(entry => entry.kind === "knownSpell")
-                .map(entry => ({ id: entry.id, key: entry.key, category: "spell" as const })),
+            ...Array.from(new Set((state.magicDisplay?.acquisitions ?? []).map(entry => entry.spellId)))
+                .map(key => ({ id: "acquired-spell:" + key, key, category: "spell" as const })),
             ...(state.conditions ?? [])
                 .filter(entry => entry.ruleConceptKey !== null)
                 .map(entry => ({ id: entry.id, key: entry.ruleConceptKey!, category: "condition" as const }))
