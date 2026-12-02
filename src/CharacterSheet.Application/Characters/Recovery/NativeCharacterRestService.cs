@@ -149,8 +149,30 @@ public static class NativeCharacterRestPlanTranslator
             return Fail("health-state-unresolved-or-stale");
 
         var inputs = saved.RulesInputs ?? [];
-        if (inputs.Any(i => CharacterNativeMagicKeys.IsManaged(i.Key)))
-            return Fail("managed-casting-rest-composition-required");
+        var magicRows = inputs.Where(i => CharacterNativeMagicKeys.IsManaged(i.Key)).ToArray();
+        CharacterOrdinaryCastingChange? castingChange = null;
+        if (magicRows.Length > 0)
+        {
+            if (magicRows.Length != 1 || magicRows[0].Key != CharacterOrdinaryCastingState.Key ||
+                magicRows[0].Kind != CharacterRulesInputKinds.StringFact ||
+                magicRows[0].TextValue is not string encoded ||
+                inputs.Any(i => CharacterOrdinaryCastingState.IsLegacyOrdinary(i.Key)))
+                return Fail("managed-casting-state-conflict");
+            try
+            {
+                var managed = CharacterOrdinaryCastingState.Decode(encoded);
+                var translated = NativeOrdinaryCastingPlanTranslator.TranslateRest(managed,
+                    response["previousOrdinaryCasting"], response["result"]?["ordinaryCasting"],
+                    response["rest"]?.GetValue<int>());
+                if (translated.Status != "resolved") return Fail(translated.Reason ?? "ordinary-rest-unresolved");
+                castingChange = translated.Change;
+            }
+            catch (Exception e) when (e is JsonException or ArgumentException or InvalidOperationException)
+            { return Fail("invalid-ordinary-rest-plan"); }
+        }
+        else if (response["previousOrdinaryCasting"] is not null ||
+            response["result"]?["ordinaryCasting"] is not null)
+            return Fail("managed-casting-state-unavailable");
         if (inputs.Any(i => CharacterNativeHealthKeys.IsLegacyDice(i.Key) ||
             CharacterNativeHealthKeys.IsLegacyTemporary(i.Key)))
             return Fail("legacy-health-balance-unresolved");
@@ -225,7 +247,8 @@ public static class NativeCharacterRestPlanTranslator
                 CharacterIntegerStateMutationOperation.Set, change.Current!.Value,
                 pool.Id, pool.Current));
         }
-        return new(new(revision, Array.AsReadOnly(events), integers.AsReadOnly(), typed.AsReadOnly()));
+        return new(new(revision, Array.AsReadOnly(events), integers.AsReadOnly(), typed.AsReadOnly(),
+            OrdinaryCasting: castingChange));
     }
 
     private static bool ValidPool(Pool? pool) => pool?.Entitlement is { } e &&
