@@ -159,6 +159,12 @@ function render(): void {
         ?.getAttribute("data-spell-selected-filter") : null;
     const spellPopover = sameSpells ? previousSpells.querySelector("[data-spell-card]:popover-open")
         ?.getAttribute("data-spell-card") : null;
+    const previousFeatures = appRoot.querySelector<HTMLElement>("[data-features-character]");
+    const nextFeatures = content.querySelector<HTMLElement>("[data-features-character]");
+    const sameFeatures = previousFeatures && nextFeatures && !nextEditor && !previousEditor &&
+        previousFeatures.getAttribute("data-features-character") === nextFeatures.getAttribute("data-features-character");
+    const previousFeatureSearch = sameFeatures ? previousFeatures.querySelector<HTMLInputElement>(".dd-feature-search") : null;
+    const featureFilter = sameFeatures ? previousFeatures.getAttribute("data-feature-selected-filter") : null;
     const focused = document.activeElement;
     const restoreSpellSearchFocus = focused === previousSpellSearch && previousSpellSearch !== null;
     const restoreInventorySearchFocus = focused === previousSearch && previousSearch !== null;
@@ -220,6 +226,16 @@ function render(): void {
                 '[data-spell-card="' + CSS.escape(spellPopover) + '"]');
             if (replacement) restoreFloatingCard(replacement);
         }
+    }
+    if (sameFeatures && nextFeatures) {
+        const search = nextFeatures.querySelector<HTMLInputElement>(".dd-feature-search");
+        if (search && previousFeatureSearch) {
+            search.value = previousFeatureSearch.value;
+            search.dispatchEvent(new Event("input"));
+            if (focused === previousFeatureSearch) search.focus({ preventScroll: true });
+        }
+        if (featureFilter) nextFeatures.querySelector<HTMLButtonElement>(
+            '[data-feature-filter="' + CSS.escape(featureFilter) + '"]')?.click();
     }
     if (scrollTop !== undefined) {
         const body = nextEditor?.querySelector<HTMLElement>(".dd-character-editor-surface__body");

@@ -935,6 +935,32 @@ def run_browser():
                 assert entries["skill.move-silently"]["effectiveValue"] == 2, entries["skill.move-silently"]
             assert any(feature["label"] == "Urban Navigation" for feature in view["features"])
         event("street-raised-sage-criminal-training-and-features", True)
+        if os.environ.get("FEATURES_UI") == "1":
+            page.goto(BASE + "/tools/character-sheet/characters/" + ids["direct"])
+            page.locator('[data-sheet-section-tab="features"]').click(timeout=45000)
+            panel = page.locator('[data-sheet-section="features"]')
+            scroll = panel.locator('[data-sheet-scroll="features"]')
+            search = panel.get_by_role("searchbox", name="Search features and traits")
+            row = panel.locator('[data-feature-key]').filter(has_text="Urban Navigation").first
+            expect(row).to_be_visible(timeout=45000)
+            expect(panel.locator('[data-feature-group="life"]')).to_be_visible()
+            # Make the overflow deterministic without fake records or fabricated
+            # character grants. The height setting must be honored by the real UI.
+            panel.evaluate("(el) => el.style.setProperty('--dd-primary-tab-max-height', '80px')")
+            assert scroll.evaluate("(el) => el.scrollHeight > el.clientHeight"), "Features viewport did not overflow"
+            assert search.evaluate("(el) => !el.closest('[data-sheet-scroll]')"), "Toolbar is inside scroll viewport"
+            search.fill("Urban Navigation")
+            expect(row).to_be_visible()
+            row.get_by_role("button", name="Urban Navigation", exact=True).click()
+            card = row.locator('[data-floating-card]:popover-open')
+            expect(card).to_be_visible()
+            card.get_by_role("button", name="Close", exact=True).click()
+            expect(card).to_have_count(0)
+            search.fill("not-a-real-feature-123")
+            expect(panel.get_by_text("No features match these filters.", exact=True)).to_be_visible()
+            search.fill("")
+            snapshot("functional-e-features-workspace")
+            event("features-group-search-card-and-bounded-scroll", True)
 
 
 

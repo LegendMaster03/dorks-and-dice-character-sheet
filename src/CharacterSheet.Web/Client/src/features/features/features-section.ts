@@ -110,6 +110,8 @@ export function renderFeaturesSection(
     toolbarHost?: HTMLElement
 ): HTMLElement {
     const content = createElement("div", "dd-feature-sections");
+    const workspace = toolbarHost?.parentElement ?? content;
+    if (builder.build) workspace.setAttribute("data-features-character", builder.build.characterId);
     const toolbar = createElement("div", "dd-feature-toolbar");
     const search = createElement("input", "dd-sheet-screen__input dd-feature-search");
     search.type = "search";
@@ -208,6 +210,7 @@ export function renderFeaturesSection(
     const empty = createElement("p", "dd-routine-empty", "No features match these filters.");
     const apply = (): void => {
         closeFloatingCards(content);
+        workspace.setAttribute("data-feature-selected-filter", selected);
         const query = search.value.trim().toLowerCase();
         for (const row of rows)
             row.element.hidden = (selected !== "all" && selected !== row.category) || !row.searchable.includes(query);

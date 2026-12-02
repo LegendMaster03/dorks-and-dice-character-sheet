@@ -66,7 +66,8 @@ export function renderInventorySection(
                 (saved.containerOccurrenceId ?? null) !== (item.containerOccurrenceId ?? null);
         })) mechanics = undefined;
     }
-    content.setAttribute("data-inventory-character", routine.state.characterId);
+    const workspace = toolbarHost?.parentElement ?? content;
+    workspace.setAttribute("data-inventory-character", routine.state.characterId);
     const overview = createElement("div", "dd-inventory-overview");
     const load = createElement("div", "dd-inventory-overview__load");
     load.append(createElement("span", "dd-inventory-caption", "Weight carried"),
@@ -230,7 +231,7 @@ export function renderInventorySection(
     let selected: Filter = "all";
     const filterButtons = new Map<Filter, HTMLButtonElement>();
     function applyFilter(): void {
-        content.setAttribute("data-inventory-filter", selected);
+        workspace.setAttribute("data-inventory-filter", selected);
         const query = search.value.trim().toLowerCase();
         const shownGroups = new Set<HTMLElement>();
         let shown = 0;

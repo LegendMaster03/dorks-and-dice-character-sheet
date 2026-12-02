@@ -190,7 +190,7 @@ export function renderPrimaryContent(
         }
         case "spells": {
             const presentation = createElement("div", "dd-spell-workflows");
-            if (routine.state) presentation.setAttribute("data-spells-character", routine.state.characterId);
+            if (routine.state) panel.setAttribute("data-spells-character", routine.state.characterId);
             const profiles = mechanics?.spellcastingProfiles;
             const innate = profiles?.filter(profile => profile.key.startsWith("innate.")) ?? [];
             const levelResources = routine.status === "ready" && routine.state !== null
