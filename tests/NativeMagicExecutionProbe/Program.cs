@@ -114,9 +114,9 @@ try
     var acquisitionBatch = NativeSpellAcquisitionPlanTranslator.Translate(saved, owner, receipt, [], [], Node(acquired));
     Check(acquisitionBatch?.SpellAcquisition?.Receipt == receipt, "actual A result translation");
     saved = saved with { MutationRevision = 8, RulesInputs = saved.RulesInputs!.Append(
-        new CharacterRulesInputStateView(Guid.NewGuid(), CharacterRulesInputKinds.Choice,
+        new CharacterRulesInputStateView(Guid.NewGuid(), CharacterRulesInputKinds.KnownSpell,
             CharacterNativeMagicKeys.Learned(occurrenceId, spellId), null, null,
-            "selected", timestamp, timestamp)).ToArray() };
+            null, timestamp, timestamp)).ToArray() };
     current = current with { Revision = 8, State = acquired.Next!,
         Character = character with { LearnedSpellSelections = acquired.NextDecisions } };
     var grant = Plan<NativeVerifiedSpellAccessResult>(Envelope("read-next", "access", 8) with
