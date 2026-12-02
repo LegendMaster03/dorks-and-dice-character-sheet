@@ -325,7 +325,8 @@ export type CharacterSheetAction =
     | { type: "selection-saved"; build: CharacterBuildResponse }
     | { type: "selection-save-failed"; message: string }
     | { type: "ability-save-started"; abilityKey: CharacterAbilityKey }
-    | { type: "ability-saved"; build: CharacterBuildResponse }
+    | { type: "ability-saved"; build: CharacterBuildResponse; refreshPending?: boolean }
+    | { type: "ability-refresh-finished"; abilityKey: CharacterAbilityKey }
     | { type: "ability-save-failed"; abilityKey: CharacterAbilityKey; message: string }
     | { type: "advancement-level-save-started"; occurrenceId: string }
     | { type: "advancement-level-saved"; build: CharacterBuildResponse }

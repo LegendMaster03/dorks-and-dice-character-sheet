@@ -233,9 +233,9 @@ try
         var restSteps = new List<VerifiedMagicLifecycleStep>();
         foreach (var restCommand in restCommands)
         {
-            var native = Node(restCommand).Deserialize<NativeMagicLifecycleEvent>(wire)!;
-            var planned = Plan<NativeMagicLifecycleResult>(Envelope(native.EventId, "lifecycle", 9) with {
-                Lifecycle = restCurrent, LifecycleCommand = native });
+            var nativeRestCommand = Node(restCommand).Deserialize<NativeMagicLifecycleEvent>(wire)!;
+            var planned = Plan<NativeMagicLifecycleResult>(Envelope(nativeRestCommand.EventId, "lifecycle", 9) with {
+                Lifecycle = restCurrent, LifecycleCommand = nativeRestCommand });
             Check(planned.Status == "resolved", "actual rest lifecycle: " + planned.Reason);
             restSteps.Add(new(restCommand, Node(planned)));
             restCurrent = planned.Snapshot!;
