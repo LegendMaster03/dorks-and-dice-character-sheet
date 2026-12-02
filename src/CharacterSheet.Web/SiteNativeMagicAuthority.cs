@@ -12,7 +12,7 @@ namespace CharacterSheet.Web;
 public sealed class SiteNativeMagicAuthority(SiteNativeMagicPlanClient client,
     INativeMagicVerifiedEvidenceSource? source = null) : INativeMagicOwnerAuthority, INativeMagicAdvancementAuthority
 {
-    public bool IsConfigured => source is not null;
+    public bool IsConfigured => source?.AdvancementConfigured == true;
     private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
     private static JsonNode? Node(JsonElement? element) =>
         element is { ValueKind: JsonValueKind.Object } obj ? JsonNode.Parse(obj.GetRawText()) : null;

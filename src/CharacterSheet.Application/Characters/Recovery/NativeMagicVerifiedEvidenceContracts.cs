@@ -23,6 +23,7 @@ public sealed record NativeMagicAdvancementEvidence(int Operation, NativeVerifie
 /// </summary>
 public interface INativeMagicVerifiedEvidenceSource
 {
+    bool AdvancementConfigured => true;
     Task<NativeMagicOwnerCapabilities?> GetCapabilitiesAsync(Guid characterId, string ownerId,
         string fingerprint, CancellationToken token);
     Task<NativeVerifiedMagicEvidence?> PrepareAcquisitionAsync(NativeMagicOwnerCapabilities authority,

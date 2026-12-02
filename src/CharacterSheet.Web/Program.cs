@@ -143,6 +143,7 @@ builder.Services.AddScoped<NativeCharacterResourceService>();
 builder.Services.AddScoped<ICompletedRestEvidenceIssuer, SiteCompletedRestEvidenceIssuer>();
 builder.Services.AddScoped<NativeCharacterRestService>();
 builder.Services.AddScoped<SiteNativeMagicPlanClient>();
+builder.Services.AddScoped<INativeMagicVerifiedEvidenceSource, SiteNativeClassMagicEvidenceSource>();
 builder.Services.AddScoped<SiteNativeMagicAuthority>();
 builder.Services.AddScoped<INativeMagicOwnerAuthority>(services => services.GetRequiredService<SiteNativeMagicAuthority>());
 builder.Services.AddScoped<NativeMagicOwnerService>();

@@ -56,7 +56,8 @@ public sealed record CharacterAdvancementPlanView(
     string? SubclassDisplayName = null,
     RulesCoreCharacterAdvancementEligibilityView? SubclassEligibility = null,
     string AdvancementKind = CharacterBuildAdvancementKinds.Class,
-    RulesCoreCharacterAdvancementEligibilityView? AdvancementEligibility = null);
+    RulesCoreCharacterAdvancementEligibilityView? AdvancementEligibility = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] string? NativeFingerprint = null);
 
 public sealed record CharacterAdvancementPreviewResult(
     CharacterAdvancementAccessStatus Status,
@@ -148,6 +149,14 @@ public sealed class CharacterAdvancementService(
                     current.MutationRevision != state.MutationRevision || state.MutationRevision is not >= 0)
                     return new(CharacterAdvancementAccessStatus.InvalidRequest, preview.Plan,
                         Message: "Character state changed since advancement review.");
+                // Re-run the same independent eligibility review against the
+                // exact saved revision used by the subsequent authority. An
+                // earlier ready preview is not evidence after another write.
+                var exactReview = await BuildPlanAsync(current, state, request, cancellationToken);
+                if (!exactReview.CanApply)
+                    return new(CharacterAdvancementAccessStatus.InvalidRequest, exactReview,
+                        Message: "Native advancement review changed.");
+                preview = preview with { Plan = exactReview };
                 // Generate the new track identity before evaluation, never
                 // after Core has authorized an advancement on another track.
                 var occurrence = request.ClassAdvancementEntryId ?? Guid.NewGuid();
@@ -566,7 +575,7 @@ public sealed class CharacterAdvancementService(
             Prerequisites: [],
             RequiredChoices: displayChoices,
             BlockingConflicts: blockers,
-            Changes: changes);
+            Changes: changes, NativeFingerprint: fingerprint);
     }
 
     private async Task<RulesCoreCharacterChoiceView> LoadSubclassChoiceAsync(
