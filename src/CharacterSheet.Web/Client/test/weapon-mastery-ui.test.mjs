@@ -306,3 +306,46 @@ test("resolved Weapon Mastery choices remain visible on the normal Features and 
     assert.match(visibleText(rendered), /feat:weapon-master/);
     assert.doesNotMatch(visibleText(rendered), /Greataxe — Cleave/);
 });
+
+
+test("Features group established grants and filter by authored descriptions without changing occurrence identity", () => {
+    const rendered = renderFeaturesSection(builder, false, false, [
+        { key: "class-feature.fighter.test", label: "Class Ability", kind: "classFeature", state: "established", sourceConceptKey: "class:fighter", acquisitionLevel: 1 },
+        { key: "origin-grant:unique", label: "Low-Light Vision", kind: "origin-trait", state: "established", effects: [{ key: "description", label: "Rules", value: "Dim Light" }] },
+        { key: "life-feature:unique", label: "Local Knowledge", kind: "life-feature", state: "established", sourceConceptKey: "upbringing.test" }
+    ], [], handlers.feats);
+    assert.equal(byAttribute(rendered, "data-feature-group", "class").length, 1);
+    assert.equal(byAttribute(rendered, "data-feature-group", "origin").length, 1);
+    assert.equal(byAttribute(rendered, "data-feature-group", "life").length, 1);
+    const trait = byAttribute(rendered, "data-feature-key", "origin-grant:unique")[0];
+    assert.equal(byAttribute(trait, "data-floating-card", "true").length, 1);
+    const search = byTag(rendered, "input")[0];
+    search.value = "dim light";
+    search.dispatchEvent({ type: "input" });
+    assert.equal(trait.hidden, false);
+    assert.equal(byAttribute(rendered, "data-feature-key", "class-feature.fighter.test")[0].hidden, true);
+    assert.equal(byAttribute(rendered, "data-feature-group", "life")[0].hidden, true);
+    search.value = "";
+    search.dispatchEvent({ type: "input" });
+    byAttribute(rendered, "data-feature-filter", "life")[0].dispatchEvent({ type: "click" });
+    assert.equal(trait.hidden, true);
+    assert.equal(byAttribute(rendered, "data-feature-key", "life-feature:unique")[0].hidden, false);
+});
+
+
+test("Features classify alternate native and older source-kind spellings and avoid misleading empty projection results", () => {
+    const rendered = renderFeaturesSection(builder, false, false, [
+        { key: "legacy.class", label: "Second Wind", kind: "class-feature", state: "resolved", grantingSourceKind: "class", sourceConceptKey: "class:fighter" },
+        { key: "legacy.origin", label: "Trait", kind: "feature", state: "resolved", grantingSourceKind: "Origin" },
+        { key: "legacy.background", label: "Experience", kind: "feature", state: "resolved", grantingSourceKind: "background", sourceConceptKey: "background.test" }
+    ], [], handlers.feats);
+    assert.equal(byAttribute(rendered, "data-feature-group", "class").length, 1);
+    assert.equal(byAttribute(rendered, "data-feature-group", "origin").length, 1);
+    assert.equal(byAttribute(rendered, "data-feature-group", "life").length, 1);
+    assert.equal(byAttribute(rendered, "data-feature-group", "other").length, 0);
+    const unavailable = renderFeaturesSection(builder, false, false, undefined, undefined, handlers.feats);
+    const empty = walk(unavailable).find(node => node.textContent === "No acquired features or feats.");
+    assert.equal(empty.hidden, true);
+    const noGrants = renderFeaturesSection(builder, false, false, [], [], handlers.feats);
+    assert.equal(walk(noGrants).find(node => node.textContent === "No acquired features or feats.").hidden, false);
+});

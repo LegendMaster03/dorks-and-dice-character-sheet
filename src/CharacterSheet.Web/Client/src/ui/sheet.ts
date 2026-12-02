@@ -315,7 +315,8 @@ export function renderCharacterWorkspace(
         structuralEditing,
         readOnly,
         mechanics,
-        handlers));
+        handlers,
+        character.characterId));
     stage.append(primary);
 
     dashboard.append(skillsColumn, competenciesColumn, referenceRail, stage);

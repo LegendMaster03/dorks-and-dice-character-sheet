@@ -28,7 +28,8 @@ export function renderInventorySection(
     routine: CharacterRoutineUiState,
     readOnly: boolean,
     handlers: RoutineCharacterHandlers,
-    mechanics: InventoryMechanicsView | undefined
+    mechanics: InventoryMechanicsView | undefined,
+    toolbarHost?: HTMLElement
 ): HTMLElement {
     const content = createElement("div", "dd-routine-section dd-inventory");
     if (routine.status === "idle" || routine.status === "loading") {
@@ -65,7 +66,8 @@ export function renderInventorySection(
                 (saved.containerOccurrenceId ?? null) !== (item.containerOccurrenceId ?? null);
         })) mechanics = undefined;
     }
-    content.setAttribute("data-inventory-character", routine.state.characterId);
+    const workspace = toolbarHost?.parentElement ?? content;
+    workspace.setAttribute("data-inventory-character", routine.state.characterId);
     const overview = createElement("div", "dd-inventory-overview");
     const load = createElement("div", "dd-inventory-overview__load");
     load.append(createElement("span", "dd-inventory-caption", "Weight carried"),
@@ -86,7 +88,7 @@ export function renderInventorySection(
     search.placeholder = "Search inventory";
     search.setAttribute("aria-label", "Search inventory");
     search.setAttribute("data-inventory-search", "true");
-    content.append(search);
+    (toolbarHost ?? content).append(search);
 
     const actions = createElement("div", "dd-inventory-toolbar");
     const filters = createElement("div", "dd-inventory-filters");
@@ -102,7 +104,7 @@ export function renderInventorySection(
         manage.setAttribute("data-inventory-manage", "true");
         actions.append(manage);
     }
-    content.append(actions);
+    (toolbarHost ?? content).append(actions);
 
     if (routine.inventoryChooser.kind === "open" && editable) {
         const management = createElement("section", "dd-inventory-management");
@@ -229,7 +231,7 @@ export function renderInventorySection(
     let selected: Filter = "all";
     const filterButtons = new Map<Filter, HTMLButtonElement>();
     function applyFilter(): void {
-        content.setAttribute("data-inventory-filter", selected);
+        workspace.setAttribute("data-inventory-filter", selected);
         const query = search.value.trim().toLowerCase();
         const shownGroups = new Set<HTMLElement>();
         let shown = 0;

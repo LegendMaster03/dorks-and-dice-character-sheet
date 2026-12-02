@@ -75,6 +75,16 @@ function ensureCharacterSheetStylesheet(): void {
     document.head.append(stylesheet);
 }
 
+// Ephemeral viewport state belongs to the rendered character, not to a
+// projection request. Capture the old DOM synchronously before replacement.
+let tabViewCharacter: string | undefined;
+const tabViews = new Map<string, { top: number; left: number; query?: string; filter?: string }>();
+const tabViewSelectors: Record<string, { search: string; filter: string; option: string }> = {
+    inventory: { search: "[data-inventory-search]", filter: "data-inventory-filter", option: "data-inventory-filter-option" },
+    spells: { search: ".dd-spell-search", filter: "data-spell-selected-filter", option: "data-spell-filter" },
+    features: { search: ".dd-feature-search", filter: "data-feature-selected-filter", option: "data-feature-filter" }
+};
+
 function render(): void {
     const state = application.getState();
     let content: HTMLElement;
@@ -159,6 +169,12 @@ function render(): void {
         ?.getAttribute("data-spell-selected-filter") : null;
     const spellPopover = sameSpells ? previousSpells.querySelector("[data-spell-card]:popover-open")
         ?.getAttribute("data-spell-card") : null;
+    const previousFeatures = appRoot.querySelector<HTMLElement>("[data-features-character]");
+    const nextFeatures = content.querySelector<HTMLElement>("[data-features-character]");
+    const sameFeatures = previousFeatures && nextFeatures && !nextEditor && !previousEditor &&
+        previousFeatures.getAttribute("data-features-character") === nextFeatures.getAttribute("data-features-character");
+    const previousFeatureSearch = sameFeatures ? previousFeatures.querySelector<HTMLInputElement>(".dd-feature-search") : null;
+    const featureFilter = sameFeatures ? previousFeatures.getAttribute("data-feature-selected-filter") : null;
     const focused = document.activeElement;
     const restoreSpellSearchFocus = focused === previousSpellSearch && previousSpellSearch !== null;
     const restoreInventorySearchFocus = focused === previousSearch && previousSearch !== null;
@@ -170,6 +186,25 @@ function render(): void {
         ? focused.dataset.characterEditorNavigation : undefined;
     const navScroll = previousEditor?.querySelector<HTMLElement>(".dd-character-editor-nav");
     const navPosition = navScroll ? { top: navScroll.scrollTop, left: navScroll.scrollLeft } : undefined;
+    const oldScroll = appRoot.querySelector<HTMLElement>("[data-sheet-scroll]");
+    const newScroll = content.querySelector<HTMLElement>("[data-sheet-scroll]");
+    const characterId = state.screen.kind === "rich-character" || state.screen.kind === "archived"
+        ? state.screen.character.characterId : undefined;
+    if (tabViewCharacter !== characterId) {
+        tabViews.clear();
+        tabViewCharacter = characterId;
+    }
+    const oldTab = oldScroll?.getAttribute("data-sheet-scroll");
+    if (characterId && oldScroll && oldTab && oldScroll.getAttribute("data-sheet-scroll-character") === characterId &&
+        oldScroll.getAttribute("data-sheet-scroll-ready") === "true") {
+        const oldPanel = oldScroll.parentElement;
+        const selectors = tabViewSelectors[oldTab];
+        const search = selectors && oldPanel?.querySelector<HTMLInputElement>(selectors.search);
+        const filterNode = selectors && (oldPanel?.hasAttribute(selectors.filter) ? oldPanel :
+            oldPanel?.querySelector("[" + selectors.filter + "]"));
+        tabViews.set(oldTab, { top: oldScroll.scrollTop, left: oldScroll.scrollLeft,
+            query: search?.value, filter: filterNode?.getAttribute(selectors.filter) ?? undefined });
+    }
     closeFloatingCards(appRoot);
     appRoot.replaceChildren(content);
     if (sameInventory && nextInventory) {
@@ -220,6 +255,39 @@ function render(): void {
                 '[data-spell-card="' + CSS.escape(spellPopover) + '"]');
             if (replacement) restoreFloatingCard(replacement);
         }
+    }
+    if (sameFeatures && nextFeatures) {
+        const search = nextFeatures.querySelector<HTMLInputElement>(".dd-feature-search");
+        if (search && previousFeatureSearch) {
+            search.value = previousFeatureSearch.value;
+            search.dispatchEvent(new Event("input"));
+            if (focused === previousFeatureSearch) search.focus({ preventScroll: true });
+        }
+        if (featureFilter) nextFeatures.querySelector<HTMLButtonElement>(
+            '[data-feature-filter="' + CSS.escape(featureFilter) + '"]')?.click();
+    }
+    // Restore after ordinary search/filter and disclosure restoration so
+    // the scroll extent reflects the visible rows. Never save a clamped
+    // loading placeholder in place of the last ready view.
+    const nextTab = newScroll?.getAttribute("data-sheet-scroll");
+    const savedTab = nextTab ? tabViews.get(nextTab) : undefined;
+    if (newScroll && nextTab && savedTab && characterId &&
+        newScroll.getAttribute("data-sheet-scroll-character") === characterId &&
+        newScroll.getAttribute("data-sheet-scroll-ready") === "true") {
+        const panel = newScroll.parentElement;
+        const selectors = tabViewSelectors[nextTab];
+        if (selectors && panel) {
+            const search = panel.querySelector<HTMLInputElement>(selectors.search);
+            if (search && savedTab.query !== undefined && search.value !== savedTab.query) {
+                search.value = savedTab.query;
+                search.dispatchEvent(new Event("input"));
+            }
+            const filterNode = panel.hasAttribute(selectors.filter) ? panel : panel.querySelector("[" + selectors.filter + "]");
+            if (savedTab.filter && filterNode?.getAttribute(selectors.filter) !== savedTab.filter)
+                panel.querySelector<HTMLButtonElement>("[" + selectors.option + '="' + CSS.escape(savedTab.filter) + '"]')?.click();
+        }
+        newScroll.scrollTop = savedTab.top;
+        newScroll.scrollLeft = savedTab.left;
     }
     if (scrollTop !== undefined) {
         const body = nextEditor?.querySelector<HTMLElement>(".dd-character-editor-surface__body");
