@@ -79,7 +79,8 @@ public sealed class CharacterAdvancementService(
     CharacterStateService stateService,
     ICharacterBuildStore buildStore,
     INativeRulesCoreGateway native,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    INativeMagicAdvancementAuthority? magicAdvancement = null)
 {
     public async Task<CharacterAdvancementPreviewResult> PreviewAsync(
         Guid characterId,
@@ -131,6 +132,49 @@ public sealed class CharacterAdvancementService(
                 preview.Plan, Message: "Native class eligibility or hit point gain remains unresolved.");
         try
         {
+            // Re-read the actual state after preview. For magic-managed
+            // advancement the authority independently evaluates this exact
+            // earned occurrence and its prospective resource projection.
+            var saved = await stateService.GetAsync(characterId, cancellationToken);
+            if (MapStateAccess(saved.Status) is { } stateDenied)
+                return new(stateDenied, preview.Plan);
+            if (saved.View is not { ReadOnly: false } state)
+                return new(CharacterAdvancementAccessStatus.ProjectionUnavailable, preview.Plan);
+            var managed = (state.RulesInputs ?? []).Any(r => CharacterNativeMagicKeys.IsManaged(r.Key));
+            if (magicAdvancement is not null && !request.ConfigureCurrentLevel)
+            {
+                var build = await buildService.GetAsync(characterId, cancellationToken);
+                if (build.Status != CharacterBuildAccessStatus.Ready || build.View is not { ReadOnly: false } current ||
+                    current.MutationRevision != state.MutationRevision || state.MutationRevision is not >= 0)
+                    return new(CharacterAdvancementAccessStatus.InvalidRequest, preview.Plan,
+                        Message: "Character state changed since advancement review.");
+                // Generate the new track identity before evaluation, never
+                // after Core has authorized an advancement on another track.
+                var occurrence = request.ClassAdvancementEntryId ?? Guid.NewGuid();
+                var eventId = "native-advancement:" + Guid.NewGuid().ToString("D");
+                var decision = await magicAdvancement.PlanAsync(current, state, preview.Plan, request,
+                    occurrence, eventId, cancellationToken);
+                if (decision is not null)
+                {
+                    var batch = NativeMagicAdvancementTranslator.Translate(state, current, preview.Plan, request,
+                        occurrence, eventId, decision);
+                    if (batch is null)
+                        return new(CharacterAdvancementAccessStatus.InvalidRequest, preview.Plan,
+                            Message: "Verified ordinary casting advancement remains unresolved.");
+                    var committed = await stateService.CommitVerifiedIntegerBatchAsync(characterId, batch, cancellationToken);
+                    if (committed.Status != CharacterStateAccessStatus.Ready)
+                        return new(MapStateAccess(committed.Status) ?? CharacterAdvancementAccessStatus.ProjectionUnavailable, preview.Plan);
+                    var updated = await buildService.GetAsync(characterId, cancellationToken);
+                    return updated.Status == CharacterBuildAccessStatus.Ready && updated.View is not null
+                        ? new(CharacterAdvancementAccessStatus.Ready,
+                            preview.Plan with { Status = "applied", CanApply = false,
+                                ClassAdvancementEntryId = occurrence }, updated.View)
+                        : new(MapBuildAccess(updated.Status) ?? CharacterAdvancementAccessStatus.ProjectionUnavailable, preview.Plan);
+                }
+            }
+            if (managed)
+                return new(CharacterAdvancementAccessStatus.InvalidRequest, preview.Plan,
+                    Message: "Managed ordinary casting requires a verified advancement transition.");
             var root = await buildStore.ApplyProgressionAdvancementAsync(
                 characterId,
                 request.ClassAdvancementEntryId,
@@ -154,8 +198,12 @@ public sealed class CharacterAdvancementService(
                 preview.Plan with { Status = "applied", CanApply = false },
                 refreshed.View);
         }
+        catch (RulesCoreGatewayException exception)
+        {
+            return new(CharacterAdvancementAccessStatus.ProjectionUnavailable, preview.Plan, Message: exception.Message);
+        }
         catch (Exception exception) when (exception is InvalidOperationException
-            or ArgumentException or KeyNotFoundException or OverflowException)
+            or ArgumentException or KeyNotFoundException or OverflowException or NotSupportedException or JsonException)
         {
             return new(CharacterAdvancementAccessStatus.InvalidRequest,
                 preview.Plan, Message: exception.Message);

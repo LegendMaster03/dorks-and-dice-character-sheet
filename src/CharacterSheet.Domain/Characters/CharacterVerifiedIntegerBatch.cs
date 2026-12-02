@@ -15,4 +15,5 @@ public sealed record CharacterVerifiedIntegerBatch(
     CharacterOrdinaryCastingChange? OrdinaryCasting = null,
     CharacterSpellAcquisitionChange? SpellAcquisition = null,
     CharacterMagicCastChange? MagicCast = null,
-    CharacterMagicLifecycleChange? MagicLifecycle = null);
+    CharacterMagicLifecycleChange? MagicLifecycle = null,
+    CharacterVerifiedAdvancementChange? Advancement = null);

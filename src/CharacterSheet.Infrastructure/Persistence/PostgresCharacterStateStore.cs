@@ -338,7 +338,7 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
             batch.Mutations is null || batch.Mutations.Count > 300 ||
             (batch.HealthInputs?.Count ?? 0) > 300 ||
             batch.Mutations.Count + (batch.HealthInputs?.Count ?? 0) == 0 &&
-                batch.OrdinaryCasting is null && batch.SpellAcquisition is null && batch.MagicCast is null && batch.MagicLifecycle is null)
+                batch.OrdinaryCasting is null && batch.SpellAcquisition is null && batch.MagicCast is null && batch.MagicLifecycle is null && batch.Advancement is null)
             throw new ArgumentException("A bounded verified batch and distinct event IDs are required.", nameof(batch));
 
         // Copy the plan before asynchronous work. Restrict it to exact Set
@@ -412,6 +412,19 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
                 cast is not null && (cast.Next.Event.State != CharacterMagicCastState.Completed ||
                     cast.Next.Event.Context.Identity.Fingerprint != lifecycle.Next.Fingerprint))
                 throw new ArgumentException("Magical lifecycle change must bind its events and compatible transaction.", nameof(batch));
+        }
+        var advancement = batch.Advancement;
+        var advancementOptions = advancement?.SelectedOptions?.ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal);
+        string? advancementPrior = null;
+        if (advancement is not null)
+        {
+            advancement = advancement with { SelectedOptions = advancementOptions! };
+            advancement.Validate();
+            advancementPrior = advancement.ExpectedOrdinary?.Encode();
+            if (!events.Contains(advancement.EventId, StringComparer.Ordinal) ||
+                acquisition is not null || cast is not null || lifecycle is not null ||
+                batch.OrdinaryCasting is not null && advancementPrior != previousCasting)
+                throw new ArgumentException("Verified advancement must bind its ordinary transition and event.", nameof(batch));
         }
         var healthKeys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var change in healthInputs)
@@ -510,6 +523,35 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
                 CharacterOrdinaryCastingState.IsLegacyOrdinary(m.ResourceKey)))
             throw new InvalidOperationException("Managed casting excludes legacy ordinary resource transitions.");
 
+        CharacterAdvancementEntry? advancedEntry = null;
+        if (advancement is not null)
+        {
+            if (magicRows.Length > 1 ||
+                magicRows.Any(row => row.Key != CharacterOrdinaryCastingState.Key ||
+                    row.Kind != CharacterRulesInputKind.StringFact) ||
+                magicRows.SingleOrDefault()?.TextValue != advancementPrior ||
+                root.RulesInputs.Any(row => CharacterOrdinaryCastingState.IsLegacyOrdinary(row.Key)) ||
+                root.AdvancementEntries.Any(e => e.Kind != CharacterAdvancementKind.Class &&
+                    e.Kind != CharacterAdvancementKind.Feat) ||
+                root.AdvancementEntries.Any(e => e.Kind == CharacterAdvancementKind.Class &&
+                    e.RuleConceptKey == advancement.ClassId && e.Id != advancement.OccurrenceId))
+                throw new InvalidOperationException("Advancement source or ordinary resource state changed since review.");
+            advancedEntry = root.AdvancementEntries.SingleOrDefault(e => e.Id == advancement.OccurrenceId);
+            if (advancement.PreviousLevel == 0)
+            {
+                if (advancedEntry is not null || !root.AdvancementEntries.Any(e => e.Kind == CharacterAdvancementKind.Class))
+                    throw new InvalidOperationException("Verified multiclass occurrence is unavailable.");
+                CharacterNormalProgressionPolicy.EnsureNewProgressionAllowed(root.AdvancementEntries, CharacterAdvancementKind.Class);
+            }
+            else
+            {
+                if (advancedEntry is null || advancedEntry.Kind != CharacterAdvancementKind.Class ||
+                    advancedEntry.RuleConceptKey != advancement.ClassId || advancedEntry.Level != advancement.PreviousLevel)
+                    throw new InvalidOperationException("Verified class level changed since review.");
+                CharacterNormalProgressionPolicy.EnsureLevelChangeAllowed(root.AdvancementEntries, advancedEntry, advancement.NextLevel);
+            }
+        }
+
         CharacterSpellAcquisitionReceipt? removedAcquisition = null;
         if (acquisition is not null)
         {
@@ -600,6 +642,20 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
 
         try
         {
+            if (advancement is not null)
+            {
+                if (advancedEntry is null)
+                {
+                    var ordinal = root.AdvancementEntries.Where(e => e.Kind == CharacterAdvancementKind.Class)
+                        .Select(e => e.Ordinal ?? -1).DefaultIfEmpty(-1).Max() + 1;
+                    advancedEntry = root.AddAdvancement(CharacterAdvancementKind.Class, advancement.ClassId,
+                        Math.Max(1, ordinal), null, changedAt, advancement.OccurrenceId);
+                }
+                else root.SetAdvancementLevel(advancedEntry.Id, advancement.NextLevel, changedAt);
+                foreach (var pair in advancement.SelectedOptions)
+                    root.SetRulesInput(CharacterRulesInputKind.Choice, pair.Key, null, null, pair.Value, changedAt);
+                root.SetHitPointGain(advancedEntry.Id, advancement.NextLevel, advancement.HitDieValue, changedAt);
+            }
             root.ApplyIntegerStateMutations(mutations, changedAt);
             foreach (var change in healthInputs)
             {
