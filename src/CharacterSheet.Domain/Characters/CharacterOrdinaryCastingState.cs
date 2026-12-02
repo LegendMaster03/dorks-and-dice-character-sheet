@@ -16,11 +16,11 @@ public sealed record CharacterOrdinaryCastingState(string Profile, int? Points =
     public string Encode()
     {
         if (Profile == "spell-points"
-            ? Points is not (>= 0 and <= 133) || HighTierMask is not (>= 0 and <= 15) ||
+            ? Points is not (>= 0 and <= 1_000_000) || HighTierMask is not (>= 0 and <= 15) ||
                 SlotsByTier is not null
             : Profile != "spell-slots" || Points is not null || HighTierMask is not null ||
                 SlotsByTier is not { Count: >= 1 and <= 9 } ||
-                SlotsByTier.Any(count => count is < 0 or > 4))
+                SlotsByTier.Any(count => count is < 0 or > 1_000_000))
             throw new ArgumentException("Invalid ordinary casting state.");
         return JsonSerializer.Serialize(this, Wire);
     }
