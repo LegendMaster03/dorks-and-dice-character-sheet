@@ -17,6 +17,7 @@ public sealed record NativeCastingIntent(string CastId, string GrantId, string O
     string SpellId, string FormId, int Method, int ActualTier, int TimingIndex,
     string TargetRef, string? EncounterId, int PaymentRoute, int Phase);
 public sealed record NativeAcquisitionAuthorityResult(CharacterSpellAcquisitionReceipt Expected, JsonNode Response);
+public sealed record NativeStagedCastingAuthorityResult(JsonNode Casting, NativeLocalEffectAuthorityResult? Effect = null);
 public sealed record NativeLocalEffectAuthorityResult(string DefinitionId, string SourceRelease,
     int SourcePage, JsonNode Response, JsonNode? PriorHealth);
 public sealed record NativePersistentEffectAuthorityResult(CharacterMagicLifecycleState EvaluatedPrior,
@@ -43,6 +44,19 @@ public interface INativeMagicOwnerAuthority
     Task<NativeLocalEffectAuthorityResult?> PlanLocalEffectAsync(NativeMagicOwnerCapabilities authority,
         CharacterStateView saved, CharacterMagicCastContext context,
         VerifiedCastingTransitionInput input, JsonNode stagedCastingResult, CancellationToken token);
+    // A composition-capable provider obtains B and C in one call.
+    async Task<NativeStagedCastingAuthorityResult?> PlanStagedCastingAsync(NativeMagicOwnerCapabilities authority,
+        CharacterStateView saved, VerifiedCastingTransitionInput input, CancellationToken token)
+    {
+        var casting = await PlanCastingAsync(authority, saved, input, token);
+        if (casting is null) return null;
+        if (input.Phase != 2) return new(casting);
+        var context = casting["context"]?.Deserialize<CharacterMagicCastContext>(new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        if (context is null || context.Identity != input.Identity || context != input.PriorEvent?.Context)
+            return null;
+        var effect = await PlanLocalEffectAsync(authority, saved, context, input, casting, token);
+        return effect is null ? null : new(casting, effect);
+    }
     // Optional supported scope: independently verified C/D establishment
     // before completion. No default duration or concentration policy.
     Task<NativePersistentEffectAuthorityResult?> PlanPersistentEffectAsync(NativeMagicOwnerCapabilities authority,
@@ -157,8 +171,9 @@ public sealed class NativeMagicOwnerService(CharacterStateService states, IChara
                 return new("conflict", Reason: "casting-event-conflict");
             var input = new VerifiedCastingTransitionInput(identity, context.Saved.MutationRevision!.Value,
                 intent.Phase, prior);
-            var plan = await authority!.PlanCastingAsync(context.Capabilities, context.Saved, input, token);
-            if (plan is null) return new("unresolved");
+            var staged = await authority!.PlanStagedCastingAsync(context.Capabilities, context.Saved, input, token);
+            if (staged is null) return new("unresolved");
+            var plan = staged.Casting;
             VerifiedLocalCastingOutcome? outcome = null;
             NativePersistentEffectAuthorityResult? establishment = null;
             CharacterMagicPersistentPayload? payload = null;
@@ -172,8 +187,7 @@ public sealed class NativeMagicOwnerService(CharacterStateService states, IChara
                     return new("unresolved");
                 // Provider must support staged B/C planning, not a post-write
                 // effect call. Nothing has been committed at this point.
-                var effect = await authority.PlanLocalEffectAsync(context.Capabilities, context.Saved, cast,
-                    input, plan, token);
+                var effect = staged.Effect;
                 if (effect is null) return new("effect-unavailable");
                 outcome = NativeLocalMagicEffectTranslator.Translate(context.Saved, cast, effect.DefinitionId,
                     effect.SourceRelease, effect.SourcePage, effect.Response, effect.PriorHealth);
