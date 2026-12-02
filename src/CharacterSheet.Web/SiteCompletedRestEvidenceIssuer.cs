@@ -114,16 +114,44 @@ public sealed class SiteCompletedRestEvidenceIssuer(ISiteCharacterAccessGateway 
         else if (grant is not null || temp is not (null or 0) ||
             health.TryGetProperty("temporaryHitPoints", out var rawTemp) && rawTemp.ValueKind != JsonValueKind.Null)
             return false;
+        // The signer independently rechecks the actual managed envelope,
+        // including unchanged usage history, before attesting to the rest.
+        var magic = root.RulesInputs.Where(i => CharacterNativeMagicKeys.IsManaged(i.Key)).ToArray();
+        bool hasOrdinary = Object(context, "ordinaryCasting", out var casting);
+        if (magic.Length > 0)
+        {
+            if (magic.Length != 1 || magic[0].Key != CharacterOrdinaryCastingState.Key ||
+                magic[0].Kind != CharacterRulesInputKind.StringFact ||
+                magic[0].TextValue is not string encoded || !hasOrdinary ||
+                root.RulesInputs.Any(i => CharacterOrdinaryCastingState.IsLegacyOrdinary(i.Key)))
+                return false;
+            try
+            {
+                if (!NativeOrdinaryCastingPlanTranslator.MatchesProjection(
+                    CharacterOrdinaryCastingState.Decode(encoded),
+                    System.Text.Json.Nodes.JsonNode.Parse(casting.GetRawText())))
+                    return false;
+            }
+            catch (Exception e) when (e is ArgumentException or JsonException or InvalidOperationException)
+            { return false; }
+        }
+        else if (context.TryGetProperty("ordinaryCasting", out var unexpected) &&
+            unexpected.ValueKind != JsonValueKind.Null)
+            return false;
+
         foreach (var resource in ordinary.EnumerateArray())
         {
             var id = Text(resource, "id");
+            if (hasOrdinary && CharacterOrdinaryCastingState.IsLegacyOrdinary(id))
+                continue;
             if (!Id(id) || !id!.StartsWith("resource.", StringComparison.Ordinal) ||
                 CharacterNativeHealthKeys.IsManaged(id) || !seen.Add(id) ||
                 !balances.TryGetValue(id, out var current) || current is not >= 0 ||
                 Int(resource, "current") != current)
                 return false;
         }
-        return true;
+        // Do not sign an omitted independent saved balance.
+        return balances.Keys.All(key => CharacterNativeHealthKeys.IsManaged(key) || seen.Contains(key));
     }
 
     private static bool Id(string? id) => !string.IsNullOrWhiteSpace(id) && id.Length <= 160 &&
