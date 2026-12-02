@@ -144,7 +144,8 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(mutations);
-        if (mutations.Any(value => CharacterNativeHealthKeys.IsManaged(value.ResourceKey)))
+        if (mutations.Any(value => CharacterNativeHealthKeys.IsManaged(value.ResourceKey) ||
+            CharacterNativeMagicKeys.IsManaged(value.ResourceKey)))
             throw new InvalidOperationException("Native health inputs require a verified health transition.");
         // Resource transitions already evaluated by Rules Core must compare
         // against persisted PostgreSQL state, not merely an EF-tracked snapshot.
@@ -243,7 +244,7 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
             batch.EventIds.Distinct(StringComparer.Ordinal).Count() != batch.EventIds.Count ||
             batch.Mutations is null || batch.Mutations.Count > 300 ||
             (batch.HealthInputs?.Count ?? 0) > 300 ||
-            batch.Mutations.Count + (batch.HealthInputs?.Count ?? 0) == 0)
+            batch.Mutations.Count + (batch.HealthInputs?.Count ?? 0) == 0 && batch.OrdinaryCasting is null)
             throw new ArgumentException("A bounded verified batch and distinct event IDs are required.", nameof(batch));
 
         // Copy the plan before asynchronous work. Restrict it to exact Set
@@ -251,6 +252,14 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         var events = batch.EventIds.ToArray();
         var mutations = batch.Mutations.ToArray();
         var healthInputs = batch.HealthInputs?.ToArray() ?? [];
+        // Encode before async work; the exact immutable strings are compared
+        // and committed under the existing root lock.
+        string? previousCasting = batch.OrdinaryCasting?.Expected?.Encode();
+        string? nextCasting = batch.OrdinaryCasting?.Next.Encode();
+        if (batch.OrdinaryCasting is { } casting &&
+            (nextCasting is null || previousCasting == nextCasting ||
+             casting.Expected is { } old && old.Profile != casting.Next.Profile))
+            throw new ArgumentException("Ordinary casting initialization/change must preserve a valid selected profile.", nameof(batch));
         var healthKeys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var change in healthInputs)
         {
@@ -280,7 +289,8 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
                 throw new ArgumentException("Verified batch mutations require bounded nonnegative exact Set inputs.", nameof(batch));
             var key = mutation.ResourceKey is null ? null : CharacterRulesInputKey.Normalize(mutation.ResourceKey);
             if (key is not null && (healthKeys.Contains(key) || CharacterNativeHealthKeys.IsManaged(key) ||
-                CharacterNativeHealthKeys.IsLegacyDice(key) || CharacterNativeHealthKeys.IsLegacyTemporary(key)))
+                CharacterNativeHealthKeys.IsLegacyDice(key) || CharacterNativeHealthKeys.IsLegacyTemporary(key) ||
+                CharacterNativeMagicKeys.IsManaged(key)))
                 throw new ArgumentException("Health-owned resources require the typed health input changes.", nameof(batch));
             if (!targets.Add((mutation.Target, key)))
                 throw new ArgumentException("A verified batch can set each target only once.", nameof(batch));
@@ -324,6 +334,24 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         var root = await GetTrackedAsync(characterId, cancellationToken);
         if (root is null || root.MutationRevision != batch.ExpectedRevision)
             throw new InvalidOperationException("Character state changed since the operation was evaluated.");
+
+        // Managed casting is one complete saved snapshot, never a second
+        // pool alongside legacy ordinary balances. A legacy migration requires
+        // a separate explicitly verified transition, not this bootstrap path.
+        var magicRows = root.RulesInputs.Where(input =>
+            CharacterNativeMagicKeys.IsManaged(input.Key)).ToArray();
+        if (nextCasting is not null)
+        {
+            if (magicRows.Any(row => row.Key != CharacterOrdinaryCastingState.Key ||
+                    row.Kind != CharacterRulesInputKind.StringFact) ||
+                magicRows.Length > 1 ||
+                root.RulesInputs.Any(row => CharacterOrdinaryCastingState.IsLegacyOrdinary(row.Key)) ||
+                magicRows.SingleOrDefault()?.TextValue != previousCasting)
+                throw new InvalidOperationException("Ordinary casting state is stale, conflicting, or requires migration.");
+        }
+        if (magicRows.Length > 0 && mutations.Any(m =>
+                CharacterOrdinaryCastingState.IsLegacyOrdinary(m.ResourceKey)))
+            throw new InvalidOperationException("Managed casting excludes legacy ordinary resource transitions.");
 
         // Check every value against the locked, freshly read aggregate.
         // Current HP and death saves were not previously supported by the
@@ -380,6 +408,9 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
                 else root.SetRulesInput(kind, change.Key, change.Next.IntegerValue, null,
                     change.Next.TextValue, changedAt);
             }
+            if (nextCasting is not null)
+                root.SetRulesInput(CharacterRulesInputKind.StringFact, CharacterOrdinaryCastingState.Key,
+                    null, null, nextCasting, changedAt);
             await dbContext.SaveChangesAsync(cancellationToken);
             // The existing PostgreSQL root trigger advances the database
             // revision once, irrespective of the number of aggregate setters.
@@ -545,7 +576,7 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default)
     {
-        if (CharacterNativeHealthKeys.IsManaged(key))
+        if (CharacterNativeHealthKeys.IsManaged(key) || CharacterNativeMagicKeys.IsManaged(key))
             throw new InvalidOperationException("Native health inputs require a verified health transition.");
         var root = await GetTrackedAsync(characterId, cancellationToken);
         if (root is null) return null;
@@ -561,7 +592,7 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default)
     {
-        if (CharacterNativeHealthKeys.IsManaged(key))
+        if (CharacterNativeHealthKeys.IsManaged(key) || CharacterNativeMagicKeys.IsManaged(key))
             throw new InvalidOperationException("Native health inputs require a verified health transition.");
         var root = await GetTrackedAsync(characterId, cancellationToken);
         if (root is null) return null;
