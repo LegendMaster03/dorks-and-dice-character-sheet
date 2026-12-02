@@ -154,7 +154,14 @@ public sealed class CharacterAdvancementService(
                 var eventId = "native-advancement:" + Guid.NewGuid().ToString("D");
                 var decision = await magicAdvancement.PlanAsync(current, state, preview.Plan, request,
                     occurrence, eventId, cancellationToken);
-                if (decision is not null)
+                if (decision is null)
+                    return new(CharacterAdvancementAccessStatus.ProjectionUnavailable, preview.Plan,
+                        Message: "Verified magic advancement authority is unavailable.");
+                var metadata = await native.GetNativeRulesetAsync(cancellationToken);
+                if (ReadInt(metadata, "contractVersion") != 1 || Text(metadata, "rulesetId") != "first-party-001" ||
+                    Text(metadata, "fingerprint") != decision.Fingerprint)
+                    return new(CharacterAdvancementAccessStatus.ProjectionUnavailable, preview.Plan,
+                        Message: "Verified magic advancement catalog changed.");
                 {
                     var batch = NativeMagicAdvancementTranslator.Translate(state, current, preview.Plan, request,
                         occurrence, eventId, decision);

@@ -545,6 +545,57 @@ public sealed class CharacterStatePersistenceTests
     }
 
     [Fact]
+    public async Task EarnedOrdinaryAdvancementCommitsOccurrenceAndResourceStateTogether()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = database.CreateOptions();
+        var characterId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        await using var db = new CharacterSheetDbContext(options);
+        await db.Database.MigrateAsync();
+        await new PostgresCharacterSheetStore(db).GetOrCreateAsync(characterId);
+        var builds = new PostgresCharacterBuildStore(db);
+        var root = (await builds.SetStartingClassAsync(characterId, "class.example", now))!;
+        var classId = root.AdvancementEntries.Single().Id;
+        var states = new PostgresCharacterStateStore(db);
+        root = (await states.GetAsync(characterId))!;
+        var next = new CharacterOrdinaryCastingState("spell-points", 4, 0);
+        var change = new CharacterVerifiedAdvancementChange("earned-2", classId, "class.example",
+            1, 2, 5, new Dictionary<string, string>(), null);
+        var batch = new CharacterVerifiedIntegerBatch(root.MutationRevision, [change.EventId], [],
+            OrdinaryCasting: new(null, next), Advancement: change);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => states.CommitVerifiedIntegerBatchAsync(characterId,
+            batch with { ExpectedRevision = root.MutationRevision - 1 }, now));
+        var unchanged = (await states.GetAsync(characterId))!;
+        Assert.Equal(1, unchanged.AdvancementEntries.Single().Level);
+        Assert.Empty(unchanged.RulesInputs);
+        root = (await states.CommitVerifiedIntegerBatchAsync(characterId, batch, now))!;
+        Assert.Equal(2, root.AdvancementEntries.Single().Level);
+        Assert.Equal(5, Assert.Single(root.HitPointGains).HitDieValue);
+        Assert.Equal(next.Encode(), Assert.Single(root.RulesInputs).TextValue);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => builds.SetAdvancementLevelAsync(characterId, classId, 3, now));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => builds.ApplyProgressionAdvancementAsync(
+            characterId, classId, CharacterAdvancementKind.Class, "class.example", 5, null, now));
+        var second = Guid.NewGuid();
+        var advance = new CharacterVerifiedAdvancementChange("earned-multiclass", second, "class.other",
+            0, 1, 4, new Dictionary<string, string>(), next);
+        var after = next with { Points = 6 };
+        var multiclass = new CharacterVerifiedIntegerBatch(root.MutationRevision, [advance.EventId], [],
+            OrdinaryCasting: new(next, after), Advancement: advance);
+        root = (await states.CommitVerifiedIntegerBatchAsync(characterId, multiclass, now))!;
+        Assert.Equal(1, root.AdvancementEntries.Single(e => e.Id == second).Level);
+        Assert.Equal(after.Encode(), Assert.Single(root.RulesInputs).TextValue);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => states.CommitVerifiedIntegerBatchAsync(characterId,
+            multiclass with { ExpectedRevision = root.MutationRevision }, now));
+        await using var freshDb = new CharacterSheetDbContext(options);
+        var freshStore = new PostgresCharacterStateStore(freshDb);
+        var fresh = (await freshStore.GetAsync(characterId))!;
+        Assert.Equal(2, fresh.AdvancementEntries.Count);
+        Assert.Equal(2, fresh.HitPointGains.Count);
+        Assert.Contains(advance.EventId, await freshStore.GetVerifiedEventIdsAsync(characterId));
+    }
+
+    [Fact]
     public async Task PersistentPayloadCommitsWithCastAndSurvivesTermination()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();

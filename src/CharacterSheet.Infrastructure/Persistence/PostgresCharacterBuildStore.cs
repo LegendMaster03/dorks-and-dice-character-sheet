@@ -125,6 +125,7 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default)
     {
+        await using var transaction = await LockUnmanagedProgressionAsync(characterId, cancellationToken);
         var root = await GetTrackedAsync(characterId, cancellationToken);
         if (root is null) return null;
         if (!root.AdvancementEntries.Any(value =>
@@ -138,6 +139,7 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
         }
         root.SetStartingClass(ruleConceptKey, changedAt);
         await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return root;
     }
 
@@ -146,10 +148,12 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default)
     {
+        await using var transaction = await LockUnmanagedProgressionAsync(characterId, cancellationToken);
         var root = await GetTrackedAsync(characterId, cancellationToken);
         if (root is null) return null;
         root.ClearStartingClass(changedAt);
         await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return root;
     }
 
@@ -160,10 +164,12 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default)
     {
+        await using var transaction = await LockUnmanagedProgressionAsync(characterId, cancellationToken);
         var root = await GetTrackedAsync(characterId, cancellationToken);
         if (root is null) return null;
         root.SetSubclassForClass(classAdvancementEntryId, ruleConceptKey, changedAt);
         await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return root;
     }
 
@@ -173,10 +179,12 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default)
     {
+        await using var transaction = await LockUnmanagedProgressionAsync(characterId, cancellationToken);
         var root = await GetTrackedAsync(characterId, cancellationToken);
         if (root is null) return null;
         root.ClearSubclassForClass(classAdvancementEntryId, changedAt);
         await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return root;
     }
 
@@ -187,6 +195,7 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default)
     {
+        await using var transaction = await LockUnmanagedProgressionAsync(characterId, cancellationToken);
         var root = await GetTrackedAsync(characterId, cancellationToken);
         if (root is null) return null;
         var entry = root.AdvancementEntries.SingleOrDefault(value => value.Id == advancementEntryId)
@@ -197,6 +206,7 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
             level);
         root.SetAdvancementLevel(advancementEntryId, level, changedAt);
         await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return root;
     }
 
@@ -226,6 +236,7 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
             throw new InvalidOperationException("Only a base Class advancement can acquire a Subclass.");
         }
 
+        await using var transaction = await LockUnmanagedProgressionAsync(characterId, cancellationToken);
         var root = await GetTrackedAsync(characterId, cancellationToken);
         if (root is null) return null;
 
@@ -309,6 +320,7 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return root;
     }
 
@@ -354,6 +366,37 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
         root.RemoveFeatOccurrence(featAdvancementEntryId, changedAt);
         await dbContext.SaveChangesAsync(cancellationToken);
         return root;
+    }
+
+    // Serialize structural/progression edits with verified magic writes.
+    // No uncoordinated class/source change is permitted once managed balances
+    // or verified acquisition history exist. Other edits retain their existing path.
+    private async Task<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction> LockUnmanagedProgressionAsync(
+        Guid characterId, CancellationToken cancellationToken)
+    {
+        if (dbContext.ChangeTracker.HasChanges())
+            throw new InvalidOperationException("Progression editing requires a clean persistence context.");
+        dbContext.ChangeTracker.Clear();
+        var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            var locked = await dbContext.CharacterSheets.FromSqlInterpolated(
+                $"""SELECT * FROM character_sheet_roots WHERE "CharacterId" = {characterId} FOR UPDATE""")
+                .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+            if (locked is not null &&
+                (await dbContext.CharacterRulesInputs.AsNoTracking().AnyAsync(r =>
+                    r.CharacterId == characterId && r.Key.StartsWith("native-magic."), cancellationToken) ||
+                 (await dbContext.Database.SqlQuery<int>(
+                    $"""SELECT 1 AS "Value" FROM character_verified_state_events WHERE "CharacterId" = {characterId} AND "SpellAcquisition" IS NOT NULL LIMIT 1""")
+                    .ToArrayAsync(cancellationToken)).Length > 0))
+                throw new InvalidOperationException("Managed spellcasting requires a verified progression transition.");
+            return transaction;
+        }
+        catch
+        {
+            await transaction.DisposeAsync();
+            throw;
+        }
     }
 
     private Task<CharacterSheetRoot?> GetTrackedAsync(
