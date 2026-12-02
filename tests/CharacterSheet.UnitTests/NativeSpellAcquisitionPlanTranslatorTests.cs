@@ -15,12 +15,7 @@ public sealed class NativeSpellAcquisitionPlanTranslatorTests
         var fingerprint = new string('a', 64);
         var now = DateTimeOffset.UtcNow;
         var saved = new CharacterStateView(id, false, 10, new(0, 0), [], [], [],
-            RulesInputs: [
-                new(Guid.NewGuid(), CharacterRulesInputKinds.Choice,
-                    CharacterNativeMagicKeys.Learned(occurrence, "spell.light"), null, null,
-                    CharacterNativeMagicKeys.Selected, now, now),
-                new(Guid.NewGuid(), CharacterRulesInputKinds.KnownSpell, "spell.darkness",
-                    null, null, null, now, now)], MutationRevision: 7);
+            RulesInputs: [], MutationRevision: 7);
         var receipt = new CharacterSpellAcquisitionReceipt("learn", 7, fingerprint,
             "class.example", occurrence, "op", 1, "spell.light", GrantSourceId: "class.example");
         var plan = JsonNode.Parse("""
@@ -29,7 +24,7 @@ public sealed class NativeSpellAcquisitionPlanTranslatorTests
              "previous":{"acquired":[],"consumedOpportunityIds":[],"acceptedEventIds":["rest"],"openSpellAccess":false},
              "next":{"acquired":[{"acquisitionEventId":"learn","classId":"class.example","spellId":"spell.light","opportunityId":"op"}],
                 "consumedOpportunityIds":["op"],"acceptedEventIds":["rest","learn"],"openSpellAccess":false},
-             "previousDecisions":[{"spellId":"spell.light"}],"nextDecisions":[{"spellId":"spell.light"}],
+             "previousDecisions":[],"nextDecisions":[{"spellId":"spell.light"}],
              "opportunity":{"id":"op","classId":"class.example","classLevel":1,"operation":0,"grantSourceId":"class.example"}}
             """)!;
         plan["ownerId"] = owner;
@@ -37,12 +32,18 @@ public sealed class NativeSpellAcquisitionPlanTranslatorTests
         plan["fingerprint"] = fingerprint;
         plan["next"]!["acquired"]![0]!["occurrenceId"] = occurrence.ToString("D");
         plan["opportunity"]!["occurrenceId"] = occurrence.ToString("D");
-        plan["previousDecisions"]![0]!["occurrenceId"] = occurrence.ToString("D");
         plan["nextDecisions"]![0]!["occurrenceId"] = occurrence.ToString("D");
         var batch = Assert.IsType<CharacterVerifiedIntegerBatch>(
             NativeSpellAcquisitionPlanTranslator.Translate(saved, owner, receipt, [], ["rest"], plan));
-        Assert.True(batch.SpellAcquisition!.ExpectedNewDecisionExists);
-        Assert.Equal(receipt, batch.SpellAcquisition.Receipt);
+        Assert.Equal(receipt, batch.SpellAcquisition!.Receipt);
+        var unmatched = saved with { RulesInputs = [
+            new(Guid.NewGuid(), CharacterRulesInputKinds.Choice,
+                CharacterNativeMagicKeys.Learned(occurrence, "spell.light"), null, null,
+                CharacterNativeMagicKeys.Selected, now, now)] };
+        Assert.Null(NativeSpellAcquisitionPlanTranslator.Translate(unmatched, owner, receipt, [], ["rest"], plan));
+        plan["previousDecisions"] = plan["nextDecisions"]!.DeepClone();
+        Assert.Null(NativeSpellAcquisitionPlanTranslator.Translate(unmatched, owner, receipt, [], ["rest"], plan));
+        plan["previousDecisions"] = new JsonArray();
         Assert.Null(NativeSpellAcquisitionPlanTranslator.Translate(saved, Guid.NewGuid().ToString("D"),
             receipt, [], ["rest"], plan));
         Assert.Null(NativeSpellAcquisitionPlanTranslator.Translate(saved, owner, receipt, [], [], plan));
