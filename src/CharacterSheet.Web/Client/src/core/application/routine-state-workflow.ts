@@ -19,6 +19,7 @@ import { requestErrorMessage } from "./request-error.js";
 export interface RoutineMutationOptions {
     render?: boolean;
     resolveReferences?: boolean;
+    reloadOnConflict?: boolean;
 }
 
 export interface RoutineStateWorkflow {
@@ -161,7 +162,7 @@ export function createRoutineStateWorkflow(
                 }
                 return true;
             } catch (error) {
-                if (kind === "native-resource-action" &&
+                if ((kind === "native-resource-action" || options.reloadOnConflict === true) &&
                     error instanceof CharacterSheetApiError &&
                     error.status === 409) {
                     // The conflict indicates that a previous resource value is
