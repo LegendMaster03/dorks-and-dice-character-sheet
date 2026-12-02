@@ -149,6 +149,8 @@ public static class NativeCharacterRestPlanTranslator
             return Fail("health-state-unresolved-or-stale");
 
         var inputs = saved.RulesInputs ?? [];
+        if (inputs.Any(i => CharacterNativeMagicKeys.IsManaged(i.Key)))
+            return Fail("managed-casting-rest-composition-required");
         if (inputs.Any(i => CharacterNativeHealthKeys.IsLegacyDice(i.Key) ||
             CharacterNativeHealthKeys.IsLegacyTemporary(i.Key)))
             return Fail("legacy-health-balance-unresolved");
