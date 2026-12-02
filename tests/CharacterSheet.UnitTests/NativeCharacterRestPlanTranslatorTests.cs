@@ -58,6 +58,44 @@ public sealed class NativeCharacterRestPlanTranslatorTests
     }
 
     [Fact]
+    public void ManagedOrdinaryRecoveryRequiresExactSavedProfileAndJoinsSharedRestBatch()
+    {
+        var ordinary = new CharacterOrdinaryCastingState("spell-points", 30, 1);
+        var saved = Saved();
+        saved = saved with { RulesInputs = saved.RulesInputs!.Append(
+            new CharacterRulesInputStateView(Guid.NewGuid(), CharacterRulesInputKinds.StringFact,
+                CharacterOrdinaryCastingState.Key, null, null, ordinary.Encode(), Now, Now)).ToArray() };
+        var plan = Plan();
+        Assert.Null(NativeCharacterRestPlanTranslator.Translate(saved, Fingerprint, "rest", plan).Batch);
+        plan["rest"] = 1;
+        plan["previousOrdinaryCasting"] = JsonNode.Parse("""
+            {"status":"resolved","profile":0,"effectiveLevel":20,"maximumTier":9,
+             "resources":[{"id":"resource.spell-points","maximum":133,"current":30,"recovery":"long-rest"}],
+             "highTierMask":1}
+            """);
+        plan["result"]!["ordinaryCasting"] = JsonNode.Parse("""
+            {"status":"resolved","mutations":[{"resourceId":"resource.spell-points","expected":30,"next":133}],
+             "tierUsage":{"expectedMask":1,"nextMask":0},"previewOnly":true}
+            """);
+        var batch = Assert.IsType<CharacterVerifiedIntegerBatch>(
+            NativeCharacterRestPlanTranslator.Translate(saved, Fingerprint, "rest", plan).Batch);
+        Assert.Equal(ordinary.Encode(), batch.OrdinaryCasting!.Expected!.Encode());
+        Assert.Equal(133, batch.OrdinaryCasting.Next.Points);
+        Assert.Equal(0, batch.OrdinaryCasting.Next.HighTierMask);
+        Assert.Contains(batch.Mutations, m => m.ResourceKey == "resource.pact-magic");
+        plan["result"]!["ordinaryCasting"]!["tierUsage"] = null;
+        Assert.Null(NativeCharacterRestPlanTranslator.Translate(saved, Fingerprint, "rest", plan).Batch);
+        plan["rest"] = 0;
+        plan["result"]!["ordinaryCasting"]!["mutations"] = new JsonArray();
+        Assert.Null(NativeCharacterRestPlanTranslator.Translate(Saved(), Fingerprint, "rest", plan).Batch);
+        var shortBatch = Assert.IsType<CharacterVerifiedIntegerBatch>(
+            NativeCharacterRestPlanTranslator.Translate(saved, Fingerprint, "rest", plan).Batch);
+        Assert.Null(shortBatch.OrdinaryCasting);
+        plan["previousOrdinaryCasting"]!["resources"]![0]!["current"] = 29;
+        Assert.Null(NativeCharacterRestPlanTranslator.Translate(saved, Fingerprint, "rest", plan).Batch);
+    }
+
+    [Fact]
     public void RejectsStaleSnapshotTamperedIdentityAndChangedEntitlement()
     {
         var plan = Plan();
