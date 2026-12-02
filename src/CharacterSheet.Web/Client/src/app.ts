@@ -16,7 +16,7 @@ import {
     RichSheetInitializationError,
     type CharacterSheetBootstrapResponse
 } from "./character-api.js";
-import { setCharacterAdvancementProgress } from "./character-state-api.js";
+import { setCharacterAdvancementProgress, loadVerifiedMagicAccess, acquireVerifiedSpell } from "./character-state-api.js";
 import { resolveHostEnvironment } from "./host-environment.js";
 import { createApplication } from "./render-lifecycle.js";
 import { parseCharacterSheetRoute } from "./routes.js";
@@ -467,6 +467,9 @@ function renderWorkspace(
                 remove: occurrenceId => void featWorkflow.remove(character.characterId, occurrenceId)
             },
             spells: {
+                loadVerifiedAccess: () => loadVerifiedMagicAccess(environment, character.characterId),
+                acquireVerified: intent => routineStateWorkflow.mutate("rules-input-update",
+                    () => acquireVerifiedSpell(environment, character.characterId, intent), intent.eventId),
                 openChooser: () => knownSpellWorkflow.openChooser(),
                 closeChooser: () => knownSpellWorkflow.closeChooser(),
                 search: (query, offset) => void knownSpellWorkflow.search(query, offset),

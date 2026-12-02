@@ -12,7 +12,7 @@ public sealed record NativeMagicOwnerCapabilities(string OwnerId, string Fingerp
 // Intent only. No balances, calculated outcomes, authority claims, Core
 // results, owner identity, or arbitrary state mutations are accepted here.
 public sealed record NativeSpellAcquisitionIntent(string EventId, string OpportunityId,
-    Guid OccurrenceId, string? SpellId, string? PriorAcquisitionEventId = null);
+    Guid OccurrenceId, string? SpellId, string? PriorAcquisitionEventId = null, long? ExpectedRevision = null);
 public sealed record NativeCastingIntent(string CastId, string GrantId, string OccurrenceId,
     string SpellId, string FormId, int Method, int ActualTier, int TimingIndex,
     string TargetRef, string? EncounterId, int PaymentRoute, int Phase);
@@ -35,6 +35,9 @@ public sealed record NativeLifecycleAuthorityResult(CharacterMagicLifecycleState
 public interface INativeMagicOwnerAuthority
 {
     Task<NativeMagicOwnerCapabilities?> GetCapabilitiesAsync(Guid characterId, CancellationToken token);
+    Task<NativeMagicAccessView?> ReadAccessAsync(NativeMagicOwnerCapabilities authority, CharacterStateView saved,
+        IReadOnlyList<CharacterSpellAcquisitionReceipt> history, IReadOnlyList<string> acceptedEventIds,
+        CancellationToken token) => Task.FromResult<NativeMagicAccessView?>(null);
     Task<NativeAcquisitionAuthorityResult?> PlanAcquisitionAsync(NativeMagicOwnerCapabilities authority,
         CharacterStateView saved, NativeSpellAcquisitionIntent intent,
         IReadOnlyList<CharacterSpellAcquisitionReceipt> history, IReadOnlyList<string> acceptedEventIds,
@@ -115,6 +118,23 @@ public sealed class NativeMagicOwnerService(CharacterStateService states, IChara
             ? new("committed", result.View) : new("character-unavailable", Reason: result.Status.ToString());
     }
 
+    public async Task<NativeMagicAccessView> ReadAccessAsync(Guid characterId, CancellationToken token = default)
+    {
+        try
+        {
+            var context = await LoadAsync(characterId, token);
+            if (context is null || !context.Capabilities.Acquisition) return new("unavailable");
+            var history = await store.GetSpellAcquisitionReceiptsAsync(characterId, token);
+            var events = await store.GetVerifiedEventIdsAsync(characterId, token);
+            var result = await authority!.ReadAccessAsync(context.Capabilities, context.Saved, history, events, token);
+            return result is not null && result.Revision == context.Saved.MutationRevision
+                ? result : new("unresolved");
+        }
+        catch (Exception e) when (e is RulesCoreGatewayException or NotSupportedException or InvalidOperationException
+            or ArgumentException or JsonException or FormatException or OverflowException)
+        { return new("unavailable"); }
+    }
+
     public async Task<NativeMagicOwnerResult> AcquireAsync(Guid characterId, NativeSpellAcquisitionIntent intent,
         CancellationToken token = default)
     {
@@ -128,6 +148,8 @@ public sealed class NativeMagicOwnerService(CharacterStateService states, IChara
         {
             var context = await LoadAsync(characterId, token);
             if (context is null || !context.Capabilities.Acquisition) return new("acquisition-unavailable");
+            if (intent.ExpectedRevision is long expected && expected != context.Saved.MutationRevision)
+                return new("conflict", Reason: "character-revision-changed");
             var history = await store.GetSpellAcquisitionReceiptsAsync(characterId, token);
             var accepted = await store.GetVerifiedEventIdsAsync(characterId, token);
             if (accepted.Contains(intent.EventId, StringComparer.Ordinal)) return new("conflict", Reason: "event-replayed");

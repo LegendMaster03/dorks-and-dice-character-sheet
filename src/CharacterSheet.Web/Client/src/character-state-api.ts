@@ -694,3 +694,38 @@ async function readApiError(response: Response, fallback: string): Promise<strin
         return fallback;
     }
 }
+
+export interface NativeMagicEntitlementResponse {
+    spellId: string; grantId: string; sourceId: string; occurrenceId: string;
+    castingAbility: string; level: number; compatibleMethods: number[];
+    paymentRoute: string; acquisitionEventId: string | null;
+    verbal: boolean; somatic: boolean; material: boolean;
+}
+export interface NativeMagicOpportunityResponse {
+    id: string; classId: string; occurrenceId: string; classLevel: number; operation: number;
+    maximumAccessLevel: number; category: number;
+    candidates: { spellId: string; level: number }[];
+    priorSelections: NativeMagicEntitlementResponse[];
+}
+export interface NativeMagicAccessResponse {
+    status: string; revision?: number; entitlements?: NativeMagicEntitlementResponse[];
+    opportunities?: NativeMagicOpportunityResponse[]; castingAvailable: boolean; reason?: string;
+}
+export interface NativeSpellAcquisitionRequest {
+    eventId: string; opportunityId: string; occurrenceId: string; spellId: string | null;
+    priorAcquisitionEventId: string | null; expectedRevision: number;
+}
+export async function loadVerifiedMagicAccess(environment: HostEnvironment, characterId: string,
+    fetcher: FetchLike = window.fetch.bind(window)): Promise<NativeMagicAccessResponse> {
+    const response = await fetcher(buildCharacterStateBackendUrl(environment, characterId, "magic/access"), {
+        credentials: "include", cache: "no-store"
+    });
+    if (!response.ok) throw new Error("Unable to load verified class spell access.");
+    return await response.json() as NativeMagicAccessResponse;
+}
+export async function acquireVerifiedSpell(environment: HostEnvironment, characterId: string,
+    intent: NativeSpellAcquisitionRequest, fetcher: FetchLike = window.fetch.bind(window)): Promise<CharacterStateResponse> {
+    return requestState(fetcher, buildCharacterStateBackendUrl(environment, characterId, "magic/acquisition"),
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(intent) },
+        "Unable to commit verified spell acquisition.");
+}

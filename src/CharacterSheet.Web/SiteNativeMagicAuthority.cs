@@ -26,6 +26,12 @@ public sealed class SiteNativeMagicAuthority(SiteNativeMagicPlanClient client,
         return caps is not null && caps.OwnerId == identity.OwnerId && caps.Fingerprint == identity.Fingerprint ? caps : null;
     }
 
+    public Task<NativeMagicAccessView?> ReadAccessAsync(NativeMagicOwnerCapabilities authority, CharacterStateView saved,
+        IReadOnlyList<CharacterSpellAcquisitionReceipt> history, IReadOnlyList<string> acceptedEventIds,
+        CancellationToken token) => source is not null && authority.Acquisition
+            ? source.ReadAccessAsync(authority, saved, history, acceptedEventIds, token)
+            : Task.FromResult<NativeMagicAccessView?>(null);
+
     public async Task<NativeAcquisitionAuthorityResult?> PlanAcquisitionAsync(NativeMagicOwnerCapabilities authority,
         CharacterStateView saved, NativeSpellAcquisitionIntent intent,
         IReadOnlyList<CharacterSpellAcquisitionReceipt> history, IReadOnlyList<string> acceptedEventIds,

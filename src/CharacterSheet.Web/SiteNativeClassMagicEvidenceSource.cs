@@ -54,6 +54,82 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
             revision = saved.MutationRevision, character = input.Character, state
         });
 
+    public async Task<NativeMagicAccessView?> ReadAccessAsync(NativeMagicOwnerCapabilities authority,
+        CharacterStateView saved, IReadOnlyList<CharacterSpellAcquisitionReceipt> history,
+        IReadOnlyList<string> acceptedEvents, CancellationToken token)
+    {
+        var loaded = await LoadAsync(authority, saved, history, acceptedEvents, token);
+        if (loaded is not { } data) return null;
+        var context = Context(authority, saved, data.Input, data.State);
+        var result = await client.PlanAsync(authority, saved, new("access", "access:" + Guid.NewGuid().ToString("D"),
+            new(Acquisition: context)), token);
+        if (result?["ownerId"]?.GetValue<string>() != authority.OwnerId ||
+            result["characterId"]?.GetValue<string>() != saved.CharacterId.ToString("D") ||
+            result["expectedRevision"]?.GetValue<long>() != saved.MutationRevision ||
+            result["fingerprint"]?.GetValue<string>() != authority.Fingerprint ||
+            result["entitlements"] is not JsonArray grants || result["opportunities"] is not JsonArray opportunities)
+            return null;
+        var entitlements = new List<NativeMagicEntitlementView>();
+        foreach (var grant in grants.OfType<JsonObject>())
+        {
+            if (grant["access"] is not JsonObject access || access["facts"] is not JsonObject facts ||
+                access["spellId"]?.GetValue<string>() is not { } spell ||
+                access["grantId"]?.GetValue<string>() is not { } grantId ||
+                access["sourceId"]?.GetValue<string>() is not { } sourceId ||
+                access["occurrenceId"]?.GetValue<string>() is not { } occurrence ||
+                access["castingAbility"]?.GetValue<string>() is not { } ability ||
+                facts["level"]?.GetValue<int>() is not int level ||
+                access["compatibleMethods"]?.Deserialize<int[]>(Wire) is not { } methods ||
+                grant["paymentRoute"]?.GetValue<string>() is not { } payment)
+                return null;
+            entitlements.Add(new(spell, grantId, sourceId, occurrence, ability, level, methods, payment,
+                grant["acquisitionEventId"]?.GetValue<string>(), facts["verbal"]?.GetValue<bool>() == true,
+                facts["somatic"]?.GetValue<bool>() == true, facts["material"]?.GetValue<bool>() == true));
+        }
+        // Candidate menus are read-only Core repertoires projected against
+        // verified decisions only. They are not extra opportunity grants.
+        var character = data.Input.Character.DeepClone().AsObject();
+        character["learnedSpellSelections"] = JsonSerializer.SerializeToNode(
+            CharacterSpellAcquisitionReceipt.Replay(history).Select(r => new {
+                occurrenceId = r.OccurrenceId.ToString("D"), spellId = r.SpellId }), Wire);
+        var preview = await core.PreviewNativeSpellcastingAsync(Element(new { character,
+            ordinaryProfile = data.Input.SelectedProfile, highTierMask = data.Input.Managed?.HighTierMask }), token);
+        if (preview["fingerprint"]?.GetValue<string>() != authority.Fingerprint ||
+            preview["rulesetId"]?.GetValue<string>() != "first-party-001" ||
+            preview["contractVersion"]?.GetValue<int>() != 1 ||
+            preview["result"]?["access"]?["classRepertoires"] is not JsonArray repertoires) return null;
+        var available = new List<NativeMagicOpportunityView>();
+        foreach (var opportunity in opportunities.OfType<JsonObject>())
+        {
+            if (!Guid.TryParseExact(opportunity["occurrenceId"]?.GetValue<string>(), "D", out var occurrence) ||
+                opportunity["classId"]?.GetValue<string>() is not { } classId ||
+                opportunity["classLevel"]?.GetValue<int>() is not int classLevel ||
+                opportunity["id"]?.GetValue<string>() is not { } id ||
+                opportunity["operation"]?.GetValue<int>() is not int op ||
+                opportunity["category"]?.GetValue<int>() is not int category ||
+                opportunity["maximumAccessLevel"]?.GetValue<int>() is not int max ||
+                opportunity["grantOccurrenceId"] is not null ||
+                !data.Earned.Any(e => e.OccurrenceId == occurrence && e.ClassId == classId && e.ClassLevel == classLevel)) continue;
+            var repertoire = repertoires.OfType<JsonObject>().SingleOrDefault(x => x["occurrenceId"]?.GetValue<string>() == occurrence.ToString("D"));
+            if (repertoire?["status"]?.GetValue<string>() != "resolved" ||
+                repertoire["eligibleCandidates"] is not JsonArray candidates) continue;
+            var scoped = entitlements.Where(e => e.OccurrenceId == occurrence.ToString("D") &&
+                e.AcquisitionEventId is not null).ToArray();
+            var eligible = candidates.OfType<JsonObject>().Where(c => c["spellId"]?.GetValue<string>() is not null &&
+                c["facts"]?["level"]?.GetValue<int>() is int tier && tier <= max && (tier == 0) == (category == 0) &&
+                !scoped.Any(e => e.SpellId == c["spellId"]?.GetValue<string>()))
+                .Select(c => new NativeMagicCandidateView(c["spellId"]!.GetValue<string>(),
+                    c["facts"]!["level"]!.GetValue<int>())).ToArray();
+            available.Add(new(id, classId, occurrence, classLevel, op, max, category,
+                eligible, scoped.Where(e => (e.Level == 0) == (category == 0)).ToArray()));
+        }
+        // Read-only results must not be published at a newer root revision.
+        var fresh = await states.GetAsync(saved.CharacterId, token);
+        return fresh?.MutationRevision == saved.MutationRevision
+            ? new("resolved", saved.MutationRevision, entitlements, available, authority.Casting)
+            : null;
+    }
+
     public async Task<NativeVerifiedMagicEvidence?> PrepareAcquisitionAsync(NativeMagicOwnerCapabilities authority,
         CharacterStateView saved, NativeSpellAcquisitionIntent intent,
         IReadOnlyList<CharacterSpellAcquisitionReceipt> history, IReadOnlyList<string> acceptedEvents,

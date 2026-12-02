@@ -1,0 +1,31 @@
+using CharacterSheet.Application.Characters;
+using Microsoft.AspNetCore.Mvc;
+
+namespace CharacterSheet.Web;
+
+public static class NativeMagicOwnerEndpoints
+{
+    public static void MapNativeMagicOwnerEndpoints(this WebApplication app)
+    {
+        app.MapGet("/api/characters/{characterId:guid}/state/magic/access", async (Guid characterId,
+            [FromServices] NativeMagicOwnerService service, HttpContext http, CancellationToken token) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await service.ReadAccessAsync(characterId, token));
+        });
+        app.MapPost("/api/characters/{characterId:guid}/state/magic/acquisition", async (Guid characterId,
+            NativeSpellAcquisitionIntent intent, [FromServices] NativeMagicOwnerService service,
+            CancellationToken token) =>
+        {
+            if (intent.ExpectedRevision is not >= 0) return Results.BadRequest(new { error = "An exact reviewed revision is required." });
+            var result = await service.AcquireAsync(characterId, intent, token);
+            return result.Status switch
+            {
+                "committed" => Results.Ok(result.State),
+                "conflict" => Results.Conflict(new { error = result.Reason ?? "Character state changed." }),
+                "invalid-request" => Results.BadRequest(new { error = result.Status }),
+                _ => Results.Json(new { error = result.Status, reason = result.Reason }, statusCode: 422)
+            };
+        });
+    }
+}

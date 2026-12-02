@@ -26,6 +26,9 @@ public interface INativeMagicVerifiedEvidenceSource
     bool AdvancementConfigured => true;
     Task<NativeMagicOwnerCapabilities?> GetCapabilitiesAsync(Guid characterId, string ownerId,
         string fingerprint, CancellationToken token);
+    Task<NativeMagicAccessView?> ReadAccessAsync(NativeMagicOwnerCapabilities authority, CharacterStateView saved,
+        IReadOnlyList<CharacterSpellAcquisitionReceipt> history, IReadOnlyList<string> acceptedEvents,
+        CancellationToken token) => Task.FromResult<NativeMagicAccessView?>(null);
     Task<NativeVerifiedMagicEvidence?> PrepareAcquisitionAsync(NativeMagicOwnerCapabilities authority,
         CharacterStateView saved, NativeSpellAcquisitionIntent intent,
         IReadOnlyList<CharacterSpellAcquisitionReceipt> history, IReadOnlyList<string> acceptedEvents,

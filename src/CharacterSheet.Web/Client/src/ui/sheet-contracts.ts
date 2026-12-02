@@ -101,6 +101,8 @@ export interface RulesInputCharacterHandlers {
 }
 
 export interface KnownSpellCharacterHandlers {
+    loadVerifiedAccess?(): Promise<import("../character-state-api.js").NativeMagicAccessResponse>;
+    acquireVerified?(intent: import("../character-state-api.js").NativeSpellAcquisitionRequest): Promise<boolean>;
     openChooser(): void;
     closeChooser(): void;
     search(query: string, offset?: number): void;

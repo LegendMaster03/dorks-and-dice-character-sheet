@@ -14,6 +14,7 @@ import type { NativeSpellPresentation } from "../../rules-core-native-api.js";
 import type { SpellcastingProfileView } from "../../ui/character-mechanics.js";
 import { renderSourceAttributions } from "../../ui/source-attribution.js";
 import type { KnownSpellCharacterHandlers } from "../../ui/sheet-contracts.js";
+import { renderVerifiedMagicAccess } from "./verified-magic-access.js";
 
 interface SpellEntry {
     key: string;
@@ -199,11 +200,13 @@ export function renderKnownSpellsSection(
         manage.setAttribute("data-spell-manage", "true");
         toolbar.append(manage);
     }
+    const verifiedAccess = renderVerifiedMagicAccess(handlers, editable && !pending);
+    if (verifiedAccess) toolbar.append(verifiedAccess);
     if (innateManagement) toolbar.append(innateManagement);
     (toolbarHost ?? section).append(toolbar);
     if (routine.spellChooser.kind === "open" && editable) section.append(renderSpellChooser(routine, handlers));
     section.append(createElement("p", "dd-routine-meta",
-        "Native acquisition and casting execution are unavailable. Manual spell records are reference entries, not verified entitlements."));
+        "Manual spell records are reference entries, not verified entitlements. Open Verified spell access to check current authority and earned acquisition opportunities."));
     if (routine.state.magicDisplay?.status === "unavailable")
         section.append(createInlineState("Saved magical provenance is unavailable.", "error"));
     const entries: SpellEntry[] = known.map(input => {
