@@ -36,6 +36,13 @@ public sealed class PostgresNativeMagicEstablishmentWriter(TimeProvider clock) :
             plan.InitialOrdinary is { } initial && (profiles.SingleOrDefault()?.TextValue ?? "spell-points") != initial.Profile)
             return false;
         var now = clock.GetUtcNow();
+        var proposals = root.RulesInputs.Where(r => r.Key.StartsWith("native-decision.", StringComparison.Ordinal)).ToArray();
+        if (proposals.Length > 0 && (plan.EarnedLevel.Decisions is null ||
+            proposals.Any(p => p.Kind != CharacterRulesInputKind.Choice ||
+                !p.Key.StartsWith("native-decision." + track.RuleConceptKey + ".", StringComparison.Ordinal))))
+            return false;
+        foreach (var proposal in proposals)
+            root.RemoveRulesInput(proposal.Kind, proposal.Key, now);
         if (plan.InitialOrdinary is { } ordinary)
             root.SetRulesInput(CharacterRulesInputKind.StringFact, CharacterOrdinaryCastingState.Key,
                 null, null, ordinary.Encode(), now);

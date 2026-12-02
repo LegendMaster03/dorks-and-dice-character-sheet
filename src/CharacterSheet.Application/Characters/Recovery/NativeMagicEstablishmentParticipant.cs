@@ -14,7 +14,9 @@ public sealed record NativeMagicEstablishmentPlan(Guid CharacterId, Guid Establi
     public bool Matches(Guid characterId, CharacterEstablishmentRequest request) =>
         CharacterId == characterId && EstablishmentRequestId == request.RequestId &&
         EarnedLevel is { ClassLevel: 1 } && EarnedLevel.EventId == EventId(request.RequestId) &&
-        EarnedLevel.ExpectedRevision == request.ExpectedCharacterRevision && EarnedLevel.Fingerprint == request.Fingerprint;
+        EarnedLevel.ExpectedRevision == request.ExpectedCharacterRevision && EarnedLevel.Fingerprint == request.Fingerprint &&
+        (EarnedLevel.Decisions is null || EarnedLevel.Decisions.RulesetId == request.RulesetId &&
+            EarnedLevel.Decisions.ExpectedOriginRevision == request.ExpectedOriginRevision);
     public static string EventId(Guid requestId) => "native-initial-class:" + requestId.ToString("D");
     public VerifiedEstablishmentParticipantPlan Participant() => new(ParticipantId,
         EarnedLevel.ExpectedRevision.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -41,4 +43,10 @@ public interface INativeMagicEstablishmentVerifier
     bool IsConfigured { get; }
     Task<NativeMagicEstablishmentPlan?> PlanInitialAsync(Guid characterId, CharacterEstablishmentRequest request,
         CharacterStateView saved, CancellationToken token);
+
+    Task<NativeMagicEstablishmentPlan?> PlanInitialWithDecisionsAsync(Guid characterId,
+        CharacterEstablishmentRequest request, CharacterStateView saved,
+        CharacterEarnedClassDecisions? decisions, CancellationToken token) =>
+        decisions is null ? PlanInitialAsync(characterId, request, saved, token)
+            : Task.FromResult<NativeMagicEstablishmentPlan?>(null);
 }

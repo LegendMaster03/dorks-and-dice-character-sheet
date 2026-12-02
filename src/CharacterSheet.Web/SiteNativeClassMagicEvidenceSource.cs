@@ -289,8 +289,13 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
         return new(op, new("ordinary", eventId, new(Ordinary: context, OrdinaryCommand: command)));
     }
 
-    public async Task<NativeMagicEstablishmentPlan?> PlanInitialAsync(Guid characterId,
-        CharacterEstablishmentRequest request, CharacterStateView saved, CancellationToken token)
+    public Task<NativeMagicEstablishmentPlan?> PlanInitialAsync(Guid characterId,
+        CharacterEstablishmentRequest request, CharacterStateView saved, CancellationToken token) =>
+        PlanInitialWithDecisionsAsync(characterId, request, saved, null, token);
+
+    public async Task<NativeMagicEstablishmentPlan?> PlanInitialWithDecisionsAsync(Guid characterId,
+        CharacterEstablishmentRequest request, CharacterStateView saved,
+        CharacterEarnedClassDecisions? decisions, CancellationToken token)
     {
         // The aggregate establishment provider has already independently
         // reviewed mandatory class choices, Origin and whole-character
@@ -310,7 +315,22 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
         var eventId = NativeMagicEstablishmentPlan.EventId(request.RequestId);
         if (accepted.Contains(eventId, StringComparer.Ordinal)) return null;
         var earned = new CharacterEarnedClassLevelReceipt(eventId, request.ExpectedCharacterRevision,
-            identity.Fingerprint, track.Id, track.RuleConceptKey, 1);
+            identity.Fingerprint, track.Id, track.RuleConceptKey, 1, decisions);
+        if (decisions is not null && (decisions.ExpectedOriginRevision != request.ExpectedOriginRevision ||
+            decisions.RulesetId != request.RulesetId)) return null;
+        _ = earned.Encode();
+        JsonObject? initialSpellState = null;
+        if (AcquisitionConfigured && OpenAccess is bool open)
+        {
+            initialSpellState = prospective.VerifiedSpellState(saved, [], accepted, open, []);
+            if (initialSpellState is null) return null;
+            if (decisions is not null)
+            {
+                initialSpellState = prospective.WithProspectiveMethodGrants(initialSpellState, decisions,
+                    track.RuleConceptKey, track.Id, 1);
+                if (initialSpellState is null) return null;
+            }
+        }
         var after = await PreviewAsync(prospective, identity.Fingerprint, token);
         if (after?["status"]?.GetValue<string>() == "resolved" && after["effectiveLevel"]?.GetValue<int>() == 0)
             return new(characterId, request.RequestId, earned, null);
@@ -325,7 +345,7 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
         var profile = prospective.SelectedProfile switch { "spell-points" => (int?)0, "spell-slots" => 1, _ => null };
         var context = Element(new { ownerId = identity.OwnerId, characterId = characterId.ToString("D"),
             revision = saved.MutationRevision, character = prospective.Character, hasManagedState = false,
-            profile, priorCharacter = prior, acceptedEventIds = accepted });
+            profile, priorCharacter = prior, spellState = initialSpellState, acceptedEventIds = accepted });
         var command = Element(new { eventId, expectedRevision = saved.MutationRevision,
             operation = 0, occurrenceId = track.Id.ToString("D") });
         var caps = new NativeMagicOwnerCapabilities(identity.OwnerId, identity.Fingerprint, false, false, false);
