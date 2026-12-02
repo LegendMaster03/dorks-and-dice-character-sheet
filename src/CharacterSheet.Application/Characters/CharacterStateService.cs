@@ -388,8 +388,6 @@ public sealed class CharacterStateService(
         CancellationToken cancellationToken = default)
     {
         RejectSystemOwnedRulesInput(kind, key);
-        if (string.Equals(kind?.Trim(), CharacterRulesInputKinds.KnownSpell, StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("Manual spell records are retired; use verified spell acquisition.");
         // The native owner-facing state API must not create new retired training
         // records. Deletion remains available for old records; the generic
         // storage model and historical profile contracts are not changed.
@@ -442,8 +440,8 @@ public sealed class CharacterStateService(
     // idempotency; accepting arbitrary client edits would permit re-granting.
     private static void RejectSystemOwnedRulesInput(string kind, string key)
     {
-        if (CharacterNativeHealthKeys.IsManaged(key) || CharacterNativeMagicKeys.IsManaged(key) ||
-            CharacterNativeMagicKeys.IsLearned(key))
+        if (string.Equals(kind?.Trim(), CharacterRulesInputKinds.KnownSpell, StringComparison.OrdinalIgnoreCase) ||
+            CharacterNativeHealthKeys.IsManaged(key) || CharacterNativeMagicKeys.IsManaged(key) || CharacterNativeMagicKeys.IsLearned(key))
             throw new ArgumentException("Managed native inputs require a verified transition.");
         if (string.Equals(kind, CharacterRulesInputKinds.BooleanFact,
                 StringComparison.OrdinalIgnoreCase) &&
