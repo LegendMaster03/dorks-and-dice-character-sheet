@@ -388,8 +388,7 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         var acquisitionEvidence = acquisition?.Receipt.Encode();
         if (acquisition is not null &&
             (acquisition.Receipt.ExpectedRevision != batch.ExpectedRevision ||
-             !events.Contains(acquisition.Receipt.EventId, StringComparer.Ordinal) ||
-             acquisition.Receipt.SpellId is null && acquisition.ExpectedNewDecisionExists))
+             !events.Contains(acquisition.Receipt.EventId, StringComparer.Ordinal)))
             throw new ArgumentException("Spell acquisition evidence must bind the same revision and event.", nameof(batch));
         var cast = batch.MagicCast;
         var castEvidence = cast?.Next.Encode();
@@ -597,9 +596,9 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         {
             var history = await GetSpellAcquisitionReceiptsAsync(characterId, cancellationToken);
             var active = CharacterSpellAcquisitionReceipt.Replay(history);
-            var scoped = root.RulesInputs.Where(row => CharacterNativeMagicKeys.IsLearned(row.Key)).ToArray();
-            if (scoped.Any(row => row.Kind != CharacterRulesInputKind.Choice ||
-                    row.TextValue != CharacterNativeMagicKeys.Selected ||
+            var scoped = root.RulesInputs.Where(row => row.Kind == CharacterRulesInputKind.KnownSpell || CharacterNativeMagicKeys.IsLearned(row.Key)).ToArray();
+            if (scoped.Length != active.Count || scoped.Any(row => row.Kind != CharacterRulesInputKind.KnownSpell ||
+                    row.TextValue is not null || row.IntegerValue is not null || row.BooleanValue is not null ||
                     !CharacterNativeMagicKeys.TryReadLearned(row.Key, out _, out _)) ||
                 active.Any(receipt => !scoped.Any(row => row.Key ==
                     CharacterNativeMagicKeys.Learned(receipt.OccurrenceId, receipt.SpellId!))))
@@ -609,7 +608,7 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
                 removedAcquisition = active.Single(row => row.EventId == prior);
             if (acquisition.Receipt.SpellId is { } spell &&
                 scoped.Any(row => row.Key == CharacterNativeMagicKeys.Learned(
-                    acquisition.Receipt.OccurrenceId, spell)) != acquisition.ExpectedNewDecisionExists)
+                    acquisition.Receipt.OccurrenceId, spell)))
                 throw new InvalidOperationException("The recorded spell decision changed since evaluation.");
         }
 
@@ -726,12 +725,12 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
                 root.SetRulesInput(CharacterRulesInputKind.StringFact, CharacterOrdinaryCastingState.Key,
                     null, null, nextCasting, changedAt);
             if (removedAcquisition is not null)
-                root.RemoveRulesInput(CharacterRulesInputKind.Choice,
+                root.RemoveRulesInput(CharacterRulesInputKind.KnownSpell,
                     CharacterNativeMagicKeys.Learned(removedAcquisition.OccurrenceId, removedAcquisition.SpellId!), changedAt);
             if (acquisition?.Receipt.SpellId is { } acquiredSpell)
-                root.SetRulesInput(CharacterRulesInputKind.Choice,
+                root.SetRulesInput(CharacterRulesInputKind.KnownSpell,
                     CharacterNativeMagicKeys.Learned(acquisition.Receipt.OccurrenceId, acquiredSpell),
-                    null, null, CharacterNativeMagicKeys.Selected, changedAt);
+                    null, null, null, changedAt);
             if (cast is not null)
             {
                 if (materials.Length > 0)
@@ -929,8 +928,8 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default)
     {
-        if (CharacterNativeHealthKeys.IsManaged(key) || CharacterNativeMagicKeys.IsManaged(key) ||
-            CharacterNativeMagicKeys.IsLearned(key))
+        if (kind == CharacterRulesInputKind.KnownSpell || CharacterNativeHealthKeys.IsManaged(key) ||
+            CharacterNativeMagicKeys.IsManaged(key) || CharacterNativeMagicKeys.IsLearned(key))
             throw new InvalidOperationException("Managed native inputs require a verified transition.");
         await using var ordinaryLock = CharacterOrdinaryCastingState.IsLegacyOrdinary(key) ||
             string.Equals(key?.Trim(), "spellcasting.resource-system", StringComparison.OrdinalIgnoreCase)
@@ -950,8 +949,8 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default)
     {
-        if (CharacterNativeHealthKeys.IsManaged(key) || CharacterNativeMagicKeys.IsManaged(key) ||
-            CharacterNativeMagicKeys.IsLearned(key))
+        if (kind == CharacterRulesInputKind.KnownSpell || CharacterNativeHealthKeys.IsManaged(key) ||
+            CharacterNativeMagicKeys.IsManaged(key) || CharacterNativeMagicKeys.IsLearned(key))
             throw new InvalidOperationException("Managed native inputs require a verified transition.");
         await using var ordinaryLock = CharacterOrdinaryCastingState.IsLegacyOrdinary(key) ||
             string.Equals(key?.Trim(), "spellcasting.resource-system", StringComparison.OrdinalIgnoreCase)

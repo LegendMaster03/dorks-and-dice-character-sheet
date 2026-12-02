@@ -88,7 +88,6 @@ public static class CharacterRulesProjectionRequestBuilder
         var competencyRanks = ToIntegerDictionary(ruleInputs, CharacterRulesInputKinds.CompetencyRank);
         var trainingKeys = ToFlagKeys(ruleInputs, CharacterRulesInputKinds.Training);
         var classSkillKeys = ToFlagKeys(ruleInputs, CharacterRulesInputKinds.ClassSkill);
-        var knownSpellConceptKeys = ToFlagKeys(ruleInputs, CharacterRulesInputKinds.KnownSpell);
         var integerFacts = ruleInputs
             .Where(value =>
                 value.Kind == CharacterRulesInputKinds.IntegerFact
@@ -144,7 +143,6 @@ public static class CharacterRulesProjectionRequestBuilder
             CompetencyRanks: NullIfEmpty(competencyRanks),
             TrainingKeys: trainingKeys.Length == 0 ? null : trainingKeys,
             ClassSkillKeys: classSkillKeys.Length == 0 ? null : classSkillKeys,
-            KnownSpellConceptKeys: knownSpellConceptKeys.Length == 0 ? null : knownSpellConceptKeys,
             Choices: choices.Length == 0 ? null : choices,
             Rolls: rolls.Length == 0 ? null : rolls,
             IntegerFacts: NullIfEmpty(integerFacts),

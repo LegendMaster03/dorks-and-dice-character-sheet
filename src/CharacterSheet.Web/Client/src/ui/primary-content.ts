@@ -47,13 +47,15 @@ export function renderPrimaryContent(
     // Only hide casting controls when the native projection expressly reports
     // no casting profiles and the Character has no recorded spells. An absent
     // projection means unknown, not an affirmative noncaster determination.
-    const hasRecordedSpells = routine.state?.rulesInputs
-        ?.some(input => input.kind === "knownSpell" ||
-            input.kind === "choice" && input.key.startsWith("native-spell.learned.")) === true;
+    const magic = routine.state?.magicDisplay;
+    const hasRecordedSpells = (magic?.acquisitions.length ?? 0) > 0 ||
+        routine.state?.rulesInputs?.some(input => input.kind === "knownSpell" &&
+            input.key.startsWith("native-spell.learned.")) === true;
+    const magicUnavailable = magic?.status === "unavailable";
     const castingExplicitlyAbsent =
         Array.isArray(mechanics?.spellcastingProfiles) &&
-        mechanics.spellcastingProfiles.length === 0 && !hasRecordedSpells &&
-        !(routine.state?.magicDisplay?.occurrences.length);
+        mechanics.spellcastingProfiles.length === 0 && !hasRecordedSpells && !magicUnavailable &&
+        !(magic?.occurrences.length);
     const visibleSections = SHEET_SECTIONS.filter(section =>
         section.id !== "spells" || !castingExplicitlyAbsent);
     const displayedSection = visibleSections.some(section =>
@@ -261,10 +263,11 @@ function sectionOverviewSummary(
             return `${actionSummary} · ${workflows}`;
         }
         case "spells": {
-            const knownSpells = routine.state?.rulesInputs
-                ?.filter(input => input.kind === "knownSpell").length;
+            const magic = routine.state?.magicDisplay;
+            const knownSpells = !magic || magic.status === "unavailable" ? undefined :
+                new Set(magic.acquisitions.map(value => value.spellId)).size;
             const profiles = mechanics?.spellcastingProfiles?.length;
-            return `${knownSpells === undefined ? "Recorded spells unavailable" : formatOverviewCount(knownSpells, "known spell")} · ${profiles === undefined ? "Casting profiles unavailable" : formatOverviewCount(profiles, "casting profile")}`;
+            return `${knownSpells === undefined ? "Acquired spells unavailable" : formatOverviewCount(knownSpells, "acquired spell")} · ${profiles === undefined ? "Casting profiles unavailable" : formatOverviewCount(profiles, "casting profile")}`;
         }
         case "inventory": {
             const entries = routine.state?.inventoryItemOccurrences.length ?? 0;

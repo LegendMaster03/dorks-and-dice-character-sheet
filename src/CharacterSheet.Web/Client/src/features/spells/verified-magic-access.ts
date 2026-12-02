@@ -1,11 +1,23 @@
 import { createButton, createElement, createInlineState } from "../../ui/components.js";
 import { bindFloatingCard, prepareFloatingCard } from "../../ui/floating-card.js";
+import type { NativeMagicOpportunityResponse } from "../../character-state-api.js";
 import type { KnownSpellCharacterHandlers } from "../../ui/sheet-contracts.js";
 import { renderVerifiedLocalCasting } from "./verified-local-casting.js";
 
 const methods = ["Component", "Vocal", "Inscribed", "Material", "Ritual"];
 const name = (id: string): string => id.replace(/^(spell|class)\./, "").replace(/[-.]/g, " ")
     .replace(/\b[a-z]/g, ch => ch.toUpperCase());
+
+/** Search only the opportunity candidates supplied by the verified Core-backed response. */
+export function filterAcquisitionCandidates(candidates: NativeMagicOpportunityResponse["candidates"], query: string):
+    NativeMagicOpportunityResponse["candidates"] {
+    const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return candidates.filter(spell => {
+        const searchable = [name(spell.spellId), spell.spellId, spell.level === 0 ? "cantrip" : "level " + spell.level]
+            .join(" ").toLowerCase();
+        return terms.every(term => searchable.includes(term));
+    });
+}
 
 /** Open on explicit user request; no per-render native authority traffic. */
 export function renderVerifiedMagicAccess(handlers: KnownSpellCharacterHandlers, editable: boolean): HTMLElement | null {
@@ -71,14 +83,28 @@ export function renderVerifiedMagicAccess(handlers: KnownSpellCharacterHandlers,
                     row.append(prior);
                 }
                 if (opportunity.operation !== 2) {
-                    candidate.append(option("", "Select eligible reference"));
-                    for (const spell of opportunity.candidates)
-                        candidate.append(option(spell.spellId, name(spell.spellId) + " · " + (spell.level === 0 ? "Cantrip" : spell.level)));
-                    row.append(candidate);
+                    const search = createElement("input", "dd-rule-chooser__input");
+                    search.type = "search";
+                    search.placeholder = "Search eligible spells";
+                    search.setAttribute("aria-label", "Search eligible spells");
+                    const matches = createElement("span", "dd-routine-meta");
+                    const refreshCandidates = (): void => {
+                        const selected = candidate.value;
+                        const eligible = filterAcquisitionCandidates(opportunity.candidates, search.value);
+                        candidate.replaceChildren(option("", "Select eligible spell"));
+                        for (const spell of eligible)
+                            candidate.append(option(spell.spellId, name(spell.spellId) + " · " +
+                                (spell.level === 0 ? "Cantrip" : "Level " + spell.level)));
+                        candidate.value = eligible.some(spell => spell.spellId === selected) ? selected : "";
+                        matches.textContent = eligible.length + " of " + opportunity.candidates.length + " eligible spells";
+                    };
+                    search.addEventListener("input", refreshCandidates);
+                    refreshCandidates();
+                    row.append(search, matches, candidate);
                 }
                 const status = createElement("p", "dd-routine-meta");
                 const commit = createButton("Commit selection", "dd-button dd-button--secondary", () => {
-                    if ((opportunity.operation !== 0 && !prior.value) || (opportunity.operation !== 2 && !candidate.value)) {
+                    if ((opportunity.operation !== 0 && !prior.value) || (opportunity.operation !== 2 && !opportunity.candidates.some(spell => spell.spellId === candidate.value))) {
                         status.textContent = "Select the required spell(s)."; return;
                     }
                     commit.disabled = true;

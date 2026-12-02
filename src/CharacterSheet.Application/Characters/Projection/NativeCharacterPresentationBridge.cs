@@ -613,8 +613,8 @@ public static class NativeCharacterPresentationBridge
                 .Where(id => id is not null && id.StartsWith("condition.", StringComparison.Ordinal)).Distinct().ToArray(),
             selectedOptions = nativeChoices.Ids,
             learnedSpellSelections = (state?.RulesInputs ?? [])
-                .Where(input => input.Kind == CharacterRulesInputKinds.Choice &&
-                    input.TextValue == CharacterNativeMagicKeys.Selected &&
+                .Where(input => input.Kind == CharacterRulesInputKinds.KnownSpell &&
+                    input.TextValue is null && input.IntegerValue is null && input.BooleanValue is null &&
                     CharacterNativeMagicKeys.TryReadLearned(input.Key, out _, out _))
                 .Select(input =>
                 {

@@ -88,6 +88,10 @@ public sealed class CharacterRulesInputState
         CharacterId = characterId;
         Kind = kind;
         Key = CharacterRulesInputKey.Normalize(key);
+        if (kind == CharacterRulesInputKind.KnownSpell
+            ? !CharacterNativeMagicKeys.TryReadLearned(Key, out _, out _)
+            : CharacterNativeMagicKeys.IsLearned(Key))
+            throw new ArgumentException("Acquired spell records require the KnownSpell kind and an exact source-scoped key.", nameof(key));
         ApplyValue(kind, integerValue, booleanValue, textValue);
         CreatedAt = createdAt;
         UpdatedAt = createdAt;

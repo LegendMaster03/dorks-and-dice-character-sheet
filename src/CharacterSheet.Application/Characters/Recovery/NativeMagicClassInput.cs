@@ -82,9 +82,10 @@ public sealed record NativeMagicClassInput(JsonObject Character, CharacterOrdina
                 x => x.Key[improvementPrefix.Length..], x => x.TextValue ??
                     throw new ArgumentException("Missing ability allocation."), StringComparer.Ordinal);
             var learned = new List<object>();
-            foreach (var choice in inputs.Where(x => CharacterNativeMagicKeys.IsLearned(x.Key)))
+            foreach (var choice in inputs.Where(x => x.Kind == CharacterRulesInputKinds.KnownSpell || CharacterNativeMagicKeys.IsLearned(x.Key)))
             {
-                if (choice.Kind != CharacterRulesInputKinds.Choice || choice.TextValue != CharacterNativeMagicKeys.Selected ||
+                if (choice.Kind != CharacterRulesInputKinds.KnownSpell || choice.TextValue is not null ||
+                    choice.IntegerValue is not null || choice.BooleanValue is not null ||
                     !CharacterNativeMagicKeys.TryReadLearned(choice.Key, out var source, out var spell)) return null;
                 learned.Add(new { occurrenceId = source.ToString("D"), spellId = spell });
             }
@@ -113,9 +114,12 @@ public sealed record NativeMagicClassInput(JsonObject Character, CharacterOrdina
                     !accepted.Contains(x.EventId, StringComparer.Ordinal) || x.GrantOccurrenceId is not null))
                 return null;
             var active = CharacterSpellAcquisitionReceipt.Replay(history);
-            if (active.Any(x => !(saved.RulesInputs ?? []).Any(r => r.Key ==
+            var scoped = (saved.RulesInputs ?? []).Where(r => r.Kind == CharacterRulesInputKinds.KnownSpell || CharacterNativeMagicKeys.IsLearned(r.Key)).ToArray();
+            if (scoped.Length != active.Count ||
+                active.Any(x => !scoped.Any(r => r.Key ==
                 CharacterNativeMagicKeys.Learned(x.OccurrenceId, x.SpellId!) &&
-                r.Kind == CharacterRulesInputKinds.Choice && r.TextValue == CharacterNativeMagicKeys.Selected))) return null;
+                r.Kind == CharacterRulesInputKinds.KnownSpell && r.TextValue is null &&
+                r.IntegerValue is null && r.BooleanValue is null))) return null;
             var methodGrants = ReadEarnedMethodGrants(saved, accepted, earned ?? []);
             if (methodGrants is null) return null;
             return JsonSerializer.SerializeToNode(new {
