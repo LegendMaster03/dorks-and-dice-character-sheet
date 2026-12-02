@@ -117,7 +117,7 @@ export function renderPrimaryContent(
     body.setAttribute("role", "region");
     body.setAttribute("aria-label", definition.label + " content");
     body.tabIndex = 0;
-    const character = routine.state?.characterId;
+    const character = routine.state?.characterId ?? builder.build?.characterId;
     if (character !== scrollCharacter) {
         scrollPositions.clear();
         scrollCharacter = character;
@@ -163,7 +163,8 @@ export function renderPrimaryContent(
                 readOnly,
                 mechanics?.features,
                 mechanics?.ruleChoices,
-                handlers.feats));
+                handlers.feats,
+                header));
             break;
         case "actions": {
             const presentation = createElement("div", "dd-action-workflows");

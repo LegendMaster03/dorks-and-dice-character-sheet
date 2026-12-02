@@ -658,7 +658,7 @@ test("Features and Traits keeps Feat occurrence identity internal while mutation
     assert.match(primaryContentSource, /renderFeaturesSection\([\s\S]*builder,[\s\S]*structuralEditing,[\s\S]*readOnly,[\s\S]*handlers\.feats/);
     assert.match(featuresSource, /data-feat-occurrence-id/);
     assert.doesNotMatch(featuresSource, /\`Occurrence \${occurrence\.id}\`/);
-    assert.match(featuresSource, /if \(editable\) \{[\s\S]*"Add Feat"/);
+    assert.match(featuresSource, /if \(editable\) \{[\s\S]*"Manage Feats"/);
     assert.match(featuresSource, /handlers\.remove\(occurrence\.id\)/);
     assert.match(featWorkflowSource, /searchNativeOptions\(environment, metadata, "feat", normalizedQuery, 100\)/);
     assert.match(featuresSource, /Other Features & Traits/);
