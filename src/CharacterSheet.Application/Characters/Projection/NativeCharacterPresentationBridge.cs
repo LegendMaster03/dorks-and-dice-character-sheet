@@ -762,11 +762,14 @@ public static class NativeCharacterPresentationBridge
                     input["currentResources"] = JsonSerializer.SerializeToNode(balances, JsonOptions);
                     castingRequest = JsonSerializer.SerializeToElement(input, JsonOptions);
                 }
+                var previewInput = new JsonObject
+                {
+                    ["character"] = JsonNode.Parse(castingRequest.GetRawText()),
+                    ["ordinaryProfile"] = profile
+                };
+                if (mask is int usageMask) previewInput["highTierMask"] = usageMask;
                 var preview = await gateway.PreviewNativeSpellcastingAsync(
-                    JsonSerializer.SerializeToElement(new
-                    {
-                        character = castingRequest, ordinaryProfile = profile, highTierMask = mask
-                    }, JsonOptions), cancellationToken);
+                    JsonSerializer.SerializeToElement(previewInput, JsonOptions), cancellationToken);
                 if (ReadText(preview, "rulesetId") != rulesetId ||
                     ReadText(preview, "fingerprint") != fingerprint ||
                     ReadInt(preview, "contractVersion") != 1 ||
@@ -779,7 +782,8 @@ public static class NativeCharacterPresentationBridge
                 if (managedMagicRows.Length > 0 &&
                     ReadText(ordinary, "status") == "resolved" &&
                     ordinary?["ordinary"] is JsonObject ordinaryState &&
-                    ReadText(ordinaryState, "status") == "resolved")
+                    NativeOrdinaryCastingPlanTranslator.MatchesProjection(
+                        CharacterOrdinaryCastingState.Decode(managedMagicRows[0].TextValue!), ordinaryState))
                     managedOrdinaryProjection = ordinaryState.DeepClone();
                 // Replace legacy ordinary projections rather than display two
                 // profiles. Preserve independent Pact/Sorcery resource controls.
