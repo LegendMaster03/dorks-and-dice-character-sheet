@@ -60,7 +60,7 @@ public static class CharacterRulesProjectionRequestBuilder
             .ToArray();
 
         var ruleInputs = (state?.RulesInputs ?? []).Where(input =>
-            !CharacterNativeHealthKeys.IsManaged(input.Key)).ToArray();
+            !CharacterNativeHealthKeys.IsManaged(input.Key) && !CharacterNativeMagicKeys.IsManaged(input.Key)).ToArray();
         var choices = ruleInputs
             .Where(value =>
                 value.Kind == CharacterRulesInputKinds.Choice
