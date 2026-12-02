@@ -96,6 +96,8 @@ public static class NativeOwnerShortRestPreparationBuilder
             var maximum = Int(values["hit-points.maximum"], "value")!.Value;
             if (state.CurrentHitPoints > maximum) return Fail("current-hp-exceeds-maximum");
             var saved = state.RulesInputs ?? [];
+            if (saved.Any(x => CharacterNativeMagicKeys.IsManaged(x.Key)))
+                return Fail("managed-casting-rest-composition-required");
             if (saved.Any(x => CharacterNativeHealthKeys.IsLegacyDice(x.Key) ||
                 CharacterNativeHealthKeys.IsLegacyTemporary(x.Key)))
                 return Fail("health-migration-required");
