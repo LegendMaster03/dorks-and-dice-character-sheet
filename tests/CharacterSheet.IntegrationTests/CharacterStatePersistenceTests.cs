@@ -298,14 +298,9 @@ public sealed class CharacterStatePersistenceTests
                 null,
                 null,
                 DateTimeOffset.UtcNow.AddSeconds(3));
-            await stateStore.SetRulesInputAsync(
-                characterId,
-                CharacterRulesInputKind.KnownSpell,
-                "spell.magic-missile",
-                null,
-                null,
-                null,
-                DateTimeOffset.UtcNow.AddSeconds(4));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => stateStore.SetRulesInputAsync(
+                characterId, CharacterRulesInputKind.KnownSpell, "spell.magic-missile",
+                null, null, null, DateTimeOffset.UtcNow.AddSeconds(4)));
             await stateStore.SetHitPointGainAsync(
                 characterId,
                 classId,
@@ -335,10 +330,7 @@ public sealed class CharacterStatePersistenceTests
                 value => value.Kind == CharacterRulesInputKind.Resource
                     && value.Key == "resource.spell-points"
                     && value.IntegerValue == 11);
-            Assert.Contains(
-                state.RulesInputs,
-                value => value.Kind == CharacterRulesInputKind.KnownSpell
-                    && value.Key == "spell.magic-missile");
+            Assert.DoesNotContain(state.RulesInputs, value => value.Kind == CharacterRulesInputKind.KnownSpell);
             Assert.Collection(
                 state.HitPointGains.OrderBy(value => value.ClassLevel),
                 value =>
