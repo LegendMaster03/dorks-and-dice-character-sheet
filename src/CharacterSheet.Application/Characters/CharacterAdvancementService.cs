@@ -269,7 +269,7 @@ public sealed class CharacterAdvancementService(
         // still fail closed until they have native option identities.
         if (request.SelectedOptions is { Count: > 64 } ||
             request.SelectedOptions?.Any(pair =>
-                !IsSupportedOptionSlot(pair.Key, pair.Value) || string.IsNullOrWhiteSpace(pair.Value) ||
+                !IsWellFormedOptionSlot(pair.Key, pair.Value) || string.IsNullOrWhiteSpace(pair.Value) ||
                 pair.Value.Length > 160 || pair.Value != pair.Value.Trim()) == true)
             throw new ArgumentException("Invalid native option selections.");
         if (request.SelectedOptions is { Count: > 0 })
@@ -486,29 +486,59 @@ public sealed class CharacterAdvancementService(
                 !acceptedImprovements.Contains(pair.Key)) == true)
                 blockers.Add(new RulesCoreCharacterProjectionConflictView("native-asi-invalid", "native-choice",
                     "Select a valid allocation for an earned ability score improvement.", [], [classId]));
-            if (classId == "class.warlock")
-                displayChoices.AddRange(await LoadWarlockChoicesAsync(
-                    state, rulesetId, fingerprint, requiredNames, proposedInput, cancellationToken));
-            var subclassSlot = "native-option." + classId + ".subclass";
-            var savedSubclass = state?.RulesInputs?.FirstOrDefault(input =>
-                input.Kind == CharacterRulesInputKinds.Choice && input.Key == subclassSlot)?.TextValue;
-            if (requiredNames.Contains("advancement." + classId + ".subclass", StringComparer.Ordinal) ||
-                savedSubclass is not null)
+            if (projected["classOptionGroups"] is JsonArray groups)
             {
-                var subclass = await LoadSubclassChoiceAsync(classId, subclassSlot, savedSubclass,
-                    rulesetId, fingerprint, proposedInput, cancellationToken);
-                displayChoices.Add(subclass);
-                if (subclass.Options.All(option => option.EligibilityStatus != "eligible"))
+                var choices = await LoadNativeClassChoicesAsync(groups, state, classId,
+                    selected?.Id.ToString("D") ?? "prospective-class", targetLevel,
+                    proposedInput, cancellationToken);
+                displayChoices.AddRange(choices);
+                foreach (var choice in choices.Where(c => c.State is "required" or "invalid"))
                     blockers.Add(new RulesCoreCharacterProjectionConflictView(
-                        "native-subclass-unavailable", "native-choice",
-                        "No eligible published native subclass is available for " + className + " at this level.",
+                        choice.ChoiceKey, "native-choice",
+                        choice.State == "required" ? "Resolve the mandatory native advancement choice: " + choice.DisplayName
+                            : "The selected native option is not eligible.",
                         [], [classId]));
-                // A saved subclass must belong to this slot, not another class.
-                if (savedSubclass is not null && !subclass.Options.Any(option =>
-                    option.Value == savedSubclass && option.EligibilityStatus == "eligible"))
+                // A structurally valid client key is not authority. Each
+                // submitted option must occupy a group/slot actually returned
+                // by Core for this exact prospective class occurrence.
+                if (request.SelectedOptions?.Any(pair =>
+                    pair.Key.StartsWith(NativeCharacterOptionSelections.SlotPrefix, StringComparison.Ordinal) &&
+                    !choices.Any(c => c.ChoiceKey == pair.Key && c.SelectedValue == pair.Value &&
+                        c.State == "resolved")) == true)
                     blockers.Add(new RulesCoreCharacterProjectionConflictView(
-                        "native-subclass-invalid", "native-choice",
-                        "The selected subclass does not belong to this class or is not eligible.", [], [classId]));
+                        "native-option-slot-invalid", "native-choice",
+                        "The selection does not match a resolved native choice slot.", [], [classId]));
+            }
+            else
+            {
+                // Temporary compatibility with older Core projections. Do not
+                // accept new group keys without a structured Core response.
+                if (request.SelectedOptions?.Any(pair => !IsSupportedOptionSlot(pair.Key, pair.Value)) == true)
+                    throw new ArgumentException("Invalid legacy native option selections.");
+                if (classId == "class.warlock")
+                    displayChoices.AddRange(await LoadWarlockChoicesAsync(
+                        state, rulesetId, fingerprint, requiredNames, proposedInput, cancellationToken));
+                var subclassSlot = "native-option." + classId + ".subclass";
+                var savedSubclass = state?.RulesInputs?.FirstOrDefault(input =>
+                    input.Kind == CharacterRulesInputKinds.Choice && input.Key == subclassSlot)?.TextValue;
+                if (requiredNames.Contains("advancement." + classId + ".subclass", StringComparer.Ordinal) ||
+                    savedSubclass is not null)
+                {
+                    var subclass = await LoadSubclassChoiceAsync(classId, subclassSlot, savedSubclass,
+                        rulesetId, fingerprint, proposedInput, cancellationToken);
+                    displayChoices.Add(subclass);
+                    if (subclass.Options.All(option => option.EligibilityStatus != "eligible"))
+                        blockers.Add(new RulesCoreCharacterProjectionConflictView(
+                            "native-subclass-unavailable", "native-choice",
+                            "No eligible published native subclass is available for " + className + " at this level.",
+                            [], [classId]));
+                    // A saved subclass must belong to this slot, not another class.
+                    if (savedSubclass is not null && !subclass.Options.Any(option =>
+                        option.Value == savedSubclass && option.EligibilityStatus == "eligible"))
+                        blockers.Add(new RulesCoreCharacterProjectionConflictView(
+                            "native-subclass-invalid", "native-choice",
+                            "The selected subclass does not belong to this class or is not eligible.", [], [classId]));
+                }
             }
             // A class-level eligibility result alone does not validate selected
             // option prerequisites. Evaluate each option as a prospective choice
@@ -576,6 +606,109 @@ public sealed class CharacterAdvancementService(
             RequiredChoices: displayChoices,
             BlockingConflicts: blockers,
             Changes: changes, NativeFingerprint: fingerprint);
+    }
+
+    private async Task<IReadOnlyList<RulesCoreCharacterChoiceView>> LoadNativeClassChoicesAsync(
+        JsonArray groups, CharacterStateView? state, string classId, string occurrenceId,
+        int targetLevel, JsonElement proposedInput, CancellationToken cancellationToken)
+    {
+        var prefix = NativeCharacterOptionSelections.SlotPrefix + classId + ".";
+        var saved = (state?.RulesInputs ?? []).Where(input =>
+            input.Kind == CharacterRulesInputKinds.Choice && input.Key.StartsWith(prefix, StringComparison.Ordinal))
+            .ToDictionary(input => input.Key, input => input.TextValue, StringComparer.Ordinal);
+        var slots = new List<(string Group, string Kind, string Key, string Label)>();
+        var candidates = new Dictionary<string, IReadOnlyList<RulesCoreCharacterChoiceOptionView>>(StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var group in groups.Where(group => Text(group, "classId") == classId))
+        {
+            var groupKey = Text(group, "groupKey");
+            var name = Text(group, "displayName");
+            var kind = Text(group, "optionKind");
+            var mode = Text(group, "slotMode");
+            if (Text(group, "occurrenceId") != occurrenceId || ReadInt(group, "classLevel") != targetLevel ||
+                string.IsNullOrWhiteSpace(groupKey) || groupKey.Length > 80 ||
+                !groupKey.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-') ||
+                !seen.Add(groupKey) || string.IsNullOrWhiteSpace(name) ||
+                string.IsNullOrWhiteSpace(kind) || mode is not ("single" or "numbered") ||
+                ReadInt(group, "openSlots") is not int open || open is < 0 or > 64 ||
+                group?["selectedValues"] is not JsonArray selectedValues || group["options"] is not JsonArray options ||
+                options.Count > 5000)
+                throw new RulesCoreGatewayException("Native class option group is inconsistent.");
+            var available = options.Select(option =>
+            {
+                var value = Text(option, "value");
+                var display = Text(option, "displayName");
+                if (string.IsNullOrWhiteSpace(value) || string.IsNullOrWhiteSpace(display) ||
+                    value.Length > 160)
+                    throw new RulesCoreGatewayException("Native class option is inconsistent.");
+                return new RulesCoreCharacterChoiceOptionView(value, display, value);
+            }).ToArray();
+            if (available.Select(option => option.Value).Distinct(StringComparer.Ordinal).Count() != available.Length)
+                throw new RulesCoreGatewayException("Duplicate native class option.");
+            candidates.Add(groupKey, available);
+
+            var key = prefix + groupKey;
+            if (key.Length > 156)
+                throw new RulesCoreGatewayException("Native class option key exceeds the transport bound.");
+            bool NumberedSlot(string slot)
+            {
+                var start = key + ".";
+                return slot.StartsWith(start, StringComparison.Ordinal) &&
+                    int.TryParse(slot[start.Length..], out var n) && n is >= 1 and <= 64 &&
+                    slot == start + n;
+            }
+            var used = saved.Keys.Where(k => mode == "single" ? k == key : NumberedSlot(k))
+                .OrderBy(k => k, StringComparer.Ordinal).ToArray();
+            var reported = selectedValues.Select(v => v?.GetValue<string>()).ToArray();
+            if (reported.Any(string.IsNullOrWhiteSpace) ||
+                !reported.OrderBy(v => v, StringComparer.Ordinal)
+                    .SequenceEqual(used.Select(k => saved[k]).OrderBy(v => v, StringComparer.Ordinal), StringComparer.Ordinal) ||
+                mode == "single" && (open > 1 || open + used.Length > 1) ||
+                mode == "numbered" && open + used.Length > 64)
+                throw new ArgumentException("Native class option selection does not match its slot group.");
+            if (mode == "single")
+            {
+                if (open == 1 || used.Length == 1) slots.Add((groupKey, kind, key, name));
+                continue;
+            }
+            foreach (var occupied in used)
+                slots.Add((groupKey, kind, occupied, name));
+            for (var n = 1; open > 0 && n <= 64; n++)
+            {
+                var numbered = key + "." + n;
+                if (saved.ContainsKey(numbered)) continue;
+                slots.Add((groupKey, kind, numbered, name + " " + n));
+                open--;
+            }
+        }
+        if (saved.Keys.Any(key => !slots.Any(slot => slot.Key == key)))
+            throw new ArgumentException("A saved or proposed option does not belong to a native class option group.");
+
+        var outcomes = new Dictionary<(string Candidate, string? Replaced), NativeCharacterOptionSelections.Eligibility>();
+        foreach (var group in slots.GroupBy(slot => saved.GetValueOrDefault(slot.Key)))
+        {
+            var ids = group.SelectMany(slot => candidates[slot.Group])
+                .Select(option => option.Value).Distinct(StringComparer.Ordinal);
+            var result = await NativeCharacterOptionSelections.EvaluateBatchAsync(native,
+                proposedInput, ids, group.Key, cancellationToken);
+            foreach (var (candidate, outcome) in result)
+                outcomes.Add((candidate, group.Key), outcome);
+        }
+        var provenance = new RulesCoreCharacterMechanicProvenanceView([], [], []);
+        return slots.Select(slot =>
+        {
+            var selected = saved.GetValueOrDefault(slot.Key);
+            var options = candidates[slot.Group].Select(option =>
+            {
+                var outcome = outcomes[(option.Value, selected)];
+                return option with { EligibilityStatus = outcome.Status, EligibilityRequirements = outcome.Requirements };
+            }).ToArray();
+            return new RulesCoreCharacterChoiceView(slot.Key, classId, slot.Label, slot.Kind,
+                selected is null ? "required" :
+                    options.Any(option => option.Value == selected && option.EligibilityStatus == "eligible")
+                        ? "resolved" : "invalid",
+                options, selected, classId, provenance);
+        }).ToArray();
     }
 
     private async Task<RulesCoreCharacterChoiceView> LoadSubclassChoiceAsync(
@@ -709,6 +842,12 @@ public sealed class CharacterAdvancementService(
         }
         return choices;
     }
+
+    private static bool IsWellFormedOptionSlot(string key, string? value) =>
+        key.StartsWith("native-asi.", StringComparison.Ordinal)
+            ? IsSupportedOptionSlot(key, value)
+            : key.StartsWith("native-option.class.", StringComparison.Ordinal) && key.Length <= 160 &&
+                key.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '.' or '-' or '_');
 
     private static bool IsSupportedOptionSlot(string key, string? value)
     {
