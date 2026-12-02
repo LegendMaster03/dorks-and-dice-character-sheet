@@ -944,6 +944,23 @@ def run_browser():
             row = panel.locator('[data-feature-key]').filter(has_text="Urban Navigation").first
             expect(row).to_be_visible(timeout=45000)
             expect(panel.locator('[data-feature-group="life"]')).to_be_visible()
+            # Hidden preceding categories must not contribute top separators
+            # or padding. Check actual computed CSS, not only DOM visibility.
+            all_groups = panel.locator('[data-feature-group]:visible')
+            assert all_groups.count() >= 2
+            assert all_groups.first.evaluate("(el) => getComputedStyle(el).borderTopWidth") == "0px"
+            assert all_groups.nth(1).evaluate("(el) => getComputedStyle(el).borderTopWidth") == "1px"
+            for category in all_groups.evaluate_all("(els) => els.map(el => el.getAttribute('data-feature-group'))"):
+                panel.locator('[data-feature-filter="' + category + '"]').click()
+                expect(all_groups).to_have_count(1)
+                assert all_groups.first.evaluate("(el) => getComputedStyle(el).borderTopWidth") == "0px", category
+                assert all_groups.first.evaluate("(el) => getComputedStyle(el).paddingTop") == "0px", category
+            panel.locator('[data-feature-filter="all"]').click()
+            search.fill("Urban Navigation")
+            expect(all_groups).to_have_count(1)
+            assert all_groups.first.evaluate("(el) => getComputedStyle(el).borderTopWidth") == "0px"
+            search.fill("")
+            event("feature-separators-only-between-visible-categories", True)
             # Make the overflow deterministic without fake records or fabricated
             # character grants. The height setting must be honored by the real UI.
             # Use a document-level setting so replacement of the panel during
