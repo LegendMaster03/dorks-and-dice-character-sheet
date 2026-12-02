@@ -8,7 +8,12 @@ using RulesCore.Host;
 using RulesCore.Mechanics;
 
 // Actual integrated Core implementation and actual Sheet translators.
-// Synthetic reviewed catalog/evidence only: no production source promotion.
+// Both a synthetic spell fixture and an actual published spell are exercised.
+// The ordinary class and gameplay evidence remain synthetic: no production source promotion.
+var published = args.Length == 2 && args[1] == "published";
+var spellId = published ? "spell.cure-wounds" : "spell.false-life";
+var definitionId = published ? "effect.cure-wounds.srd52.v1" : "effect.false-life.srd52.v1";
+var page = published ? 121 : 129;
 var root = Path.Combine(Path.GetTempPath(), "native-magic-execution-probe-" + Guid.NewGuid().ToString("N"));
 try
 {
@@ -34,6 +39,17 @@ try
            "components":{"v":true},"time":[{"number":1,"unit":"action"}]}
         ]
         """);
+    if (published)
+    {
+        var path = Path.Combine(args[0], "first-party-001", "native", "spells", "srd-52-051-075.json");
+        var spells = JsonNode.Parse(File.ReadAllText(path))!.AsArray();
+        var real = spells.Single(x => x?["id"]?.GetValue<string>() == spellId)!;
+        var fixturePath = Path.Combine(native, "fixture.json");
+        var fixture = JsonNode.Parse(File.ReadAllText(fixturePath))!.AsArray();
+        fixture[0]!["definition"]!["spellcasting"]!["spellIds"] = new JsonArray(JsonValue.Create(spellId));
+        fixture[1] = real.DeepClone();
+        File.WriteAllText(fixturePath, fixture.ToJsonString());
+    }
     var catalog = NativeCatalogLoader.Load(NativeRulesetLayout.Resolve(root, "first-party-001"));
     var actor = Guid.NewGuid();
     var owner = actor.ToString("D");
@@ -87,23 +103,23 @@ try
     var opportunity = access.Opportunities.Single();
     var acquired = Plan<NativeSpellAcquisitionResult>(Envelope("learn", "acquisition", 7) with {
         Acquisition = current, AcquisitionCommand = new("learn", 7, opportunity.Id, occurrence,
-            NativeSpellAcquisitionOperation.Acquire, "spell.false-life") });
+            NativeSpellAcquisitionOperation.Acquire, spellId) });
     Check(acquired.Status == "resolved", "actual acquisition: " + acquired.Reason);
     var receipt = new CharacterSpellAcquisitionReceipt("learn", 7, fingerprint, "class.fixture",
-        occurrenceId, opportunity.Id, 1, "spell.false-life", GrantSourceId: opportunity.GrantSourceId,
+        occurrenceId, opportunity.Id, 1, spellId, GrantSourceId: opportunity.GrantSourceId,
         GrantOccurrenceId: opportunity.GrantOccurrenceId);
     var acquisitionBatch = NativeSpellAcquisitionPlanTranslator.Translate(saved, owner, receipt, [], [], Node(acquired));
     Check(acquisitionBatch?.SpellAcquisition?.Receipt == receipt, "actual A result translation");
     saved = saved with { MutationRevision = 8, RulesInputs = saved.RulesInputs!.Append(
         new CharacterRulesInputStateView(Guid.NewGuid(), CharacterRulesInputKinds.Choice,
-            CharacterNativeMagicKeys.Learned(occurrenceId, "spell.false-life"), null, null,
+            CharacterNativeMagicKeys.Learned(occurrenceId, spellId), null, null,
             "selected", timestamp, timestamp)).ToArray() };
     current = current with { Revision = 8, State = acquired.Next!,
         Character = character with { LearnedSpellSelections = acquired.NextDecisions } };
     var grant = Plan<NativeVerifiedSpellAccessResult>(Envelope("read-next", "access", 8) with
         { Acquisition = current }).Entitlements.Single().Grant!;
     var identity = new NativeCastingIdentity(caster, "cast", ruleset, fingerprint, grant.GrantId,
-        occurrence, "spell.false-life", "base", NativeCastingMethod.Component, 1, 0, caster, null,
+        occurrence, spellId, "base", NativeCastingMethod.Component, 1, 0, caster, null,
         NativeCastingPaymentRoute.Ordinary);
     var sheetIdentity = Node(identity).Deserialize<CharacterMagicCastIdentity>(wire)!;
     var ordinary = NativeCharacterOrdinaryCasting.Project(catalog, current.Character,
@@ -112,16 +128,17 @@ try
         new(request, request.ExpectedRevision, grant,
             new(Action: NativeCastingGate.Allowed, ConditionsAndOtherRequirements: NativeCastingGate.Allowed,
                 Target: NativeCastingGate.Allowed, TierAndPaymentRoute: NativeCastingGate.Allowed,
-                VocalCapability: NativeCastingGate.Allowed, Completion: NativeCastingGate.Allowed,
+                VocalCapability: NativeCastingGate.Allowed, GestureCapability: NativeCastingGate.Allowed, Completion: NativeCastingGate.Allowed,
                 EffectHandoff: NativeCastingGate.Allowed),
             prior, "action", "payment", ordinary,
             ActionBudget: new("action", caster, "cast", null, request.ExpectedRevision, "action", 1),
-            ConditionIds: []);
+            Physical: published ? new(GestureManipulatorId: "hand") : null, ConditionIds: []);
     var initiate = new NativeCastingRequest(identity, 8, NativeCastingPhase.Initiate);
     var begun = Plan<NativeLocalMagicCastPlan>(Envelope("cast", "casting", 8) with
-        { Acquisition = current, Casting = CastingEvidence(initiate), ReviewedDefinitionId = "effect.false-life.srd52.v1" });
+        { Acquisition = current, Casting = CastingEvidence(initiate), ReviewedDefinitionId = definitionId });
     Check(begun.Status == "resolved" && begun.Casting is not null, "actual initiation: " + begun.Reason);
-    Check(begun.RollPreview is { DiceCount: 2, Faces: 4, TemporaryHitPoints: true }, "actual Core roll requirements");
+    Check(begun.RollPreview is { DiceCount: 2 } roll && roll.Faces == (published ? 8 : 4) &&
+        roll.TemporaryHitPoints == !published, "actual Core roll requirements");
     var start = NativeCastingTransitionTranslator.Translate(saved, fingerprint,
         new(sheetIdentity, 8, 1, null), Node(begun.Casting!));
     Check(start.Batch?.MagicCast is not null && start.Batch.OrdinaryCasting is null, "actual B initiation translation");
@@ -129,11 +146,11 @@ try
     var complete = new NativeCastingRequest(identity, 9, NativeCastingPhase.Complete);
     current = current with { Revision = 9 };
     saved = saved with { MutationRevision = 9 };
-    var target = new NativeMagicTarget(caster, NativeMagicTargetKind.Self,
+    var target = new NativeMagicTarget(caster, published ? NativeMagicTargetKind.Creature : NativeMagicTargetKind.Self,
         new(caster, 9, 20, 8, null, false, false, []),
         false, null, [], null, null, null, NativeMagicResistance.None,
-        new Dictionary<string, IReadOnlyList<int>> { ["temporary-hp"] = [2, 3] });
-    var effect = new NativeLocalMagicEffectEvidence("effect.false-life.srd52.v1", 5, 13, target);
+        new Dictionary<string, IReadOnlyList<int>> { [published ? "heal" : "temporary-hp"] = [2, 3] });
+    var effect = new NativeLocalMagicEffectEvidence(definitionId, 5, 13, target);
     var resolved = Plan<NativeLocalMagicCastPlan>(Envelope("cast", "casting", 9) with
         { Acquisition = current, Casting = CastingEvidence(complete, begun.Casting!.NextEvent), Effect = effect,
         ReviewedDefinitionId = effect.DefinitionId });
@@ -141,12 +158,13 @@ try
         "actual staged completion: " + resolved.Reason);
     var context = Node(resolved.Casting!.Context!).Deserialize<CharacterMagicCastContext>(wire)!;
     var outcome = NativeLocalMagicEffectTranslator.Translate(saved, context, effect.DefinitionId,
-        "srd-5.2.1", 129, Node(resolved.Effect!), Node(target.Health!));
+        "srd-5.2.1", page, Node(resolved.Effect!), Node(target.Health!));
     Check(outcome is not null, "actual C effect translation");
     var completed = NativeCastingTransitionTranslator.Translate(saved, fingerprint,
         new(sheetIdentity, 9, 2, prior), Node(resolved.Casting!), outcome);
     Check(completed.Batch?.OrdinaryCasting?.Next.Points == 2 &&
-        completed.Batch.HealthInputs?.Count == 2 && completed.Batch.MagicCast is not null,
+        (published ? completed.Batch.Mutations.Single().Value == 16 :
+            completed.Batch.HealthInputs?.Count == 2) && completed.Batch.MagicCast is not null,
         "actual B/C atomic batch: " + completed.Reason);
     Check(NativeCastingTransitionTranslator.Translate(saved, fingerprint,
         new(sheetIdentity, 9, 2, prior), Node(resolved.Casting!), null).Batch is null,
@@ -164,7 +182,9 @@ try
     var lifecycleBatch = NativeMagicLifecyclePlanTranslator.Translate(saved, fingerprint, null, scopeView,
         [new(commandView, Node(lifecycleResult))]);
     Check(lifecycleBatch.Batch?.MagicLifecycle?.Next.Tick == 20, "actual D digest/translation: " + lifecycleBatch.Reason);
-    Console.WriteLine("PASS: exact signed A acquisition/access, staged B/C payment and temporary HP, D scope transition; Sheet translators consume actual Core output.");
+    Console.WriteLine("PASS: exact signed A acquisition/access, staged B/C payment and " +
+        (published ? "published Cure Wounds" : "fixture temporary HP") +
+        ", D scope transition; Sheet translators consume actual Core output.");
 }
 finally { Directory.Delete(root, recursive: true); }
 

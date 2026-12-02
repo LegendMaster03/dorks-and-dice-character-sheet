@@ -1,4 +1,5 @@
 using CharacterSheet.Application.Lifecycle;
+using CharacterSheet.Application.Persistence;
 using CharacterSheet.Domain.Characters;
 using CharacterSheet.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -768,6 +769,82 @@ public sealed class CharacterStatePersistenceTests
         var fresh = new PostgresCharacterStateStore(freshDb);
         Assert.Equal(completed, await fresh.GetMagicCastAsync(characterId, identity.EventId));
         Assert.Contains("effect-1", await fresh.GetVerifiedEventIdsAsync(characterId));
+    }
+
+    [Fact]
+    public async Task LocalTableCastRetainsRollAndActorEvidenceAndCannotBeCompletedWithoutIt()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = database.CreateOptions();
+        var id = Guid.NewGuid();
+        var actor = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var fp = new string('a', 64);
+        await using var db = new CharacterSheetDbContext(options);
+        await db.Database.MigrateAsync();
+        await new PostgresCharacterSheetStore(db).GetOrCreateAsync(id);
+        await new PostgresCharacterOriginDraftStore(db).SaveAsync(id, "first-party-001", fp, "{}", 0, now);
+        var origin = await new PostgresCharacterAuthorizedOriginStore(db).CommitVerifiedAsync(
+            new(id, "first-party-001", fp, "{}", 0, 1, "origin-fixture",
+                "rule.native-origination", "biological", "first-party", "fixture:verified", now));
+        Assert.Equal(AuthorizedOriginStoreStatus.Applied, origin.Status);
+        var store = new PostgresCharacterStateStore(db);
+        await store.SetCurrentHitPointsAsync(id, 8, now);
+        var initial = new CharacterOrdinaryCastingState("spell-points", 7, 0);
+        var root = (await store.GetAsync(id))!;
+        root = (await store.CommitVerifiedIntegerBatchAsync(id,
+            new(root.MutationRevision, ["initial"], [], OrdinaryCasting: new(null, initial)), now))!;
+        var identity = new CharacterMagicCastIdentity(id.ToString("D"), "cast",
+            "first-party-001", fp, "grant", Guid.NewGuid().ToString("D"),
+            "spell.cure-wounds", "base", 0, 1, 0, id.ToString("D"), null, 0);
+        var context = new CharacterMagicCastContext(identity, "class.fixture", "wisdom", 1, 1, new("action", 1, 0));
+        var begun = new CharacterMagicCastEvent(context, CharacterMagicCastState.Initiated,
+            root.MutationRevision, "table-action", "table-payment");
+        var spec = new CharacterMagicRollRequirement("effect.cure-wounds.srd52.v1", "srd-5.2.1", 121, "heal", 2, 8, false);
+        var facts = new CharacterMagicTableFacts(true, true, true, true, true, "hand");
+        var table = new CharacterMagicTableCastEvidence(actor, 1, CharacterMagicTableCastEvidence.LocalPolicy, spec, facts);
+        var start = new CharacterMagicCastReceipt(root.MutationRevision, begun, table);
+        root = (await store.CommitVerifiedIntegerBatchAsync(id,
+            new(root.MutationRevision, [start.ReceiptId], [], ExpectedOriginRevision: 1,
+                RequireNoInnateSpellLedger: true, MagicCast: new(null, start)), now))!;
+        var revision = root.MutationRevision;
+        await using var freshDb = new CharacterSheetDbContext(options);
+        var fresh = new PostgresCharacterStateStore(freshDb);
+        var pending = Assert.Single(await fresh.GetPendingTableCastsAsync(id));
+        Assert.Equal(start.Encode(), pending.Encode());
+        Assert.Equal(initial.Encode(), (await fresh.GetAsync(id))!.RulesInputs
+            .Single(x => x.Key == CharacterOrdinaryCastingState.Key).TextValue);
+        var secondIdentity = identity with { EventId = "another-cast" };
+        var second = new CharacterMagicCastReceipt(revision, begun with {
+            Context = context with { Identity = secondIdentity }, InitiatedRevision = revision }, table);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fresh.CommitVerifiedIntegerBatchAsync(id,
+            new(revision, [second.ReceiptId], [], ExpectedOriginRevision: 1, RequireNoInnateSpellLedger: true,
+                MagicCast: new(null, second)), now));
+        var completed = begun with { State = CharacterMagicCastState.Completed };
+        var terminalTable = table with { Facts = facts with { ProcedureCompleted = true, Rolls = [2, 3] } };
+        var finish = new CharacterMagicCastReceipt(revision, completed, terminalTable);
+        var next = initial with { Points = 5 };
+        var batch = new CharacterVerifiedIntegerBatch(revision, [finish.ReceiptId, "effect"],
+            [new(CharacterIntegerStateMutationTarget.CurrentHitPoints, CharacterIntegerStateMutationOperation.Set, 15, ExpectedValue: 8)],
+            ExpectedOriginRevision: 1, RequireNoInnateSpellLedger: true,
+            OrdinaryCasting: new(initial, next), MagicCast: new(begun, finish));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fresh.CommitVerifiedIntegerBatchAsync(id,
+            batch with { MagicCast = new(begun, finish with { TableEvidence = null }) }, now));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fresh.CommitVerifiedIntegerBatchAsync(id,
+            batch with { MagicCast = new(begun, finish with { TableEvidence = terminalTable with { ActorId = Guid.NewGuid() } }) }, now));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fresh.CommitVerifiedIntegerBatchAsync(id,
+            batch with { MagicCast = new(begun, finish with { TableEvidence = terminalTable with {
+                RollRequirement = spec with { Faces = 10 } } }) }, now));
+        Assert.Equal(revision, (await fresh.GetAsync(id))!.MutationRevision);
+        Assert.Single(await fresh.GetPendingTableCastsAsync(id));
+        var applied = (await fresh.CommitVerifiedIntegerBatchAsync(id, batch, now))!;
+        Assert.Equal(15, applied.CurrentHitPoints);
+        Assert.Empty(await fresh.GetPendingTableCastsAsync(id));
+        Assert.Equal(completed, await fresh.GetMagicCastAsync(id, identity.EventId));
+        Assert.Equal(next.Encode(), applied.RulesInputs.Single(x => x.Key == CharacterOrdinaryCastingState.Key).TextValue);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fresh.CommitVerifiedIntegerBatchAsync(id,
+            batch with { ExpectedRevision = applied.MutationRevision,
+                MagicCast = new(begun, finish with { ExpectedRevision = applied.MutationRevision }) }, now));
     }
 
     [Fact]

@@ -610,11 +610,16 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
             var prior = await GetMagicCastAsync(characterId, cast.Next.Event.Context.Identity.EventId, cancellationToken);
             if (prior != cast.Expected || !CharacterMagicCastReceipt.MatchesPrior(prior, cast.Next))
                 throw new InvalidOperationException("The casting event changed since evaluation.");
+            var pending = await GetPendingTableCastsAsync(characterId, cancellationToken);
+            // A pending table-authorized cast may not be finalized via a
+            // different adapter that omits its durable claim and evidence.
+            if (cast.Next.TableEvidence is null && pending.Any(p => p.Event == prior))
+                throw new InvalidOperationException("Local table casting evidence is required for this terminal phase.");
             if (cast.Next.TableEvidence is { } table)
             {
-                if (batch.ExpectedOriginRevision != table.OriginRevision || !batch.RequireNoInnateSpellLedger)
-                    throw new ArgumentException("Local table casting must retain exact Origin and ledger evidence.", nameof(batch));
-                var pending = await GetPendingTableCastsAsync(characterId, cancellationToken);
+                if (batch.ExpectedOriginRevision != table.OriginRevision || !batch.RequireNoInnateSpellLedger ||
+                    materials.Count != 0)
+                    throw new ArgumentException("Local table casting must retain exact Origin and ledger evidence and have no material debit.", nameof(batch));
                 if (cast.Next.Event.State == CharacterMagicCastState.Initiated
                     ? pending.Count != 0
                     : pending.Count != 1 || pending[0].Event != prior ||

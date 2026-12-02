@@ -64,3 +64,12 @@ jobs:
           dotnet run
           --project tests/NativeMagicExecutionProbe/NativeMagicExecutionProbe.csproj
           -p:RulesCoreCheckout="$GITHUB_WORKSPACE/rules-core"
+
+      - name: Exercise actual published Cure Wounds through the integrated magic planners
+        if: github.head_ref == 'feature/native-magic-consumer-execution-20261202'
+        run: >-
+          dotnet run
+          --project tests/NativeMagicExecutionProbe/NativeMagicExecutionProbe.csproj
+          -p:RulesCoreCheckout="$GITHUB_WORKSPACE/rules-core"
+          --
+          "$GITHUB_WORKSPACE/rules-core/data/rulesets" published
