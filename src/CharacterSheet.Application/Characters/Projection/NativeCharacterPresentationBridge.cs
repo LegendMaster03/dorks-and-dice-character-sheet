@@ -472,6 +472,7 @@ public static class NativeCharacterPresentationBridge
         // configuration reports its own errors; unidentified effects remain
         // table-adjudicated rather than withholding every statistic.
         var manualRulesInputs = state?.RulesInputs?.Any(input => !CharacterNativeHealthKeys.IsManaged(input.Key) &&
+            !CharacterNativeMagicKeys.IsManaged(input.Key) &&
             input.Kind is not (
                 CharacterRulesInputKinds.Resource or
                 CharacterRulesInputKinds.CompetencyRank or
@@ -722,6 +723,9 @@ public static class NativeCharacterPresentationBridge
 
         var spellcasting = ProjectNativeResources(projection["resources"] as JsonArray);
         string? spellPreviewIssue = null;
+        JsonNode? managedOrdinaryProjection = null;
+        var managedMagicRows = (state?.RulesInputs ?? [])
+            .Where(input => CharacterNativeMagicKeys.IsManaged(input.Key)).ToArray();
         if (!routineStateUnavailable && ReadText(metadata["capabilities"], "spellcastingPreview") ==
             "read-only-source-scoped-subset")
         {
@@ -731,12 +735,37 @@ public static class NativeCharacterPresentationBridge
                         input.Kind == CharacterRulesInputKinds.Choice &&
                         input.Key == "spellcasting.resource-system")
                     .OrderByDescending(input => input.UpdatedAt).FirstOrDefault()?.TextValue;
-                // The tier mask is not yet persisted under a verified magic
-                // transaction. Never synthesize a fresh zero for an existing pool.
+                int? mask = null;
+                var castingRequest = request;
+                if (managedMagicRows.Length > 0)
+                {
+                    if (managedMagicRows.Length != 1 ||
+                        managedMagicRows[0].Key != CharacterOrdinaryCastingState.Key ||
+                        managedMagicRows[0].Kind != CharacterRulesInputKinds.StringFact ||
+                        managedMagicRows[0].TextValue is not string encoded ||
+                        (state?.RulesInputs ?? []).Any(row => CharacterOrdinaryCastingState.IsLegacyOrdinary(row.Key)))
+                        throw new RulesCoreGatewayException("Conflicting managed ordinary casting state.");
+                    var managed = CharacterOrdinaryCastingState.Decode(encoded);
+                    if (profile is not null && profile != managed.Profile)
+                        throw new RulesCoreGatewayException("Saved ordinary casting profile is inconsistent.");
+                    profile = managed.Profile;
+                    mask = managed.HighTierMask;
+                    // Only the scoped casting projection receives managed balances;
+                    // the old generic resource projection is not a second pool.
+                    var balances = new Dictionary<string, int>(currentResources, StringComparer.Ordinal);
+                    if (managed.Profile == "spell-points")
+                        balances.Add("resource.spell-points", managed.Points!.Value);
+                    else
+                        for (int i = 0; i < managed.SlotsByTier!.Count; i++)
+                            balances.Add("resource.spell-slot." + (i + 1), managed.SlotsByTier[i]);
+                    var input = JsonNode.Parse(request.GetRawText())!.AsObject();
+                    input["currentResources"] = JsonSerializer.SerializeToNode(balances, JsonOptions);
+                    castingRequest = JsonSerializer.SerializeToElement(input, JsonOptions);
+                }
                 var preview = await gateway.PreviewNativeSpellcastingAsync(
                     JsonSerializer.SerializeToElement(new
                     {
-                        character = request, ordinaryProfile = profile
+                        character = castingRequest, ordinaryProfile = profile, highTierMask = mask
                     }, JsonOptions), cancellationToken);
                 if (ReadText(preview, "rulesetId") != rulesetId ||
                     ReadText(preview, "fingerprint") != fingerprint ||
@@ -747,6 +776,11 @@ public static class NativeCharacterPresentationBridge
                     casting["previewOnly"]?.GetValue<bool>() != true)
                     throw new RulesCoreGatewayException("Invalid native spellcasting preview.");
                 var ordinary = casting["ordinary"];
+                if (managedMagicRows.Length > 0 &&
+                    ReadText(ordinary, "status") == "resolved" &&
+                    ordinary?["ordinary"] is JsonObject ordinaryState &&
+                    ReadText(ordinaryState, "status") == "resolved")
+                    managedOrdinaryProjection = ordinaryState.DeepClone();
                 // Replace legacy ordinary projections rather than display two
                 // profiles. Preserve independent Pact/Sorcery resource controls.
                 var independent = (spellcasting ?? []).Where(p =>
@@ -789,14 +823,21 @@ public static class NativeCharacterPresentationBridge
                 spellcasting = independent.Count == 0 ? null : independent.ToArray();
             }
             catch (Exception ex) when (ex is RulesCoreGatewayException or InvalidOperationException
-                or System.Text.Json.JsonException)
+                or System.Text.Json.JsonException or ArgumentException)
             {
+                managedOrdinaryProjection = null;
                 spellPreviewIssue = "preview-unavailable";
                 // A claimed capability with an unavailable response must not
                 // silently restore legacy writable ordinary resource controls.
                 spellcasting = spellcasting?.Where(p => p.Key != "native.spell-slots" &&
                     p.Key != "native.resource.spell-points").ToArray();
             }
+        }
+        if (managedMagicRows.Length > 0 && managedOrdinaryProjection is null)
+        {
+            spellPreviewIssue ??= "managed-casting-projection-unavailable";
+            spellcasting = spellcasting?.Where(p => p.Key != "native.spell-slots" &&
+                p.Key != "native.resource.spell-points").ToArray();
         }
         var presentedTraining = ReadTrainingPresentation(projection, trainingCatalog);
         var classSkillChoices = ReadClassSkillChoices(projection, classSkillPrefix);
@@ -1160,6 +1201,7 @@ public static class NativeCharacterPresentationBridge
             state.MutationRevision == build.MutationRevision &&
             !hpUnresolved && !abilityUnresolved && !classAbilityAllocationUnresolved &&
             !manualRuleBaseline && !manualConditions && state.Conditions.Count == 0 &&
+            (managedMagicRows.Length == 0 || managedOrdinaryProjection is not null) &&
             maximumHp is > 0 && !invalidHitPointHistory &&
             configuration.Status == "resolved" &&
             ReadText(values["hit-points.maximum"], "status") == "resolved" &&
@@ -1181,7 +1223,8 @@ public static class NativeCharacterPresentationBridge
                 ["resources"] = projection["resources"]?.DeepClone(),
                 ["requiredChoices"] = projection["requiredChoices"]?.DeepClone(),
                 ["issues"] = projection["issues"]?.DeepClone(),
-                ["hitDieEntitlements"] = projection["hitDieEntitlements"]?.DeepClone()
+                ["hitDieEntitlements"] = projection["hitDieEntitlements"]?.DeepClone(),
+                ["ordinaryCasting"] = managedOrdinaryProjection?.DeepClone()
             };
         }
         return new(partial ? "partial" : "resolved", mechanics,
