@@ -143,7 +143,8 @@ public static class NativeCharacterPresentationBridge
         IReadOnlyList<string>? Diagnostics = null,
         int? VerifiedTotalLevel = null,
         string? NativeFingerprint = null,
-        [property: System.Text.Json.Serialization.JsonIgnore] JsonNode? RestProjection = null);
+        [property: System.Text.Json.Serialization.JsonIgnore] JsonNode? RestProjection = null,
+        [property: System.Text.Json.Serialization.JsonIgnore] NativeClassDecisionPrimarySnapshot? DecisionPrimary = null);
 
     public static async Task<Outcome> ProjectAsync(
         INativeRulesCoreGateway gateway,
@@ -157,7 +158,8 @@ public static class NativeCharacterPresentationBridge
         VerifiedPrimaryProjectionInputs? verifiedInputs = null,
         JsonObject? savedLifeTraining = null,
         string? taskTrainingKey = null,
-        string? taskAbility = null)
+        string? taskAbility = null,
+        INativeClassDecisionAuthority? classDecisionAuthority = null)
     {
         ArgumentNullException.ThrowIfNull(gateway);
         ArgumentNullException.ThrowIfNull(build);
@@ -642,6 +644,52 @@ public static class NativeCharacterPresentationBridge
         if (ReadText(projection, "status") == "invalid")
             return new("unavailable", null,
                 "Rules Core rejected the native character projection. The saved build was not changed.");
+
+        // The ordinary request is the unaggregated input for both acquisition
+        // and earned binding. Never reconstruct it from displayed totals.
+        NativeClassDecisionPrimarySnapshot? decisionPrimary = null;
+        if (state is not null && !routineStateUnavailable && !verifiedTraining &&
+            state.MutationRevision is long decisionRevision && decisionRevision >= 0 &&
+            decisionRevision == build.MutationRevision && !nativeChoices.HasUnmappedChoices &&
+            !unknownTraining && !originRevisionUnverified && !originCatalogChanged &&
+            (!hasCommittedOrigin || originIntrinsics is not null))
+        {
+            var pendingTraining = savedSourceResult?["unresolvedAppliedTrainingTargetIds"] ??
+                savedSourceResult?["unresolvedTrainingTargetIds"];
+            var completeLife = !lifeExperiencePending || pendingTraining is JsonArray { Count: 0 };
+            var completeOrigin = !hasCommittedOrigin || originProjection?.SkillProficiencies is not null;
+            var completeTraining = composeSourceSkills && composeSourceCompetencies && completeLife && completeOrigin;
+            decisionPrimary = new(build.CharacterId, decisionRevision, committedOriginRevision ?? 0,
+                rulesetId, fingerprint, request, completeTraining);
+        }
+        // A Core-discovered track may require independently verified receipt
+        // restoration. Only replace the whole ordinary projection with the
+        // verified response. An absent or rejected authority keeps the
+        // unresolved placeholder rather than promoting saved choice strings.
+        if (classDecisionAuthority is not null && decisionPrimary is { } primary &&
+            projection["classDecisionTracks"] is JsonArray { Count: 1 } decisionTracks &&
+            decisionTracks[0] is JsonObject track &&
+            ReadText(track, "classId") is { Length: > 0 } decisionClass &&
+            Guid.TryParseExact(ReadText(track, "occurrenceId"), "D", out var decisionOccurrence) &&
+            ReadInt(track, "classLevel") is int decisionLevel &&
+            classEntries.Any(e => e.Id == decisionOccurrence && e.RuleConceptKey == decisionClass && e.Level == decisionLevel))
+        {
+            var envelope = await classDecisionAuthority.ResolveAsync(new(primary.CharacterId,
+                primary.CharacterRevision, primary.OriginRevision, primary.RulesetId, primary.Fingerprint,
+                decisionClass, decisionOccurrence, decisionOccurrence, decisionLevel, primary.Primary,
+                new Dictionary<string, string>(), "project"), cancellationToken);
+            if (ReadText(envelope?["result"], "status") == "resolved" &&
+                envelope?["result"]?["projection"] is JsonObject restored &&
+                ReadText(restored, "rulesetId") == rulesetId &&
+                ReadText(restored, "fingerprint") == fingerprint &&
+                ReadInt(restored, "contractVersion") == 1 &&
+                ReadText(restored, "status") is "resolved" or "partial" &&
+                restored["values"] is JsonObject restoredValues)
+            {
+                projection = restored;
+                values = restoredValues;
+            }
+        }
 
         // An unavailable linked condition was explicitly excluded by Core.
         // Keep its baseline usable, but never present it as fully automated.
@@ -1315,7 +1363,7 @@ public static class NativeCharacterPresentationBridge
                     : "Native Rules Core calculated only supported values. Unmapped selections, missing inputs, or rule effects remain unresolved."
                 : null,
             classNames, diagnosticCodes.Distinct(StringComparer.Ordinal).ToArray(),
-            Numeric(values, "advancement.total-level"), fingerprint, restProjection);
+            Numeric(values, "advancement.total-level"), fingerprint, restProjection, decisionPrimary);
     }
 
     private static IReadOnlyList<CalculatedMechanicalValuePresentationView>

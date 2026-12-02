@@ -13,6 +13,13 @@ public sealed record NativeClassDecisionContext(Guid CharacterId, long Character
     JsonElement Primary, IReadOnlyDictionary<string, string> Selections,
     string Operation = "advance");
 
+/// <summary>Exact raw primary request from the ordinary owner-held
+/// presentation composition. This is never a public response or saved grant.
+/// Incomplete source training is not acquisition-time evidence.</summary>
+public sealed record NativeClassDecisionPrimarySnapshot(Guid CharacterId, long CharacterRevision,
+    long OriginRevision, string RulesetId, string Fingerprint, JsonElement Primary,
+    bool TrainingSourcesComplete);
+
 public interface INativeClassDecisionAuthority
 {
     Task<JsonNode?> ResolveAsync(NativeClassDecisionContext context, CancellationToken token);

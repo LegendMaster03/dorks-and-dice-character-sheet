@@ -15,7 +15,8 @@ public sealed class CharacterPresentationService(
     CharacterOriginParentNativeReviewService nativeOriginReviews,
     INativeRulesCoreGateway nativeRulesCoreGateway,
     ICharacterMutationRevisionReader? mutationRevisions = null,
-    CharacterLifeExperienceDraftService? lifeExperiences = null)
+    CharacterLifeExperienceDraftService? lifeExperiences = null,
+    INativeClassDecisionAuthority? classDecisionAuthority = null)
 {
     public async Task<CharacterPresentationResult> GetAsync(
         Guid characterId,
@@ -211,7 +212,8 @@ public sealed class CharacterPresentationService(
                 committedOriginRevision: origin.SavedState?.Revision,
                 routineStateUnavailable: state is null,
                 savedLifeTraining: savedLifeTraining,
-                taskTrainingKey: taskTrainingKey, taskAbility: taskAbility);
+                taskTrainingKey: taskTrainingKey, taskAbility: taskAbility,
+                classDecisionAuthority: classDecisionAuthority);
             diagnostics.AddRange(projection.Diagnostics ?? []);
         }
         catch (Exception exception) when (exception is RulesCoreGatewayException
@@ -315,7 +317,8 @@ public sealed class CharacterPresentationService(
                 projection.NativeFingerprint is { } restFingerprint
                 ? new(characterId, restRevision, origin.SavedState?.Revision ?? 0,
                     restFingerprint, restProjection)
-                : null);
+                : null,
+            mutationRevisions is not null ? projection.DecisionPrimary : null);
     }
 
     // A native-only Biological construction does not require a new creation
