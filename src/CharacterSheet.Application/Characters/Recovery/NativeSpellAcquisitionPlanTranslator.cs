@@ -87,7 +87,8 @@ public static class NativeSpellAcquisitionPlanTranslator
                 !SetMatches(acceptedEventIds.Append(expected.EventId), after["acceptedEventIds"]) ||
                 before["openSpellAccess"] is null ||
                 before["openSpellAccess"]!.GetValue<bool>() != after["openSpellAccess"]?.GetValue<bool>() ||
-                !JsonNode.DeepEquals(before["additionalGrants"], after["additionalGrants"]))
+                !JsonNode.DeepEquals(before["additionalGrants"], after["additionalGrants"]) ||
+                !JsonNode.DeepEquals(before["methodGrants"], after["methodGrants"]))
                 return null;
             if (expected.PriorAcquisitionEventId is { } prior)
             {
