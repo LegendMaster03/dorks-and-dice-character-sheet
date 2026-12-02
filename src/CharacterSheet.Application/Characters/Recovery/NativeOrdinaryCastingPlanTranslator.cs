@@ -125,7 +125,7 @@ public static class NativeOrdinaryCastingPlanTranslator
                 if (!MatchesProjection(current, response["previous"])) return null;
                 var plan = expense.Deserialize<OrdinaryCastingPlan>(Wire);
                 if (plan is null || plan.Mutations is not { Count: 1 } ||
-                    plan.Mutations[0].Next >= plan.Mutations[0].Expected ||
+                    plan.Mutations[0] is not { } mutation || mutation.Next >= mutation.Expected ||
                     plan.TierUsage is { } tier && (tier.NextMask & tier.ExpectedMask) != tier.ExpectedMask)
                     return null;
                 var result = Translate(current, plan);
