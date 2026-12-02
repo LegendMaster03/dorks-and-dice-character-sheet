@@ -43,7 +43,6 @@ import { createRecoveryWorkflow } from "./features/health/recovery-workflow.js";
 import { createInventoryWorkflow } from "./features/inventory/inventory-workflow.js";
 import { createNotesWorkflow } from "./features/notes/notes-workflow.js";
 import { createConditionsWorkflow } from "./features/conditions/conditions-workflow.js";
-import { createKnownSpellWorkflow } from "./features/spells/known-spell-workflow.js";
 import { createHarvestingCraftingWorkflow } from "./features/harvesting/harvesting-workflow.js";
 import { createExperienceWorkflow } from "./features/life-experiences/workflow.js";
 import { createExperienceSourcePicker } from "./features/life-experiences/source-picker.js";
@@ -164,7 +163,6 @@ function render(): void {
     const sameSpells = previousSpells && nextSpells && !nextEditor && !previousEditor &&
         previousSpells.getAttribute("data-spells-character") === nextSpells.getAttribute("data-spells-character");
     const previousSpellSearch = sameSpells ? previousSpells.querySelector<HTMLInputElement>(".dd-spell-search") : null;
-    const previousChooserQuery = sameSpells ? previousSpells.querySelector<HTMLInputElement>("[data-spell-chooser-query]") : null;
     const spellFilter = sameSpells ? previousSpells.querySelector("[data-spell-selected-filter]")
         ?.getAttribute("data-spell-selected-filter") : null;
     const spellPopover = sameSpells ? previousSpells.querySelector("[data-spell-card]:popover-open")
@@ -237,16 +235,6 @@ function render(): void {
             search.value = previousSpellSearch.value;
             search.dispatchEvent(new Event("input"));
             if (restoreSpellSearchFocus) search.focus({ preventScroll: true });
-        }
-        const chooserQuery = nextSpells.querySelector<HTMLInputElement>("[data-spell-chooser-query]");
-        if (chooserQuery && previousChooserQuery) {
-            // Background reference/projection refreshes can replace the DOM
-            // while the player is composing a catalog search.
-            if (previousChooserQuery.hasAttribute("data-spell-query-draft")) {
-                chooserQuery.value = previousChooserQuery.value;
-                chooserQuery.setAttribute("data-spell-query-draft", "true");
-            }
-            if (focused === previousChooserQuery) chooserQuery.focus({ preventScroll: true });
         }
         if (spellFilter) nextSpells.querySelector<HTMLButtonElement>(
             '[data-spell-filter="' + CSS.escape(spellFilter) + '"]')?.click();
@@ -491,12 +479,7 @@ function renderWorkspace(
                     return response;
                 },
                 acquireVerified: intent => routineStateWorkflow.mutate("rules-input-update",
-                    () => acquireVerifiedSpell(environment, character.characterId, intent), intent.eventId),
-                openChooser: () => knownSpellWorkflow.openChooser(),
-                closeChooser: () => knownSpellWorkflow.closeChooser(),
-                search: (query, offset) => void knownSpellWorkflow.search(query, offset),
-                add: conceptKey => void knownSpellWorkflow.add(character.characterId, conceptKey),
-                remove: conceptKey => void knownSpellWorkflow.remove(character.characterId, conceptKey)
+                    () => acquireVerifiedSpell(environment, character.characterId, intent), intent.eventId)
             },
             rules: {
                 setChoice: (choiceKey, value) =>
@@ -851,10 +834,6 @@ const recoveryWorkflow = createRecoveryWorkflow(
 const rulesInputWorkflow = createRulesInputWorkflow(
     routineStateWorkflow,
     presentationWorkflow,
-    environment);
-const knownSpellWorkflow = createKnownSpellWorkflow(
-    application,
-    rulesInputWorkflow,
     environment);
 const inventoryWorkflow = createInventoryWorkflow(
     application,
