@@ -13,10 +13,24 @@ public sealed record NativeCharacterRestCommitResult(string Status, CharacterSta
 /// The caller identifies an existing completed rest event; no amounts or
 /// current state are accepted from the client. No public route is registered.
 /// </summary>
-public sealed class NativeCharacterRestService(CharacterStateService states, INativeRulesCoreGateway core)
+public sealed class NativeCharacterRestService(CharacterStateService states, INativeRulesCoreGateway core,
+    ICompletedRestEvidenceIssuer? evidenceIssuer = null)
 {
-    public async Task<NativeCharacterRestCommitResult> CommitAsync(Guid characterId,
-        string restEventId, CancellationToken cancellationToken = default)
+    public Task<NativeCharacterRestCommitResult> CommitAsync(Guid characterId,
+        string restEventId, CancellationToken cancellationToken = default) =>
+        CommitCoreAsync(characterId, restEventId, null, cancellationToken);
+
+    // Only an existing trusted server event producer calls this overload.
+    // No endpoint binds a completed evidence snapshot from browser JSON.
+    public Task<NativeCharacterRestCommitResult> CommitCompletedAsync(Guid characterId,
+        VerifiedCompletedRestSnapshot completed, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(completed);
+        return CommitCoreAsync(characterId, completed.RestEventId, completed, cancellationToken);
+    }
+
+    private async Task<NativeCharacterRestCommitResult> CommitCoreAsync(Guid characterId,
+        string restEventId, VerifiedCompletedRestSnapshot? completed, CancellationToken cancellationToken)
     {
         if (characterId == Guid.Empty || string.IsNullOrWhiteSpace(restEventId) ||
             restEventId.Length > 160 || restEventId != restEventId.Trim() || restEventId.Any(char.IsControl))
@@ -34,10 +48,19 @@ public sealed class NativeCharacterRestService(CharacterStateService states, INa
                 metadata["fingerprint"]?.GetValue<string>() is not { Length: 64 } fingerprint ||
                 !fingerprint.All(c => char.IsAsciiHexDigitLower(c)))
                 return new("native-rest-unavailable");
+            CompletedRestSignedEvidence? authorityEvidence = null;
+            if (completed is not null)
+            {
+                if (evidenceIssuer is null || completed.CharacterRevision != state.MutationRevision.Value ||
+                    completed.Fingerprint != fingerprint || completed.RulesetId != "first-party-001")
+                    return new("rest-evidence-unavailable");
+                authorityEvidence = await evidenceIssuer.IssueAsync(characterId, completed, cancellationToken);
+                if (authorityEvidence is null) return new("rest-evidence-unavailable");
+            }
             var request = JsonSerializer.SerializeToElement(new
             {
                 characterId, characterRevision = state.MutationRevision.Value,
-                rulesetId = "first-party-001", fingerprint, restEventId
+                rulesetId = "first-party-001", fingerprint, restEventId, authorityEvidence
             }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
             var response = await core.PlanVerifiedNativeRestAsync(request, cancellationToken);
             var translated = NativeCharacterRestPlanTranslator.Translate(state, fingerprint, restEventId, response);
