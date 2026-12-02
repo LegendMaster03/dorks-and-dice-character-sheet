@@ -39,7 +39,7 @@ public sealed record CharacterMagicTableFacts(bool OutsideEncounter, bool Action
     bool ProcedureInterrupted = false, int[]? Rolls = null, int? TemporaryChoice = null)
 {
     public bool Valid(int phase) => phase is >= 0 and <= 3 && OutsideEncounter &&
-        ActionAuthorized && PhysicalRequirementsMet && TargetEligible && NoOtherRequirements &&
+        (phase == 3 || ActionAuthorized && PhysicalRequirementsMet && TargetEligible && NoOtherRequirements) &&
         (GestureManipulatorId is null || GestureManipulatorId is { Length: > 0 and <= 160 } id &&
             id == id.Trim() && !id.Any(char.IsControl)) &&
         ProcedureCompleted == (phase == 2) && ProcedureInterrupted == (phase == 3) &&

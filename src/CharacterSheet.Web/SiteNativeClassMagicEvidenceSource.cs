@@ -12,7 +12,8 @@ namespace CharacterSheet.Web;
 /// not an action/clock/physical/target/roll authority.</summary>
 public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService builds,
     ICharacterStateStore states, INativeRulesCoreGateway core, SiteNativeMagicPlanClient client,
-    IConfiguration configuration) : INativeMagicVerifiedEvidenceSource, INativeMagicEstablishmentVerifier
+    IConfiguration configuration, CharacterPresentationService presentation,
+    ICharacterInnateSpellLedgerStore innateLedgers, ICharacterAuthorizedOriginStore origins) : INativeMagicVerifiedEvidenceSource, INativeMagicEstablishmentVerifier
 {
     private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
     private static JsonElement Element(object value) => JsonSerializer.SerializeToElement(value, Wire);
@@ -24,9 +25,48 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
     private bool AcquisitionConfigured => configuration["CharacterAuthority:SpellAcquisitionWindow"] == "current-earned-level" &&
         OpenAccess is not null;
 
-    public Task<NativeMagicOwnerCapabilities?> GetCapabilitiesAsync(Guid characterId, string ownerId,
-        string fingerprint, CancellationToken token) => Task.FromResult<NativeMagicOwnerCapabilities?>(
-            AdvancementConfigured ? new(ownerId, fingerprint, AcquisitionConfigured, false, false) : null);
+    // Explicit opt-in to externally adjudicated owner table facts, analogous
+    // to the existing short-rest path. This is NOT an encounter action ledger
+    // or permission to infer missing physical, roll or target evidence.
+    private bool TableCastingConfigured => AcquisitionConfigured &&
+        configuration["CharacterAuthority:LocalCastingTablePolicy"] == CharacterMagicTableCastEvidence.LocalPolicy;
+
+    private sealed record ReviewedDefinition(string DefinitionId, string SpellId, string SourceRelease,
+        int SourcePage, int TargetKind, int MinimumActualTier, int MaximumActualTier);
+
+    private async Task<ReviewedDefinition[]> ReviewedDefinitionsAsync(string fingerprint, CancellationToken token)
+    {
+        if (!TableCastingConfigured) return [];
+        try
+        {
+            var result = await core.GetReviewedLocalMagicDefinitionsAsync(fingerprint, token);
+            if (result["contractVersion"]?.GetValue<int>() != 1 ||
+                result["rulesetId"]?.GetValue<string>() != "first-party-001" ||
+                result["fingerprint"]?.GetValue<string>() != fingerprint ||
+                result["definitions"]?.Deserialize<ReviewedDefinition[]>(Wire) is not { Length: <= 100 } definitions ||
+                definitions.Any(d => d is null || d.DefinitionId is not { Length: > 0 and <= 160 } ||
+                    d.SpellId is not { Length: > 0 and <= 160 } ||
+                    d.SourceRelease is not { Length: > 0 and <= 160 } || d.SourcePage <= 0 ||
+                    d.TargetKind is not (0 or 1) || d.MinimumActualTier is < 1 or > 9 ||
+                    d.MaximumActualTier < d.MinimumActualTier || d.MaximumActualTier > 9) ||
+                definitions.Select(d => d.SpellId).Distinct(StringComparer.Ordinal).Count() != definitions.Length)
+                return [];
+            return definitions;
+        }
+        catch (RulesCoreGatewayException) { return []; }
+    }
+
+    public async Task<NativeMagicOwnerCapabilities?> GetCapabilitiesAsync(Guid characterId, string ownerId,
+        string fingerprint, CancellationToken token)
+    {
+        if (!AdvancementConfigured) return null;
+        var definitions = await ReviewedDefinitionsAsync(fingerprint, token);
+        // Pending cast interruption must remain possible after a review is
+        // withdrawn. New execution still requires a current approved definition.
+        return new(ownerId, fingerprint, AcquisitionConfigured,
+            TableCastingConfigured && (definitions.Length > 0 ||
+                (await states.GetPendingTableCastsAsync(characterId, token)).Count > 0), false);
+    }
 
     private async Task<(NativeMagicClassInput Input, JsonObject State, IReadOnlyList<CharacterEarnedClassLevelReceipt> Earned)?> LoadAsync(
         NativeMagicOwnerCapabilities authority, CharacterStateView saved,
@@ -69,6 +109,7 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
             result["fingerprint"]?.GetValue<string>() != authority.Fingerprint ||
             result["entitlements"] is not JsonArray grants || result["opportunities"] is not JsonArray opportunities)
             return null;
+        var reviewedDefinitions = authority.Casting ? await ReviewedDefinitionsAsync(authority.Fingerprint, token) : [];
         var entitlements = new List<NativeMagicEntitlementView>();
         foreach (var grant in grants.OfType<JsonObject>())
         {
@@ -82,9 +123,14 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
                 access["compatibleMethods"]?.Deserialize<int[]>(Wire) is not { } methods ||
                 grant["paymentRoute"]?.GetValue<string>() is not { } payment)
                 return null;
+            var definition = data.Input.Managed is not null && payment == "ordinary" && methods.Contains(0) &&
+                facts["material"]?.GetValue<bool>() == false &&
+                data.Earned.Any(e => e.OccurrenceId.ToString("D") == occurrence)
+                ? reviewedDefinitions.SingleOrDefault(d => d.SpellId == spell) : null;
             entitlements.Add(new(spell, grantId, sourceId, occurrence, ability, level, methods, payment,
                 grant["acquisitionEventId"]?.GetValue<string>(), facts["verbal"]?.GetValue<bool>() == true,
-                facts["somatic"]?.GetValue<bool>() == true, facts["material"]?.GetValue<bool>() == true));
+                facts["somatic"]?.GetValue<bool>() == true, facts["material"]?.GetValue<bool>() == true,
+                definition?.MinimumActualTier, definition?.MaximumActualTier));
         }
         // Candidate menus are read-only Core repertoires projected against
         // verified decisions only. They are not extra opportunity grants.
@@ -124,9 +170,16 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
                 eligible, scoped.Where(e => (e.Level == 0) == (category == 0)).ToArray()));
         }
         // Read-only results must not be published at a newer root revision.
+        var pending = authority.Casting ? await states.GetPendingTableCastsAsync(saved.CharacterId, token) : [];
+        if (pending.Count > 1) return null;
+        NativePendingTableCastView? pendingView = pending.SingleOrDefault() is { TableEvidence: { } table } receipt
+            && table.ActorId.ToString("D") == authority.OwnerId
+            ? new(receipt.Event.Context.Identity, table.RollRequirement, table.Facts.GestureManipulatorId) : null;
         var fresh = await states.GetAsync(saved.CharacterId, token);
         return fresh?.MutationRevision == saved.MutationRevision
-            ? new("resolved", saved.MutationRevision, entitlements, available, authority.Casting)
+            ? new("resolved", saved.MutationRevision, entitlements, available,
+                authority.Casting && (pendingView is not null || entitlements.Any(e => e.ReviewedMinimumTier is not null)),
+                PendingCast: pendingView)
             : null;
     }
 
@@ -257,12 +310,133 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
             ? result["result"]?["ordinary"] : null;
     }
 
-    // No independent action, world-time, or effect applicability authority is
-    // available in this class-only producer. Never convert a player assertion
-    // into a permission to cast or advance a lifecycle clock.
-    public Task<NativeVerifiedMagicEvidence?> PrepareCastingAsync(NativeMagicOwnerCapabilities authority,
-        CharacterStateView saved, VerifiedCastingTransitionInput input, CancellationToken token) =>
-        Task.FromResult<NativeVerifiedMagicEvidence?>(null);
+    public async Task<NativeVerifiedMagicEvidence?> PrepareCastingAsync(NativeMagicOwnerCapabilities authority,
+        CharacterStateView saved, VerifiedCastingTransitionInput input, CancellationToken token)
+    {
+        var id = input.Identity;
+        if (!TableCastingConfigured || !authority.Casting || input.TableFacts is not { } facts ||
+            !facts.Valid(input.Phase) || saved.MutationRevision != input.ExpectedRevision ||
+            id.CasterId != saved.CharacterId.ToString("D") || id.TargetRef != id.CasterId ||
+            id.Fingerprint != authority.Fingerprint || id.RulesetId != "first-party-001" ||
+            id.EncounterId is not null || id.FormId != "base" || id.Method != 0 || id.PaymentRoute != 0 ||
+            id.ActualTier is < 1 or > 9 || id.TimingIndex != 0 ||
+            !Guid.TryParseExact(id.OccurrenceId, "D", out var occurrence) || occurrence == Guid.Empty ||
+            !Guid.TryParseExact(authority.OwnerId, "D", out var actor)) return null;
+
+        var pending = await states.GetPendingTableCastsAsync(saved.CharacterId, token);
+        var prior = input.Phase <= 1 ? null : pending.SingleOrDefault(p => p.Event == input.PriorEvent);
+        if (input.Phase <= 1 ? pending.Count != 0 :
+            pending.Count != 1 || prior?.TableEvidence is not { } previous || previous.ActorId != actor)
+            return null;
+        var history = await states.GetSpellAcquisitionReceiptsAsync(saved.CharacterId, token);
+        var events = await states.GetVerifiedEventIdsAsync(saved.CharacterId, token);
+        var loaded = await LoadAsync(authority, saved, history, events, token);
+        if (loaded is not { } data) return null;
+
+        var request = new { identity = id, expectedRevision = input.ExpectedRevision, phase = input.Phase };
+        if (await innateLedgers.GetAsync(saved.CharacterId, token) is not null) return null;
+        if (input.Phase == 3)
+        {
+            // B explicitly permits interruption after loss of qualification.
+            // No payment, effects or refund are inferred. Preserve prior roll
+            // evidence for review and retain the unresolved settlement state.
+            var table = prior!.TableEvidence!;
+            var origin = await origins.GetAsync(saved.CharacterId, token);
+            if (origin?.Revision != table.OriginRevision) return null;
+            var interruption = Element(new { request, currentRevision = input.ExpectedRevision,
+                grant = (object?)null, qualification = new { interruption = 1 },
+                priorEvent = input.PriorEvent, actionClaimId = prior.Event.ActionClaimId,
+                paymentClaimId = prior.Event.PaymentClaimId });
+            return new("casting", id.EventId, new(Acquisition: Context(authority, saved, data.Input, data.State),
+                Casting: interruption), table.RollRequirement.DefinitionId, table.RollRequirement.SourceRelease,
+                table.RollRequirement.SourcePage, table.OriginRevision, table.RollRequirement);
+        }
+        if (!data.Earned.Any(e => e.OccurrenceId == occurrence) ||
+            data.Input.Managed is not { } managed ||
+            (await states.GetMagicLifecycleAsync(saved.CharacterId, token))?.Occurrences.Any(
+                e => e.Phase != CharacterMagicEffectPhase.Terminated) == true)
+            return null;
+        // A complete primary projection is required for the actual living
+        // target and effective ability scores, never bare class/base scores.
+        var projection = await presentation.GetAsync(saved.CharacterId, token);
+        if (projection.Status != CharacterPresentationAccessStatus.Ready ||
+            projection.RestPrimary is not { OriginRevision: > 0 } primary ||
+            primary.CharacterRevision != input.ExpectedRevision || primary.Fingerprint != authority.Fingerprint ||
+            prior?.TableEvidence is { } priorTable && priorTable.OriginRevision != primary.OriginRevision ||
+            primary.Projection["effectiveAbilityScores"] is not JsonObject effective ||
+            NativeVerifiedHealthSnapshotBuilder.Prepare(saved, primary).Snapshot is not { } health ||
+            !NativeOrdinaryCastingPlanTranslator.MatchesProjection(managed, health.OrdinaryCasting)) return null;
+        var exactCharacter = data.Input.Character.DeepClone().AsObject();
+        exactCharacter["abilityScores"] = effective.DeepClone();
+        exactCharacter["abilityScoresAreBaseInputs"] = false;
+        exactCharacter.Remove("abilityImprovements");
+        var exact = data.Input with { Character = exactCharacter };
+        var acquisition = Context(authority, saved, exact, data.State);
+        var access = await client.PlanAsync(authority, saved,
+            new("access", "access:" + Guid.NewGuid().ToString("D"), new(Acquisition: acquisition)), token);
+        if (access?["ownerId"]?.GetValue<string>() != authority.OwnerId ||
+            access["characterId"]?.GetValue<string>() != saved.CharacterId.ToString("D") ||
+            access["expectedRevision"]?.GetValue<long>() != input.ExpectedRevision ||
+            access["fingerprint"]?.GetValue<string>() != authority.Fingerprint ||
+            access["entitlements"] is not JsonArray entitlements) return null;
+        var matching = entitlements.OfType<JsonObject>().Where(e => e["paymentRoute"]?.GetValue<string>() == "ordinary" &&
+            e["access"]?["spellId"]?.GetValue<string>() == id.SpellId &&
+            e["grant"]?["grantId"]?.GetValue<string>() == id.GrantId &&
+            e["grant"]?["occurrenceId"]?.GetValue<string>() == id.OccurrenceId).Take(2).ToArray();
+        if (matching.Length != 1 || matching[0]["grant"] is not JsonObject grant ||
+            matching[0]["access"] is not JsonObject spellAccess ||
+            spellAccess["facts"] is not JsonObject intrinsic ||
+            intrinsic["material"]?.GetValue<bool>() != false ||
+            intrinsic["somatic"]?.GetValue<bool>() is not bool somatic ||
+            intrinsic["verbal"]?.GetValue<bool>() is not bool verbal ||
+            spellAccess["compatibleMethods"]?.Deserialize<int[]>(Wire)?.Contains(0) != true ||
+            (somatic ? facts.GestureManipulatorId is null : facts.GestureManipulatorId is not null)) return null;
+        var definitions = await ReviewedDefinitionsAsync(authority.Fingerprint, token);
+        var definition = definitions.SingleOrDefault(d => d.SpellId == id.SpellId);
+        if (definition is null || id.ActualTier < definition.MinimumActualTier || id.ActualTier > definition.MaximumActualTier ||
+            prior?.TableEvidence is { } earlier &&
+                (earlier.RollRequirement.DefinitionId != definition.DefinitionId ||
+                 earlier.RollRequirement.SourceRelease != definition.SourceRelease ||
+                 earlier.RollRequirement.SourcePage != definition.SourcePage)) return null;
+
+        // Claims are local event identities under the explicit out-of-encounter
+        // table policy, never transferable encounter action reservations.
+        var actionClaim = input.PriorEvent?.ActionClaimId ?? "table-action:" + Guid.NewGuid().ToString("D");
+        var paymentClaim = input.PriorEvent?.PaymentClaimId ?? "table-payment:" + Guid.NewGuid().ToString("D");
+        var casting = Element(new {
+            request, currentRevision = input.ExpectedRevision, grant,
+            qualification = new { action = 1, conditionsAndOtherRequirements = 1, target = 1,
+                tierAndPaymentRoute = 1, vocalCapability = verbal ? 1 : 0, gestureCapability = somatic ? 1 : 0,
+                completion = facts.ProcedureCompleted ? 1 : 0, effectHandoff = 1 },
+            priorEvent = input.PriorEvent, actionClaimId = actionClaim, paymentClaimId = paymentClaim,
+            ordinary = health.OrdinaryCasting,
+            actionBudget = new { claimId = actionClaim, casterId = id.CasterId, eventId = id.EventId,
+                encounterId = (string?)null, revision = input.ExpectedRevision, timingUnit = "action", authorizedUnits = 1 },
+            physical = somatic ? new { gestureManipulatorId = facts.GestureManipulatorId } : null,
+            conditionIds = Array.Empty<string>()
+        });
+        JsonElement? effect = null;
+        if (input.Phase == 2)
+        {
+            var roll = prior!.TableEvidence!.RollRequirement;
+            if (facts.Rolls is not { } rolls || rolls.Length != roll.DiceCount ||
+                rolls.Any(r => r < 1 || r > roll.Faces) ||
+                !roll.TemporaryHitPoints && facts.TemporaryChoice is not null) return null;
+            // These approved definitions are automatic. Attack bonus/DC are
+            // unused; the effect engine computes all magnitude/health arithmetic.
+            effect = Element(new { definitionId = definition.DefinitionId, attackBonus = 0, baseSaveDc = 0,
+                target = new { targetId = id.CasterId, kind = definition.TargetKind, health = health.Health,
+                    flatFooted = false, conditions = Array.Empty<string>(), resistance = 0,
+                    componentRolls = new Dictionary<string, int[]> { [roll.ComponentId] = rolls },
+                    temporaryChoice = facts.TemporaryChoice } });
+        }
+        return new("casting", id.EventId, new(Acquisition: acquisition, Casting: casting, Effect: effect),
+            definition.DefinitionId, definition.SourceRelease, definition.SourcePage, primary.OriginRevision,
+            prior?.TableEvidence?.RollRequirement);
+    }
+
+    // No independent world-time or ongoing-effect authority has been supplied.
+    // Never use an owner's wall-clock or elapsed-time assertion as game time.
     public Task<NativeVerifiedMagicEvidence?> PrepareLifecycleAsync(NativeMagicOwnerCapabilities authority,
         CharacterStateView saved, CharacterMagicLifecycleState? persisted, string verifiedEventReference, CancellationToken token) =>
         Task.FromResult<NativeVerifiedMagicEvidence?>(null);

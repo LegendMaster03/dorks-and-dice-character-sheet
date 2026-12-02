@@ -13,6 +13,20 @@ public static class NativeMagicOwnerEndpoints
             http.Response.Headers.CacheControl = "no-store";
             return Results.Ok(await service.ReadAccessAsync(characterId, token));
         });
+        app.MapPost("/api/characters/{characterId:guid}/state/magic/cast", async (Guid characterId,
+            NativeCastingIntent intent, [FromServices] NativeMagicOwnerService service, CancellationToken token) =>
+        {
+            if (intent.ExpectedRevision is not >= 0 || intent.TableFacts is null)
+                return Results.BadRequest(new { error = "Exact revision and table facts are required." });
+            var result = await service.CastAsync(characterId, intent, token);
+            return result.Status switch
+            {
+                "preview" or "committed" => Results.Ok(result),
+                "conflict" => Results.Conflict(new { error = result.Reason ?? "Character state changed." }),
+                "invalid-or-unsupported-request" => Results.BadRequest(new { error = result.Status }),
+                _ => Results.Json(new { error = result.Status, reason = result.Reason }, statusCode: 422)
+            };
+        });
         app.MapPost("/api/characters/{characterId:guid}/state/magic/acquisition", async (Guid characterId,
             NativeSpellAcquisitionIntent intent, [FromServices] NativeMagicOwnerService service,
             CancellationToken token) =>
