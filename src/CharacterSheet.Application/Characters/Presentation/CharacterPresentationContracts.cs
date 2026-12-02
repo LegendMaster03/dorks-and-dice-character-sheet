@@ -389,7 +389,9 @@ public sealed record SpellcastingResourcePresentationView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyList<SourceAttributionPresentationView>? SourceAttributions = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    int? SpellLevel = null);
+    int? SpellLevel = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool ReadOnlyPreview = false);
 
 // Bounded, non-executable spell reference from the same native snapshot as the grant.
 public sealed record NativeSpellReferencePresentationView(
