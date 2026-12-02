@@ -13,7 +13,7 @@ public partial class AddMagicCastEvidence : Migration
         migrationBuilder.Sql("""
             ALTER TABLE character_verified_state_events ADD COLUMN "MagicCast" text NULL;
             CREATE INDEX character_verified_magic_cast_identity
-            ON character_verified_state_events ("CharacterId", (("MagicCast"::jsonb #>> '{event,context,identity,eventId}') COLLATE "C"))
+            ON character_verified_state_events ("CharacterId", (("MagicCast"::jsonb -> 'event' -> 'context' -> 'identity' ->> 'eventId') COLLATE "C"))
             WHERE "MagicCast" IS NOT NULL;
             """);
 

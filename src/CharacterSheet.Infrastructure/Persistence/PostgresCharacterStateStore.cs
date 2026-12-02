@@ -48,7 +48,7 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         // SQL returns only the two possible lifecycle receipts. Reconstruct
         // and verify the exact identity and transition, including tombstones.
         var rows = await dbContext.Database.SqlQuery<string>(
-            $"""SELECT "MagicCast" AS "Value" FROM character_verified_state_events WHERE "CharacterId" = {{characterId}} AND "MagicCast" IS NOT NULL AND (("MagicCast"::jsonb #>> '{event,context,identity,eventId}') COLLATE "C") = {{castId}}""")
+            $"""SELECT "MagicCast" AS "Value" FROM character_verified_state_events WHERE "CharacterId" = {characterId} AND "MagicCast" IS NOT NULL AND (("MagicCast"::jsonb -> 'event' -> 'context' -> 'identity' ->> 'eventId') COLLATE "C") = {castId}""")
             .ToArrayAsync(cancellationToken);
         CharacterMagicCastEvent? current = null;
         foreach (var receipt in rows.Select(CharacterMagicCastReceipt.Decode).OrderBy(x => x.ExpectedRevision))

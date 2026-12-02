@@ -81,7 +81,7 @@ public sealed record CharacterMagicCastReceipt(long ExpectedRevision, CharacterM
         next.Encode();
         if (next.Event.State == CharacterMagicCastState.Initiated) return prior is null;
         return prior is { State: CharacterMagicCastState.Initiated } &&
-            next.Event == prior with { State = next.Event.State, SettlementPending = next.Event.SettlementPending };
+            next.Event == (prior with { State = next.Event.State, SettlementPending = next.Event.SettlementPending });
     }
 }
 
