@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using CharacterSheet.Application.RulesCore;
 using CharacterSheet.Application.Persistence;
+using CharacterSheet.Domain.Characters;
 
 namespace CharacterSheet.Application.Characters;
 
