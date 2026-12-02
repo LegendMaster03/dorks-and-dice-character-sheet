@@ -14,10 +14,19 @@ public sealed class CharacterStateModelTests
         var second = Guid.NewGuid();
         var key1 = CharacterNativeMagicKeys.Learned(first, "spell.darkness");
         var key2 = CharacterNativeMagicKeys.Learned(second, "spell.darkness");
-        root.SetRulesInput(CharacterRulesInputKind.Choice, key1, null, null,
-            CharacterNativeMagicKeys.Selected, now);
-        root.SetRulesInput(CharacterRulesInputKind.Choice, key2, null, null,
-            CharacterNativeMagicKeys.Selected, now);
+        Assert.Throws<ArgumentException>(() => root.SetRulesInput(CharacterRulesInputKind.KnownSpell,
+            "spell.darkness", null, null, null, now));
+        Assert.Throws<ArgumentException>(() => root.SetRulesInput(CharacterRulesInputKind.Choice,
+            key1, null, null, "selected", now));
+        root.SetRulesInput(CharacterRulesInputKind.KnownSpell, key1, null, null, null, now);
+        root.SetRulesInput(CharacterRulesInputKind.KnownSpell, key2, null, null, null, now);
+        Assert.All(root.RulesInputs, row =>
+        {
+            Assert.Equal(CharacterRulesInputKind.KnownSpell, row.Kind);
+            Assert.Null(row.TextValue);
+            Assert.Null(row.IntegerValue);
+            Assert.Null(row.BooleanValue);
+        });
         Assert.Equal(2, root.RulesInputs.Count);
         Assert.True(CharacterNativeMagicKeys.TryReadLearned(key1, out var id, out var spell));
         Assert.Equal(first, id);
@@ -26,7 +35,7 @@ public sealed class CharacterStateModelTests
         Assert.False(CharacterNativeMagicKeys.TryReadLearned(
             CharacterNativeMagicKeys.LearnedPrefix + Guid.Empty.ToString("D") + ".spell.darkness", out _, out _));
         Assert.True(CharacterNativeMagicKeys.IsManaged(" NATIVE-MAGIC.HIGH-TIER-MASK "));
-        Assert.True(root.RemoveRulesInput(CharacterRulesInputKind.Choice, key1, now));
+        Assert.True(root.RemoveRulesInput(CharacterRulesInputKind.KnownSpell, key1, now));
         Assert.Single(root.RulesInputs);
         Assert.Contains(root.RulesInputs, value => value.Key == key2);
     }
