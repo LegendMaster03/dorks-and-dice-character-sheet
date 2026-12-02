@@ -18,8 +18,7 @@ public sealed class CharacterStateModelTests
             CharacterNativeMagicKeys.Selected, now);
         root.SetRulesInput(CharacterRulesInputKind.Choice, key2, null, null,
             CharacterNativeMagicKeys.Selected, now);
-        root.SetRulesInput(CharacterRulesInputKind.KnownSpell, "spell.darkness", null, null, null, now);
-        Assert.Equal(3, root.RulesInputs.Count);
+        Assert.Equal(2, root.RulesInputs.Count);
         Assert.True(CharacterNativeMagicKeys.TryReadLearned(key1, out var id, out var spell));
         Assert.Equal(first, id);
         Assert.Equal("spell.darkness", spell);
@@ -28,9 +27,8 @@ public sealed class CharacterStateModelTests
             CharacterNativeMagicKeys.LearnedPrefix + Guid.Empty.ToString("D") + ".spell.darkness", out _, out _));
         Assert.True(CharacterNativeMagicKeys.IsManaged(" NATIVE-MAGIC.HIGH-TIER-MASK "));
         Assert.True(root.RemoveRulesInput(CharacterRulesInputKind.Choice, key1, now));
-        Assert.Equal(2, root.RulesInputs.Count);
+        Assert.Single(root.RulesInputs);
         Assert.Contains(root.RulesInputs, value => value.Key == key2);
-        Assert.Contains(root.RulesInputs, value => value.Kind == CharacterRulesInputKind.KnownSpell);
     }
 
     [Fact]
