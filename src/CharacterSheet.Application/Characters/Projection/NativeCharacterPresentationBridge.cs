@@ -605,6 +605,15 @@ public static class NativeCharacterPresentationBridge
             conditionIds = (state?.Conditions ?? []).Select(condition => condition.RuleConceptKey)
                 .Where(id => id is not null && id.StartsWith("condition.", StringComparison.Ordinal)).Distinct().ToArray(),
             selectedOptions = nativeChoices.Ids,
+            learnedSpellSelections = (state?.RulesInputs ?? [])
+                .Where(input => input.Kind == CharacterRulesInputKinds.Choice &&
+                    input.TextValue == CharacterNativeMagicKeys.Selected &&
+                    CharacterNativeMagicKeys.TryReadLearned(input.Key, out _, out _))
+                .Select(input =>
+                {
+                    CharacterNativeMagicKeys.TryReadLearned(input.Key, out var occurrence, out var spell);
+                    return new { occurrenceId = occurrence.ToString("D"), spellId = spell };
+                }).ToArray(),
             currentResources,
             skills,
             competencies,
