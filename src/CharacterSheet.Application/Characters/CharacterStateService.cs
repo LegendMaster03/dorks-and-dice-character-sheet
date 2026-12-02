@@ -637,6 +637,14 @@ public sealed class CharacterStateService(
             var display = await stateStore.GetMagicDisplayAsync(root.CharacterId, root.MutationRevision, cancellationToken);
             if (display is not null)
             {
+                var learned = root.RulesInputs.Where(row => row.Kind == CharacterRulesInputKind.KnownSpell ||
+                    CharacterNativeMagicKeys.IsLearned(row.Key)).ToArray();
+                if (learned.Length != display.Acquisitions.Count ||
+                    learned.Any(row => row.Kind != CharacterRulesInputKind.KnownSpell ||
+                        row.TextValue is not null || row.IntegerValue is not null || row.BooleanValue is not null) ||
+                    display.Acquisitions.Any(receipt => learned.Count(row => row.Key ==
+                        CharacterNativeMagicKeys.Learned(receipt.OccurrenceId, receipt.SpellId!)) != 1))
+                    throw new InvalidOperationException("Acquired spell records do not match verified display receipts.");
                 var lifecycle = display.Lifecycle;
                 magic = new("recorded", display.Acquisitions
                     .Select(a => new CharacterSpellAcquisitionDisplayView(a.SpellId!, a.OccurrenceId,
