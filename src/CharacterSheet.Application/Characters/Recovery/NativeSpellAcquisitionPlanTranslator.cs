@@ -67,10 +67,10 @@ public static class NativeSpellAcquisitionPlanTranslator
             var active = CharacterSpellAcquisitionReceipt.Replay(history);
             var nextActive = CharacterSpellAcquisitionReceipt.Replay(history.Append(expected));
             var decisions = new HashSet<Decision>();
-            foreach (var input in (saved.RulesInputs ?? []).Where(i => CharacterNativeMagicKeys.IsLearned(i.Key)))
+            foreach (var input in (saved.RulesInputs ?? []).Where(i => i.Kind == CharacterRulesInputKinds.KnownSpell || CharacterNativeMagicKeys.IsLearned(i.Key)))
             {
-                if (input.Kind != CharacterRulesInputKinds.Choice ||
-                    input.TextValue != CharacterNativeMagicKeys.Selected ||
+                if (input.Kind != CharacterRulesInputKinds.KnownSpell ||
+                    input.TextValue is not null || input.IntegerValue is not null || input.BooleanValue is not null ||
                     !CharacterNativeMagicKeys.TryReadLearned(input.Key, out var occurrence, out var spell) ||
                     !decisions.Add(new(occurrence.ToString("D"), spell)))
                     return null;
