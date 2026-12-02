@@ -453,6 +453,9 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
             advancement.Validate();
             advancementPrior = advancement.ExpectedOrdinary?.Encode();
             earnedLevelEvidence = advancement.Fingerprint is null ? null : advancement.Receipt(batch.ExpectedRevision).Encode();
+            if (advancement.Decisions is not null &&
+                advancement.Decisions.ExpectedOriginRevision != batch.ExpectedOriginRevision)
+                throw new ArgumentException("Class decisions must bind the transaction's Origin revision.", nameof(batch));
             if (!events.Contains(advancement.EventId, StringComparer.Ordinal) ||
                 acquisition is not null || cast is not null || lifecycle is not null ||
                 batch.OrdinaryCasting is not null && advancementPrior != previousCasting)

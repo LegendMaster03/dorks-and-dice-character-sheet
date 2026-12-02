@@ -6,11 +6,12 @@ namespace CharacterSheet.Domain.Characters;
 public sealed record CharacterVerifiedAdvancementChange(string EventId, Guid OccurrenceId,
     string ClassId, int PreviousLevel, int NextLevel, int HitDieValue,
     IReadOnlyDictionary<string, string> SelectedOptions,
-    CharacterOrdinaryCastingState? ExpectedOrdinary, string? Fingerprint = null)
+    CharacterOrdinaryCastingState? ExpectedOrdinary, string? Fingerprint = null,
+    CharacterEarnedClassDecisions? Decisions = null)
 {
     public CharacterEarnedClassLevelReceipt Receipt(long revision) =>
         new(EventId, revision, Fingerprint ?? throw new InvalidOperationException("Earned level catalog is unavailable."),
-            OccurrenceId, ClassId, NextLevel);
+            OccurrenceId, ClassId, NextLevel, Decisions);
 
     public void Validate()
     {
@@ -30,6 +31,8 @@ public sealed record CharacterVerifiedAdvancementChange(string EventId, Guid Occ
                 p.Value != p.Value.Trim() || p.Value.Any(char.IsControl)))
             throw new ArgumentException("Invalid verified class advancement change.");
         ExpectedOrdinary?.Encode();
+        if (Decisions is not null && Fingerprint is null)
+            throw new ArgumentException("Resolved class decisions require earned level catalog evidence.");
         if (Fingerprint is not null) Receipt(0).Encode();
     }
 }
