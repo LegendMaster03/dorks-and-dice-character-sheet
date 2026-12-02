@@ -155,6 +155,9 @@ public interface INativeRulesCoreGateway
         JsonElement request, CancellationToken cancellationToken) =>
         Task.FromException<JsonNode>(new RulesCoreGatewayException(
             "Native condition roll resolution is not supported by this gateway."));
+    // Independently authorized rest plan, not a generic health mutation.
+    Task<JsonNode> PlanVerifiedNativeRestAsync(JsonElement request, CancellationToken cancellationToken) =>
+        Task.FromException<JsonNode>(new RulesCoreGatewayException("Native verified rest authority is unavailable."));
     Task<JsonNode> ResolveNativeResourceAsync(
         JsonElement request, CancellationToken cancellationToken) =>
         Task.FromException<JsonNode>(new RulesCoreGatewayException(
