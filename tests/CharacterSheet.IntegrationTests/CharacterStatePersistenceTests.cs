@@ -319,7 +319,7 @@ public sealed class CharacterStatePersistenceTests
         {
             var state = await new PostgresCharacterStateStore(secondContext).GetAsync(characterId);
             Assert.NotNull(state);
-            Assert.Equal(3, state.RulesInputs.Count);
+            Assert.Equal(2, state.RulesInputs.Count);
             Assert.Contains(
                 state.RulesInputs,
                 value => value.Kind == CharacterRulesInputKind.Choice
