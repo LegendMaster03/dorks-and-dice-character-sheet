@@ -69,6 +69,10 @@ public sealed class NativeCharacterRestService(CharacterStateService states, INa
             if (completed is not null)
                 batch = batch with { ExpectedOriginRevision = completed.ExpectedOriginRevision,
                     RequireNoInnateSpellLedger = completed.RequireNoInnateSpellLedger };
+            // The current rest plan has no authoritative scope-clock or
+            // ongoing-effect disposition evidence. The root-locked store
+            // rejects live magical effects rather than silently bypassing D.
+            batch = batch with { RequireNoLiveMagicEffects = true };
             var applied = await states.CommitVerifiedIntegerBatchAsync(characterId, batch, cancellationToken);
             return applied.Status == CharacterStateAccessStatus.Ready && applied.View is not null
                 ? new("committed", applied.View)

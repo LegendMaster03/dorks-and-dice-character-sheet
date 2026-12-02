@@ -691,6 +691,12 @@ public sealed class CharacterStatePersistenceTests
         root = (await store.CommitVerifiedIntegerBatchAsync(characterId, start, now))!;
         Assert.Equal(before + 1, root.MutationRevision);
         Assert.Equal(active.Encode(), (await store.GetMagicLifecycleAsync(characterId))!.Encode());
+        var rest = new CharacterVerifiedIntegerBatch(root.MutationRevision, ["rest-fixture"],
+            [new(CharacterIntegerStateMutationTarget.CurrentHitPoints, CharacterIntegerStateMutationOperation.Set, 12)],
+            RequireNoLiveMagicEffects: true);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.CommitVerifiedIntegerBatchAsync(characterId, rest, now));
+        Assert.Equal(root.MutationRevision, (await store.GetAsync(characterId))!.MutationRevision);
+        Assert.DoesNotContain("rest-fixture", await store.GetVerifiedEventIdsAsync(characterId));
         var end = new CharacterMagicLifecycleReceipt("expire", new string('B', 64), null);
         var expired = active with { Revision = 2, Tick = 52, Receipts = [receipt, end],
             Occurrences = [occurrence with { Phase = CharacterMagicEffectPhase.Terminated, EndReason = "duration-expired" }] };
@@ -710,6 +716,11 @@ public sealed class CharacterStatePersistenceTests
         Assert.Equal(CharacterMagicEffectPhase.Terminated, Assert.Single(reloaded.Occurrences).Phase);
         Assert.Equal(2, reloaded.Receipts.Length);
         Assert.Contains(CharacterMagicLifecycleState.ReceiptId(end.EventId), await fresh.GetVerifiedEventIdsAsync(characterId));
+        var recovered = await fresh.CommitVerifiedIntegerBatchAsync(characterId,
+            rest with { ExpectedRevision = root.MutationRevision }, now);
+        Assert.Equal(12, recovered!.CurrentHitPoints);
+        Assert.Contains("rest-fixture", await fresh.GetVerifiedEventIdsAsync(characterId));
+        Assert.Equal(expired.Encode(), (await fresh.GetMagicLifecycleAsync(characterId))!.Encode());
     }
 
     [Fact]

@@ -529,6 +529,11 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
             .AnyAsync(x => x.CharacterId == characterId, cancellationToken))
             throw new InvalidOperationException("A separate innate spell ledger requires coordinated rest recovery.");
 
+        if (batch.RequireNoLiveMagicEffects &&
+            (await GetMagicLifecycleAsync(characterId, cancellationToken))?.Occurrences.Any(
+                o => o.Phase != CharacterMagicEffectPhase.Terminated) == true)
+            throw new InvalidOperationException("Live magical effects require coordinated lifecycle recovery.");
+
         var root = await GetTrackedAsync(characterId, cancellationToken);
         if (root is null || root.MutationRevision != batch.ExpectedRevision)
             throw new InvalidOperationException("Character state changed since the operation was evaluated.");
