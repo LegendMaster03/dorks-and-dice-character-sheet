@@ -19,6 +19,20 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         BuildQuery(tracking: false)
             .SingleOrDefaultAsync(value => value.CharacterId == characterId, cancellationToken);
 
+    public async Task<IReadOnlyList<CharacterSpellAcquisitionReceipt>> GetSpellAcquisitionReceiptsAsync(
+        Guid characterId, CancellationToken cancellationToken = default)
+    {
+        // Retain removal receipts as well as current acquisitions. The event
+        // identity is written with the event by the verified batch; older events have null payloads.
+        var rows = await dbContext.Database.SqlQuery<string>(
+            $"""SELECT "SpellAcquisition" AS "Value" FROM character_verified_state_events WHERE "CharacterId" = {characterId} AND "SpellAcquisition" IS NOT NULL""")
+            .ToArrayAsync(cancellationToken);
+        var receipts = rows.Select(CharacterSpellAcquisitionReceipt.Decode)
+            .OrderBy(x => x.ExpectedRevision).ToArray();
+        CharacterSpellAcquisitionReceipt.Replay(receipts);
+        return receipts;
+    }
+
     public async Task<CharacterSheetRoot?> SetAdvancementProgressAsync(
         Guid characterId,
         int? value,
@@ -250,7 +264,8 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
             batch.EventIds.Distinct(StringComparer.Ordinal).Count() != batch.EventIds.Count ||
             batch.Mutations is null || batch.Mutations.Count > 300 ||
             (batch.HealthInputs?.Count ?? 0) > 300 ||
-            batch.Mutations.Count + (batch.HealthInputs?.Count ?? 0) == 0 && batch.OrdinaryCasting is null)
+            batch.Mutations.Count + (batch.HealthInputs?.Count ?? 0) == 0 &&
+                batch.OrdinaryCasting is null && batch.SpellAcquisition is null)
             throw new ArgumentException("A bounded verified batch and distinct event IDs are required.", nameof(batch));
 
         // Copy the plan before asynchronous work. Restrict it to exact Set
@@ -266,6 +281,13 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
             (nextCasting is null || previousCasting == nextCasting ||
              casting.Expected is { } old && old.Profile != casting.Next.Profile))
             throw new ArgumentException("Ordinary casting initialization/change must preserve a valid selected profile.", nameof(batch));
+        var acquisition = batch.SpellAcquisition;
+        var acquisitionEvidence = acquisition?.Receipt.Encode();
+        if (acquisition is not null &&
+            (acquisition.Receipt.ExpectedRevision != batch.ExpectedRevision ||
+             !events.Contains(acquisition.Receipt.EventId, StringComparer.Ordinal) ||
+             acquisition.Receipt.SpellId is null && acquisition.ExpectedNewDecisionExists))
+            throw new ArgumentException("Spell acquisition evidence must bind the same revision and event.", nameof(batch));
         var healthKeys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var change in healthInputs)
         {
@@ -363,6 +385,27 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
                 CharacterOrdinaryCastingState.IsLegacyOrdinary(m.ResourceKey)))
             throw new InvalidOperationException("Managed casting excludes legacy ordinary resource transitions.");
 
+        CharacterSpellAcquisitionReceipt? removedAcquisition = null;
+        if (acquisition is not null)
+        {
+            var history = await GetSpellAcquisitionReceiptsAsync(characterId, cancellationToken);
+            var active = CharacterSpellAcquisitionReceipt.Replay(history);
+            var scoped = root.RulesInputs.Where(row => CharacterNativeMagicKeys.IsLearned(row.Key)).ToArray();
+            if (scoped.Any(row => row.Kind != CharacterRulesInputKind.Choice ||
+                    row.TextValue != CharacterNativeMagicKeys.Selected ||
+                    !CharacterNativeMagicKeys.TryReadLearned(row.Key, out _, out _)) ||
+                active.Any(receipt => !scoped.Any(row => row.Key ==
+                    CharacterNativeMagicKeys.Learned(receipt.OccurrenceId, receipt.SpellId!))))
+                throw new InvalidOperationException("Scoped decisions conflict with verified acquisition history.");
+            CharacterSpellAcquisitionReceipt.Replay(history.Append(acquisition.Receipt));
+            if (acquisition.Receipt.PriorAcquisitionEventId is { } prior)
+                removedAcquisition = active.Single(row => row.EventId == prior);
+            if (acquisition.Receipt.SpellId is { } spell &&
+                scoped.Any(row => row.Key == CharacterNativeMagicKeys.Learned(
+                    acquisition.Receipt.OccurrenceId, spell)) != acquisition.ExpectedNewDecisionExists)
+                throw new InvalidOperationException("The recorded spell decision changed since evaluation.");
+        }
+
         // Check every value against the locked, freshly read aggregate.
         // Current HP and death saves were not previously supported by the
         // single-resource ExpectedValue branch.
@@ -421,13 +464,27 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
             if (nextCasting is not null)
                 root.SetRulesInput(CharacterRulesInputKind.StringFact, CharacterOrdinaryCastingState.Key,
                     null, null, nextCasting, changedAt);
+            if (removedAcquisition is not null)
+                root.RemoveRulesInput(CharacterRulesInputKind.Choice,
+                    CharacterNativeMagicKeys.Learned(removedAcquisition.OccurrenceId, removedAcquisition.SpellId!), changedAt);
+            if (acquisition?.Receipt.SpellId is { } acquiredSpell)
+                root.SetRulesInput(CharacterRulesInputKind.Choice,
+                    CharacterNativeMagicKeys.Learned(acquisition.Receipt.OccurrenceId, acquiredSpell),
+                    null, null, CharacterNativeMagicKeys.Selected, changedAt);
             await dbContext.SaveChangesAsync(cancellationToken);
             // The existing PostgreSQL root trigger advances the database
             // revision once, irrespective of the number of aggregate setters.
             foreach (var eventId in events)
-                await dbContext.Database.ExecuteSqlInterpolatedAsync(
-                    $"""INSERT INTO character_verified_state_events ("CharacterId", "EventId", "CreatedAt") VALUES ({characterId}, {eventId}, {changedAt})""",
-                    cancellationToken);
+            {
+                if (acquisition is not null && eventId == acquisition.Receipt.EventId)
+                    await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                        $"""INSERT INTO character_verified_state_events ("CharacterId", "EventId", "CreatedAt", "SpellAcquisition") VALUES ({characterId}, {eventId}, {changedAt}, {acquisitionEvidence})""",
+                        cancellationToken);
+                else
+                    await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                        $"""INSERT INTO character_verified_state_events ("CharacterId", "EventId", "CreatedAt") VALUES ({characterId}, {eventId}, {changedAt})""",
+                        cancellationToken);
+            }
             await transaction.CommitAsync(cancellationToken);
         }
         catch
@@ -586,8 +643,9 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default)
     {
-        if (CharacterNativeHealthKeys.IsManaged(key) || CharacterNativeMagicKeys.IsManaged(key))
-            throw new InvalidOperationException("Native health inputs require a verified health transition.");
+        if (CharacterNativeHealthKeys.IsManaged(key) || CharacterNativeMagicKeys.IsManaged(key) ||
+            CharacterNativeMagicKeys.IsLearned(key))
+            throw new InvalidOperationException("Managed native inputs require a verified transition.");
         await using var ordinaryLock = CharacterOrdinaryCastingState.IsLegacyOrdinary(key) ||
             string.Equals(key?.Trim(), "spellcasting.resource-system", StringComparison.OrdinalIgnoreCase)
             ? await LockLegacyOrdinaryAsync(characterId, cancellationToken) : null;
@@ -606,8 +664,9 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default)
     {
-        if (CharacterNativeHealthKeys.IsManaged(key) || CharacterNativeMagicKeys.IsManaged(key))
-            throw new InvalidOperationException("Native health inputs require a verified health transition.");
+        if (CharacterNativeHealthKeys.IsManaged(key) || CharacterNativeMagicKeys.IsManaged(key) ||
+            CharacterNativeMagicKeys.IsLearned(key))
+            throw new InvalidOperationException("Managed native inputs require a verified transition.");
         await using var ordinaryLock = CharacterOrdinaryCastingState.IsLegacyOrdinary(key) ||
             string.Equals(key?.Trim(), "spellcasting.resource-system", StringComparison.OrdinalIgnoreCase)
             ? await LockLegacyOrdinaryAsync(characterId, cancellationToken) : null;

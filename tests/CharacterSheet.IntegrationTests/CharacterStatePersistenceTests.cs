@@ -545,6 +545,64 @@ public sealed class CharacterStatePersistenceTests
     }
 
     [Fact]
+    public async Task SpellAcquisitionPersistsScopedDecisionsAndReceiptHistoryAtomically()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = database.CreateOptions();
+        var characterId = Guid.NewGuid();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        await using var db = new CharacterSheetDbContext(options);
+        await db.Database.MigrateAsync();
+        await new PostgresCharacterSheetStore(db).GetOrCreateAsync(characterId);
+        var store = new PostgresCharacterStateStore(db);
+        await store.SetRulesInputAsync(characterId, CharacterRulesInputKind.KnownSpell,
+            "spell.darkness", null, null, null, now);
+        await store.SetCurrentHitPointsAsync(characterId, 10, now);
+        var root = (await store.GetAsync(characterId))!;
+        var fingerprint = new string('a', 64);
+        CharacterSpellAcquisitionReceipt Receipt(string eventId, long revision, Guid occurrence,
+            string opportunity, string? spell, string? prior = null) =>
+            new(eventId, revision, fingerprint, "class.example", occurrence, opportunity, 1, spell, prior);
+        var a = Receipt("learn-a", root.MutationRevision, first, "op-a", "spell.darkness");
+        var acquired = (await store.CommitVerifiedIntegerBatchAsync(characterId,
+            new(root.MutationRevision, [a.EventId], [], SpellAcquisition: new(a)), now))!;
+        Assert.True(acquired.MutationRevision > root.MutationRevision);
+        var b = Receipt("learn-b", acquired.MutationRevision, second, "op-b", "spell.darkness");
+        var both = (await store.CommitVerifiedIntegerBatchAsync(characterId,
+            new(acquired.MutationRevision, [b.EventId], [], SpellAcquisition: new(b)), now))!;
+        Assert.Equal(2, both.RulesInputs.Count(x => CharacterNativeMagicKeys.IsLearned(x.Key)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.RemoveRulesInputAsync(characterId,
+            CharacterRulesInputKind.Choice, CharacterNativeMagicKeys.Learned(first, "spell.darkness"), now));
+        var replacement = Receipt("replace-a", both.MutationRevision, first, "op-c", "spell.light", a.EventId);
+        var plan = new CharacterVerifiedIntegerBatch(both.MutationRevision, [replacement.EventId],
+            [new(CharacterIntegerStateMutationTarget.CurrentHitPoints, CharacterIntegerStateMutationOperation.Set,
+                11, ExpectedValue: 9)], SpellAcquisition: new(replacement));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.CommitVerifiedIntegerBatchAsync(characterId, plan, now));
+        Assert.Equal(2, (await store.GetSpellAcquisitionReceiptsAsync(characterId)).Count);
+        var replaced = (await store.CommitVerifiedIntegerBatchAsync(characterId,
+            plan with { Mutations = [plan.Mutations[0] with { ExpectedValue = 10 }] }, now))!;
+        Assert.Equal(11, replaced.CurrentHitPoints);
+        Assert.DoesNotContain(replaced.RulesInputs, x => x.Key == CharacterNativeMagicKeys.Learned(first, "spell.darkness"));
+        Assert.Contains(replaced.RulesInputs, x => x.Key == CharacterNativeMagicKeys.Learned(first, "spell.light"));
+        Assert.Contains(replaced.RulesInputs, x => x.Key == CharacterNativeMagicKeys.Learned(second, "spell.darkness"));
+        Assert.Contains(replaced.RulesInputs, x => x.Kind == CharacterRulesInputKind.KnownSpell);
+        var duplicate = Receipt("learn-again", replaced.MutationRevision, first, "op-a", "spell.darkness");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.CommitVerifiedIntegerBatchAsync(characterId,
+            new(replaced.MutationRevision, [duplicate.EventId], [], SpellAcquisition: new(duplicate)), now));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.CommitVerifiedIntegerBatchAsync(characterId,
+            new(replaced.MutationRevision, [replacement.EventId], [],
+                SpellAcquisition: new(replacement with { ExpectedRevision = replaced.MutationRevision })), now));
+        await using var freshDb = new CharacterSheetDbContext(options);
+        var freshStore = new PostgresCharacterStateStore(freshDb);
+        var history = await freshStore.GetSpellAcquisitionReceiptsAsync(characterId);
+        Assert.Equal(3, history.Count);
+        Assert.Equal(2, CharacterSpellAcquisitionReceipt.Replay(history).Count);
+        Assert.Equal(replaced.MutationRevision, (await freshStore.GetAsync(characterId))!.MutationRevision);
+    }
+
+    [Fact]
     public async Task OrdinaryCastingStateSharesVerifiedBatchAndReplayBoundary()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();

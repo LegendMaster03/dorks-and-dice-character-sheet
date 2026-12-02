@@ -1,0 +1,20 @@
+# Native magic consumer execution — Workstream E
+
+Baseline Sheet `99abc8ad581bfdc9b87ce47be43d96afb20666a1`, Core `cd9667c1fd1697b8b1249973bf2515ba2b9c0bc8`. No activation or deployment.
+
+## Increment 1: source-scoped decision persistence
+
+The existing verified batch now supports one typed spell acquisition, replacement or removal, with the existing root lock, CAS, integer/ordinary changes and receipt transaction. It stores source occurrence, canonical spell, class and opportunity, prior acquisition event, earned class level, optional grant source/occurrence and catalog fingerprint on the existing event receipt. No new table or independent learned-spell store. Active acquired provenance is reconstructed from immutable receipts; removals preserve consumed opportunities. Current selections remain in the existing Choice store. The generic API and store no longer permit arbitrary scoped learned-choice edits; historical provisional rows and unscoped manual KnownSpell rows are retained. A verified operation may attach a matching provisional row, not promote other records. Receipt history is a server-only persistence read, not an access decision. Full-list/open access must remain derived.
+
+This is an internal trusted persistence contract, not an owner-facing acquisition authority. The store checks consistency and replay, not class rules or opportunity eligibility. The owning application must establish actor, source, exact saved revision, canonical content fingerprint, complete history, campaign policy and the actual earned opportunity, and compare the complete Core before/after plan before calling it. The existing read-only preview remains hypothetical. No public writer or UI enablement is added.
+
+## Parallel dependencies inspected
+
+A `9ff92d17736b23fce9b29b18b2a9a4bd9e1b5497`: detached acquisition and ordinary advancement, exact verified logical state; no production authority.
+B `0fcff3702629f78d412e68741d9051db6d20ff43`: detached lifecycle; no HTTP execution, action/encounter authority or reservation store.
+C `81e623e8cd5718d375ea06814e1b94665402b3b6`: detached effect plans, pre-mitigation damage not HP mutation; candidate spell definitions not promoted.
+D `0ecc06110006d338f1afd490b369ca0003361e5f`: detached scope-wide lifecycle; no unified owning scope/time authority.
+
+These are inspected branch heads, not a compatible integrated Core revision. Reconcile B's completion/delivery handoff with C/D and the requested atomic owning-scope transaction before enabling casting. No cross-character atomicity is claimed. Existing receipt IDs are limited to 160 characters, so the consumer must reject longer Core IDs or agree a common identity limit, not truncate them.
+
+Validation: authored PostgreSQL integration coverage for independent sources, preservation of manual records, exact replacement, replay and consumed opportunity refusal, rollback and reload. Local checkout/build/browser unavailable in this environment; CI must establish executable validation. Exact integrated Core and browser acceptance pending.
