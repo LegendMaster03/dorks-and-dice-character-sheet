@@ -251,7 +251,7 @@ export interface CharacterStateResponse {
 export function buildCharacterStateBackendUrl(
     environment: HostEnvironment,
     characterId: string,
-    resource?: "progression" | "currency" | "profile" | "health" | "death-saves" | "inventory" | "notes" | "conditions",
+    resource?: "progression" | "currency" | "profile" | "health" | "death-saves" | "inventory" | "notes" | "conditions" | "magic/access" | "magic/acquisition",
     entryId?: string
 ): string {
     let path = `/api/characters/${encodeURIComponent(characterId)}/state`;
@@ -726,6 +726,5 @@ export async function loadVerifiedMagicAccess(environment: HostEnvironment, char
 export async function acquireVerifiedSpell(environment: HostEnvironment, characterId: string,
     intent: NativeSpellAcquisitionRequest, fetcher: FetchLike = window.fetch.bind(window)): Promise<CharacterStateResponse> {
     return requestState(fetcher, buildCharacterStateBackendUrl(environment, characterId, "magic/acquisition"),
-        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(intent) },
-        "Unable to commit verified spell acquisition.");
+        "POST", intent, "Unable to commit verified spell acquisition.");
 }
