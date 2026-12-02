@@ -1,0 +1,211 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using CharacterSheet.Application.Persistence;
+using CharacterSheet.Application.RulesCore;
+using CharacterSheet.Domain.Characters;
+
+namespace CharacterSheet.Application.Characters;
+
+public sealed record NativeMagicOwnerCapabilities(string OwnerId, string Fingerprint,
+    bool Acquisition, bool Casting, bool Lifecycle);
+
+// Intent only. No balances, calculated outcomes, authority claims, Core
+// results, owner identity, or arbitrary state mutations are accepted here.
+public sealed record NativeSpellAcquisitionIntent(string EventId, string OpportunityId,
+    Guid OccurrenceId, string? SpellId, string? PriorAcquisitionEventId = null);
+public sealed record NativeCastingIntent(string CastId, string GrantId, string OccurrenceId,
+    string SpellId, string FormId, int Method, int ActualTier, int TimingIndex,
+    string TargetRef, string? EncounterId, int PaymentRoute, int Phase);
+public sealed record NativeAcquisitionAuthorityResult(CharacterSpellAcquisitionReceipt Expected, JsonNode Response);
+public sealed record NativeLocalEffectAuthorityResult(string DefinitionId, string SourceRelease,
+    int SourcePage, JsonNode Response, JsonNode? PriorHealth);
+public sealed record NativeLifecycleAuthorityResult(CharacterMagicLifecycleState EvaluatedPrior,
+    VerifiedMagicLifecycleStep Step);
+
+/// <summary>Required trusted host adapter, never client-bound. Must authenticate
+/// the actual Site actor independently of the character ID, load the current
+/// native catalog, verify entitlement, source and all action/target/roll/event
+/// evidence, and invoke the approved Core planners against exact saved state.
+/// Capabilities describe actual executable authority, not catalog candidates.
+/// No default implementation, no HTTP transport assumed, no writes here.
+/// </summary>
+public interface INativeMagicOwnerAuthority
+{
+    Task<NativeMagicOwnerCapabilities?> GetCapabilitiesAsync(Guid characterId, CancellationToken token);
+    Task<NativeAcquisitionAuthorityResult?> PlanAcquisitionAsync(NativeMagicOwnerCapabilities authority,
+        CharacterStateView saved, NativeSpellAcquisitionIntent intent,
+        IReadOnlyList<CharacterSpellAcquisitionReceipt> history, IReadOnlyList<string> acceptedEventIds,
+        CancellationToken token);
+    Task<JsonNode?> PlanCastingAsync(NativeMagicOwnerCapabilities authority, CharacterStateView saved,
+        VerifiedCastingTransitionInput input, CancellationToken token);
+    Task<NativeLocalEffectAuthorityResult?> PlanLocalEffectAsync(NativeMagicOwnerCapabilities authority,
+        CharacterStateView saved, CharacterMagicCastContext context,
+        VerifiedCastingTransitionInput input, JsonNode stagedCastingResult, CancellationToken token);
+    Task<NativeLifecycleAuthorityResult?> PlanLifecycleAsync(NativeMagicOwnerCapabilities authority,
+        CharacterStateView saved, CharacterMagicLifecycleState? persisted,
+        string verifiedEventReference, CancellationToken token);
+}
+
+public sealed record NativeMagicOwnerResult(string Status, CharacterStateView? State = null,
+    CharacterMagicCastContext? Preview = null, string? Reason = null);
+
+/// <summary>Connects trusted planners to the existing owner access and atomic
+/// write boundary. No production adapter is registered yet. No endpoint
+/// binds authority responses or exposes these operations to players.
+/// </summary>
+public sealed class NativeMagicOwnerService(CharacterStateService states, ICharacterStateStore store,
+    INativeRulesCoreGateway core, INativeMagicOwnerAuthority? authority = null)
+{
+    private sealed record OwnerContext(CharacterStateView Saved, NativeMagicOwnerCapabilities Capabilities);
+    private static bool Id(string? s, int limit = 256) => s is { Length: > 0 } &&
+        s.Length <= limit && s == s.Trim() && !s.Any(char.IsControl);
+    private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
+
+    private async Task<OwnerContext?> LoadAsync(Guid characterId, CancellationToken token)
+    {
+        if (authority is null || characterId == Guid.Empty) return null;
+        var access = await states.GetAsync(characterId, token);
+        if (access.Status != CharacterStateAccessStatus.Ready ||
+            access.View is not { ReadOnly: false } saved ||
+            saved.MutationRevision is not (>= 0 and < long.MaxValue))
+            return null;
+        var capability = await authority.GetCapabilitiesAsync(characterId, token);
+        if (capability is null || !Id(capability.OwnerId) ||
+            capability.Fingerprint is not { Length: 64 } fingerprint ||
+            !fingerprint.All(char.IsAsciiHexDigitLower)) return null;
+        // A provider for an old catalog must not execute on a newly served
+        // catalog even if the local state happens to have the same revision.
+        var metadata = await core.GetNativeRulesetAsync(token);
+        if (metadata["contractVersion"]?.GetValue<int>() != 1 ||
+            metadata["rulesetId"]?.GetValue<string>() != "first-party-001" ||
+            metadata["fingerprint"]?.GetValue<string>() != fingerprint) return null;
+        return new(saved, capability);
+    }
+
+    private async Task<NativeMagicOwnerResult> CommitAsync(Guid characterId,
+        CharacterVerifiedIntegerBatch? batch, CancellationToken token)
+    {
+        if (batch is null) return new("unresolved");
+        // CharacterStateService rechecks actual owner/editable lifecycle
+        // before writing, and the store locks and compares the root.
+        var result = await states.CommitVerifiedIntegerBatchAsync(characterId, batch, token);
+        return result.Status == CharacterStateAccessStatus.Ready && result.View is not null
+            ? new("committed", result.View) : new("character-unavailable", Reason: result.Status.ToString());
+    }
+
+    public async Task<NativeMagicOwnerResult> AcquireAsync(Guid characterId, NativeSpellAcquisitionIntent intent,
+        CancellationToken token = default)
+    {
+        if (intent is null || !Id(intent.EventId, 160) || !Id(intent.OpportunityId) ||
+            intent.OccurrenceId == Guid.Empty ||
+            intent.SpellId is null && intent.PriorAcquisitionEventId is null ||
+            intent.SpellId is not null && !Id(intent.SpellId) ||
+            intent.PriorAcquisitionEventId is not null && !Id(intent.PriorAcquisitionEventId, 160))
+            return new("invalid-request");
+        try
+        {
+            var context = await LoadAsync(characterId, token);
+            if (context is null || !context.Capabilities.Acquisition) return new("acquisition-unavailable");
+            var history = await store.GetSpellAcquisitionReceiptsAsync(characterId, token);
+            var accepted = await store.GetVerifiedEventIdsAsync(characterId, token);
+            if (accepted.Contains(intent.EventId, StringComparer.Ordinal)) return new("conflict", Reason: "event-replayed");
+            var plan = await authority!.PlanAcquisitionAsync(context.Capabilities, context.Saved,
+                intent, history, accepted, token);
+            if (plan is null || plan.Expected.EventId != intent.EventId ||
+                plan.Expected.OpportunityId != intent.OpportunityId || plan.Expected.OccurrenceId != intent.OccurrenceId ||
+                plan.Expected.SpellId != intent.SpellId || plan.Expected.PriorAcquisitionEventId != intent.PriorAcquisitionEventId ||
+                plan.Expected.Fingerprint != context.Capabilities.Fingerprint)
+                return new("unresolved");
+            return await CommitAsync(characterId, NativeSpellAcquisitionPlanTranslator.Translate(context.Saved,
+                context.Capabilities.OwnerId, plan.Expected, history, accepted, plan.Response), token);
+        }
+        catch (RulesCoreGatewayException) { return new("acquisition-unavailable"); }
+        catch (NotSupportedException) { return new("acquisition-unavailable"); }
+        catch (InvalidOperationException) { return new("conflict"); }
+        catch (Exception e) when (e is ArgumentException or JsonException or FormatException or OverflowException)
+        { return new("invalid-native-response"); }
+    }
+
+    public async Task<NativeMagicOwnerResult> CastAsync(Guid characterId, NativeCastingIntent intent,
+        CancellationToken token = default)
+    {
+        if (intent is null || !Id(intent.CastId) || !Id(intent.GrantId) || !Id(intent.OccurrenceId) ||
+            !Id(intent.SpellId) || !Id(intent.FormId) || !Id(intent.TargetRef) ||
+            intent.EncounterId is not null || intent.TargetRef != characterId.ToString("D") ||
+            intent.Method is < 0 or > 4 || intent.ActualTier is < 0 or > 9 || intent.TimingIndex < 0 ||
+            intent.PaymentRoute is not (0 or 1) || intent.Phase is < 0 or > 3)
+            return new("invalid-or-unsupported-request");
+        try
+        {
+            var context = await LoadAsync(characterId, token);
+            if (context is null || !context.Capabilities.Casting) return new("casting-unavailable");
+            var identity = new CharacterMagicCastIdentity(characterId.ToString("D"), intent.CastId,
+                "first-party-001", context.Capabilities.Fingerprint, intent.GrantId, intent.OccurrenceId,
+                intent.SpellId, intent.FormId, intent.Method, intent.ActualTier, intent.TimingIndex,
+                intent.TargetRef, intent.EncounterId, intent.PaymentRoute);
+            var prior = await store.GetMagicCastAsync(characterId, intent.CastId, token);
+            if (intent.Phase <= 1 ? prior is not null :
+                prior is not { State: CharacterMagicCastState.Initiated } || prior.Context.Identity != identity)
+                return new("conflict", Reason: "casting-event-conflict");
+            var input = new VerifiedCastingTransitionInput(identity, context.Saved.MutationRevision!.Value,
+                intent.Phase, prior);
+            var plan = await authority!.PlanCastingAsync(context.Capabilities, context.Saved, input, token);
+            if (plan is null) return new("unresolved");
+            VerifiedLocalCastingOutcome? outcome = null;
+            if (intent.Phase == 2)
+            {
+                if (plan["status"]?.GetValue<string>() != "resolved" ||
+                    plan["committed"]?.GetValue<bool>() != false ||
+                    plan["context"]?.Deserialize<CharacterMagicCastContext>(Wire) is not { } cast ||
+                    cast.Identity != identity || cast != prior!.Context)
+                    return new("unresolved");
+                // Provider must support staged B/C planning, not a post-write
+                // effect call. Nothing has been committed at this point.
+                var effect = await authority.PlanLocalEffectAsync(context.Capabilities, context.Saved, cast,
+                    input, plan, token);
+                if (effect is null) return new("effect-unavailable");
+                outcome = NativeLocalMagicEffectTranslator.Translate(context.Saved, cast, effect.DefinitionId,
+                    effect.SourceRelease, effect.SourcePage, effect.Response, effect.PriorHealth);
+                if (outcome is null) return new("effect-unresolved");
+            }
+            var translated = NativeCastingTransitionTranslator.Translate(context.Saved,
+                context.Capabilities.Fingerprint, input, plan, outcome);
+            return translated.Status == "preview"
+                ? new("preview", Preview: translated.Context)
+                : translated.Batch is null ? new("unresolved", Reason: translated.Reason)
+                : await CommitAsync(characterId, translated.Batch, token);
+        }
+        catch (RulesCoreGatewayException) { return new("casting-unavailable"); }
+        catch (NotSupportedException) { return new("casting-unavailable"); }
+        catch (InvalidOperationException) { return new("conflict"); }
+        catch (Exception e) when (e is ArgumentException or JsonException or FormatException or OverflowException)
+        { return new("invalid-native-response"); }
+    }
+
+    // Server-side reference to an independently verified lifecycle event,
+    // not a player declaration of elapsed time, outcome, or disposition.
+    public async Task<NativeMagicOwnerResult> ApplyLifecycleAsync(Guid characterId,
+        string verifiedEventReference, CancellationToken token = default)
+    {
+        if (!Id(verifiedEventReference)) return new("invalid-request");
+        try
+        {
+            var context = await LoadAsync(characterId, token);
+            if (context is null || !context.Capabilities.Lifecycle) return new("lifecycle-unavailable");
+            var persisted = await store.GetMagicLifecycleAsync(characterId, token);
+            var plan = await authority!.PlanLifecycleAsync(context.Capabilities, context.Saved,
+                persisted, verifiedEventReference, token);
+            if (plan is null || plan.Step.Command.EventId != verifiedEventReference)
+                return new("unresolved");
+            var translated = NativeMagicLifecyclePlanTranslator.Translate(context.Saved,
+                context.Capabilities.Fingerprint, persisted, plan.EvaluatedPrior, [plan.Step]);
+            return translated.Batch is null ? new("unresolved", Reason: translated.Reason)
+                : await CommitAsync(characterId, translated.Batch, token);
+        }
+        catch (RulesCoreGatewayException) { return new("lifecycle-unavailable"); }
+        catch (NotSupportedException) { return new("lifecycle-unavailable"); }
+        catch (InvalidOperationException) { return new("conflict"); }
+        catch (Exception e) when (e is ArgumentException or JsonException or FormatException or OverflowException)
+        { return new("invalid-native-response"); }
+    }
+}
