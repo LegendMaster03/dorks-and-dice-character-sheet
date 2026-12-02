@@ -47,7 +47,8 @@ export function renderPrimaryContent(
     // no casting profiles and the Character has no recorded spells. An absent
     // projection means unknown, not an affirmative noncaster determination.
     const hasRecordedSpells = routine.state?.rulesInputs
-        ?.some(input => input.kind === "knownSpell") === true;
+        ?.some(input => input.kind === "knownSpell" ||
+            input.kind === "choice" && input.key.startsWith("native-spell.learned.")) === true;
     const castingExplicitlyAbsent =
         Array.isArray(mechanics?.spellcastingProfiles) &&
         mechanics.spellcastingProfiles.length === 0 && !hasRecordedSpells;

@@ -19,13 +19,19 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         BuildQuery(tracking: false)
             .SingleOrDefaultAsync(value => value.CharacterId == characterId, cancellationToken);
 
+    public async Task<IReadOnlyList<string>> GetVerifiedEventIdsAsync(Guid characterId,
+        CancellationToken cancellationToken = default) =>
+        await dbContext.Database.SqlQuery<string>(
+            $"""SELECT "EventId" AS "Value" FROM character_verified_state_events WHERE "CharacterId" = {characterId}""")
+            .ToArrayAsync(cancellationToken);
+
     public async Task<IReadOnlyList<CharacterSpellAcquisitionReceipt>> GetSpellAcquisitionReceiptsAsync(
         Guid characterId, CancellationToken cancellationToken = default)
     {
-        // Retain removal receipts as well as current acquisitions. The event
-        // identity is written with the event by the verified batch; older events have null payloads.
+        // Retain removal receipts as well as current acquisitions. A mismatch
+        // between the receipt payload and its owning event fails closed.
         var rows = await dbContext.Database.SqlQuery<string>(
-            $"""SELECT "SpellAcquisition" AS "Value" FROM character_verified_state_events WHERE "CharacterId" = {characterId} AND "SpellAcquisition" IS NOT NULL""")
+            $"""SELECT CASE WHEN ("SpellAcquisition"::jsonb->>'eventId') = "EventId" THEN "SpellAcquisition" ELSE '' END AS "Value" FROM character_verified_state_events WHERE "CharacterId" = {characterId} AND "SpellAcquisition" IS NOT NULL""")
             .ToArrayAsync(cancellationToken);
         var receipts = rows.Select(CharacterSpellAcquisitionReceipt.Decode)
             .OrderBy(x => x.ExpectedRevision).ToArray();

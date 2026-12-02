@@ -24,6 +24,7 @@ interface SpellEntry {
     innate?: SpellcastingProfileView;
     remove?: () => void;
     pending?: boolean;
+    scopedSelections?: readonly string[];
 }
 
 function levelLabel(level: number): string {
@@ -97,6 +98,7 @@ function renderSpellRow(entry: SpellEntry, innateUsageTargets?: Map<string, HTML
         list.append(pair);
     };
     addFact("Source", entry.source);
+    for (const occurrence of entry.scopedSelections ?? []) addFact("Source occurrence", occurrence);
     addFact("Level", facts?.level == null ? undefined : levelLabel(facts.level));
     addFact("School", facts?.school);
     addFact("Casting time", facts?.castingTime);
@@ -144,7 +146,8 @@ function renderSpellRow(entry: SpellEntry, innateUsageTargets?: Map<string, HTML
             innateUsageTargets.set(entry.key, usage);
         }
     } else {
-        accessCell.append(createElement("span", "dd-spell-access-label", "Recorded"));
+        accessCell.append(createElement("span", "dd-spell-access-label",
+            entry.scopedSelections?.length ? "Scoped selection" : "Recorded"));
     }
     const hit = textCell(referenceAttack(facts), "dd-spell-row__hit");
     const effect = textCell(referenceDamage(facts), "dd-spell-row__effect");
@@ -209,6 +212,28 @@ export function renderKnownSpellsSection(
             facts, remove: editable ? () => handlers.remove(input.key) : undefined, pending
         };
     });
+    // The saved decision is not acquisition evidence. Group identical spell
+    // identities while retaining every exact source occurrence in the card.
+    const scoped = new Map<string, string[]>();
+    for (const input of routine.state.rulesInputs ?? []) {
+        if (input.kind !== "choice" || input.textValue !== "selected") continue;
+        const match = /^native-spell\.learned\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.(spell\.[a-z0-9.-]+)$/.exec(input.key);
+        if (!match) continue;
+        const occurrences = scoped.get(match[2]) ?? [];
+        occurrences.push(match[1]);
+        scoped.set(match[2], occurrences);
+    }
+    for (const [spell, occurrences] of scoped) {
+        // Reuse resolved reference facts only if the exact manual record is
+        // also present. No new fetch-per-spell or local rules calculation.
+        const reference = entries.find(entry => entry.key === spell);
+        entries.push({
+            key: "scoped:" + spell, name: reference?.name ?? spell,
+            source: occurrences.length === 1 ? "1 source-scoped selection" : occurrences.length + " source-scoped selections",
+            status: "Recorded source selections · verified entitlement and execution unavailable",
+            facts: reference?.facts, scopedSelections: occurrences
+        });
+    }
     for (const profile of innateProfiles) {
         const facts = profile.spellReference;
         entries.push({ key: profile.key, name: facts?.name ?? profile.label.replace(/^Innate — /, ""),

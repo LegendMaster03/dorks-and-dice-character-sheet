@@ -18,3 +18,11 @@ D `0ecc06110006d338f1afd490b369ca0003361e5f`: detached scope-wide lifecycle; no 
 These are inspected branch heads, not a compatible integrated Core revision. Reconcile B's completion/delivery handoff with C/D and the requested atomic owning-scope transaction before enabling casting. No cross-character atomicity is claimed. Existing receipt IDs are limited to 160 characters, so the consumer must reject longer Core IDs or agree a common identity limit, not truncate them.
 
 Validation: authored PostgreSQL integration coverage for independent sources, preservation of manual records, exact replacement, replay and consumed opportunity refusal, rollback and reload. Local checkout/build/browser unavailable in this environment; CI must establish executable validation. Exact integrated Core and browser acceptance pending.
+
+## Increment 2: acquisition plan adapter and presentation
+
+The A adapter compares the independently authorized response with actual owner ID and separate character ID, event, exact catalog and root revision, exact opportunity, complete before/after acquired records, consumed opportunities, event IDs and generic scoped decisions. It rejects a changed Open Spell Access or additional-grant snapshot. The independent authority remains responsible for verifying their actual policy and ownership; no client route supplies this context. Complete verified event IDs can now be read from the existing receipt store. The host must capture them and acquisition history at the same revision and recheck it before evaluating/committing.
+
+The Spells workspace retains manual records and displays grouped saved source selections with each exact occurrence in the existing floating card. These are explicitly recorded decisions, not verified grants. There is no enabled acquisition/casting control. The Spells tab is not hidden if scoped decisions exist. This intentionally does not infer a spell level, method, source name or actual entitlement from a key.
+
+The previous Core smoke workflow passed at 8de7df5a89c8769d485efa457bb2801c147b7850; this new increment requires fresh CI. The user's required exact compatible A–D Core/browser acceptance is not yet possible. Tests are authored against detached A wire fixtures, not live evidence.
