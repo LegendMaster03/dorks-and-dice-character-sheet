@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using CharacterSheet.Domain.Characters;
 
@@ -20,7 +21,8 @@ public interface INativeMagicAdvancementAuthority
 /// after advancement (no managed or legacy balance). Not a Core enum value.
 /// No player or HTTP binding is allowed for this decision.</summary>
 public sealed record NativeMagicAdvancementDecision(string OwnerId, string Fingerprint,
-    int Operation, JsonNode? OrdinaryResponse);
+    int Operation, JsonNode? OrdinaryResponse,
+    JsonNode? ClassDecisionResponse = null);
 
 public static class NativeMagicAdvancementTranslator
 {
@@ -68,14 +70,60 @@ public static class NativeMagicAdvancementTranslator
             }
             else if (decision.Operation != -1 || previous is not null || decision.OrdinaryResponse is not null)
                 return null;
+            // Both decisions originate from a trusted server-side planner.
+            // No public request can supply resolved outcomes or opt out of a
+            // required class decision. The same batch owns the Origin lock.
+            CharacterEarnedClassDecisions? classDecisions = null;
+            if (decision.ClassDecisionResponse is { } response)
+            {
+                classDecisions = ReadClassDecisions(response, state, reviewed,
+                    occurrence, decision.Fingerprint);
+                if (classDecisions is null) return null;
+            }
+            else if (reviewed.RequiresResolvedDecisions) return null;
             var change = new CharacterVerifiedAdvancementChange(eventId, occurrence, reviewed.ClassConceptKey,
                 reviewed.CurrentClassLevel, reviewed.TargetClassLevel, request.HitDieValue.Value,
-                request.SelectedOptions ?? new Dictionary<string, string>(), previous, decision.Fingerprint);
+                request.SelectedOptions ?? new Dictionary<string, string>(), previous, decision.Fingerprint,
+                classDecisions);
             change.Validate();
-            return new(revision, [eventId], [], OrdinaryCasting: ordinary, Advancement: change);
+            return new(revision, [eventId], [], ExpectedOriginRevision: classDecisions?.ExpectedOriginRevision,
+                OrdinaryCasting: ordinary, Advancement: change);
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or
             System.Text.Json.JsonException or OverflowException or FormatException)
         { return null; }
+    }
+
+    private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
+
+    // Generic wire shape shared by Core's detached acquisition plans.
+    // Do not bind to a particular class, expression, feature or grant type.
+    private sealed record ResolvedPlan(long ExpectedCharacterRevision, long? ExpectedOriginRevision,
+        string RulesetId, string Fingerprint, string ClassConceptKey, Guid? AdvancementOccurrenceId,
+        int TargetLevel, IReadOnlyList<CharacterResolvedClassDecision> Decisions, Guid ProposedOccurrenceId);
+
+    private static CharacterEarnedClassDecisions? ReadClassDecisions(JsonNode response, CharacterStateView state,
+        CharacterAdvancementPlanView review, Guid occurrence, string fingerprint)
+    {
+        if (response is not JsonObject envelope ||
+            envelope["contractVersion"]?.GetValue<int>() != 1 ||
+            envelope["rulesetId"]?.GetValue<string>() != "first-party-001" ||
+            envelope["fingerprint"]?.GetValue<string>() != fingerprint ||
+            envelope["characterId"]?.GetValue<string>() != state.CharacterId.ToString("D") ||
+            envelope["committed"]?.GetValue<bool>() != false ||
+            envelope["result"] is not JsonObject result ||
+            result["status"]?.GetValue<string>() != "resolved" ||
+            result["plan"]?.Deserialize<ResolvedPlan>(Wire) is not { } plan ||
+            review.NativeFingerprint != fingerprint ||
+            plan.ExpectedCharacterRevision != state.MutationRevision ||
+            plan.ExpectedOriginRevision is not >= 0 ||
+            plan.RulesetId != "first-party-001" || plan.Fingerprint != fingerprint ||
+            plan.ClassConceptKey != review.ClassConceptKey ||
+            plan.AdvancementOccurrenceId != (review.CurrentClassLevel == 0 ? (Guid?)null : occurrence) ||
+            plan.ProposedOccurrenceId != occurrence ||
+            plan.TargetLevel != review.TargetClassLevel ||
+            plan.Decisions is not { Count: > 0 and <= 64 })
+            return null;
+        return new(plan.RulesetId, plan.ExpectedOriginRevision, plan.Decisions);
     }
 }

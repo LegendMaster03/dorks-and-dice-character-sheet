@@ -7,6 +7,63 @@ namespace CharacterSheet.UnitTests;
 public sealed class NativeMagicAdvancementTranslatorTests
 {
     [Fact]
+    public void ResolvedClassDecisionsBindTheSameOccurrenceRevisionAndAtomicBatch()
+    {
+        var character = Guid.NewGuid();
+        var track = Guid.NewGuid();
+        var owner = Guid.NewGuid().ToString("D");
+        var fingerprint = new string('a', 64);
+        var now = DateTimeOffset.UtcNow;
+        var build = new CharacterBuildView(character, "ready", false, [], [],
+            [new(track, 0, "class", "class.example", null, now, now, 1)], MutationRevision: 7);
+        var state = new CharacterStateView(character, false, 8, new(0, 0), [], [], [],
+            RulesInputs: [], MutationRevision: 7);
+        var review = new CharacterAdvancementPlanView("advance-class", track, "class.example",
+            "Example", true, 1, 2, 1, 2, true, 5, "ready", true, [], [], [], [],
+            NativeFingerprint: fingerprint, RequiresResolvedDecisions: true);
+        var request = new CharacterClassAdvancementRequest(ClassAdvancementEntryId: track, HitDieValue: 5);
+        var response = System.Text.Json.JsonSerializer.SerializeToNode(new
+        {
+            contractVersion = 1, rulesetId = "first-party-001", fingerprint,
+            characterId = character, committed = false,
+            result = new { status = "resolved", plan = new
+            {
+                expectedCharacterRevision = 7L, expectedOriginRevision = 4L,
+                rulesetId = "first-party-001", fingerprint, classConceptKey = "class.example",
+                advancementOccurrenceId = track, proposedOccurrenceId = track, targetLevel = 2,
+                decisions = new[] { new { decisionId = "feature-choice", outcome = new { feature = "feature.example" } } }
+            } }
+        })!;
+        CharacterVerifiedIntegerBatch? Translate(JsonNode? evidence) =>
+            NativeMagicAdvancementTranslator.Translate(state, build, review, request, track, "earned",
+                new(owner, fingerprint, -1, null, evidence));
+        Assert.Null(Translate(null));
+        var batch = Assert.IsType<CharacterVerifiedIntegerBatch>(Translate(response));
+        Assert.Equal(4L, batch.ExpectedOriginRevision);
+        Assert.Equal("feature-choice", Assert.Single(batch.Advancement!.Decisions!.Outcomes).DecisionId);
+        Assert.Equal("feature.example", Assert.Single(batch.Advancement.Decisions.Outcomes)
+            .Outcome.GetProperty("feature").GetString());
+        var mismatched = response.DeepClone();
+        mismatched["result"]!["plan"]!["proposedOccurrenceId"] = Guid.NewGuid().ToString("D");
+        Assert.Null(Translate(mismatched));
+        mismatched = response.DeepClone();
+        mismatched["result"]!["plan"]!["targetLevel"] = 3;
+        Assert.Null(Translate(mismatched));
+        mismatched = response.DeepClone();
+        mismatched["result"]!["plan"]!["expectedCharacterRevision"] = 6;
+        Assert.Null(Translate(mismatched));
+        mismatched = response.DeepClone();
+        mismatched["result"]!["plan"]!["expectedOriginRevision"] = null;
+        Assert.Null(Translate(mismatched));
+        mismatched = response.DeepClone();
+        mismatched["result"]!["status"] = "choice-required";
+        Assert.Null(Translate(mismatched));
+        mismatched = response.DeepClone();
+        mismatched["characterId"] = Guid.NewGuid().ToString("D");
+        Assert.Null(Translate(mismatched));
+    }
+
+    [Fact]
     public void FirstEntitlementAndUnchangedCapacityRequireExactReviewedAdvancement()
     {
         var character = Guid.NewGuid();

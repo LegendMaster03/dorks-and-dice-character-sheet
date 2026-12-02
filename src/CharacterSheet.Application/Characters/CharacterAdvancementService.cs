@@ -57,7 +57,8 @@ public sealed record CharacterAdvancementPlanView(
     RulesCoreCharacterAdvancementEligibilityView? SubclassEligibility = null,
     string AdvancementKind = CharacterBuildAdvancementKinds.Class,
     RulesCoreCharacterAdvancementEligibilityView? AdvancementEligibility = null,
-    [property: System.Text.Json.Serialization.JsonIgnore] string? NativeFingerprint = null);
+    [property: System.Text.Json.Serialization.JsonIgnore] string? NativeFingerprint = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] bool RequiresResolvedDecisions = false);
 
 public sealed record CharacterAdvancementPreviewResult(
     CharacterAdvancementAccessStatus Status,
