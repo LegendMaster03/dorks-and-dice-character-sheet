@@ -37,6 +37,12 @@ public interface INativeMagicVerifiedEvidenceSource
         CancellationToken token);
     Task<NativeVerifiedMagicEvidence?> PrepareCastingAsync(NativeMagicOwnerCapabilities authority,
         CharacterStateView saved, VerifiedCastingTransitionInput input, CancellationToken token);
+    Task<IReadOnlyList<string>> ReadVoluntaryEndsAsync(NativeMagicOwnerCapabilities authority,
+        CharacterStateView saved, CharacterMagicLifecycleState scope, CancellationToken token) =>
+        Task.FromResult<IReadOnlyList<string>>([]);
+    Task<NativeVerifiedMagicEvidence?> PrepareVoluntaryEndAsync(NativeMagicOwnerCapabilities authority,
+        CharacterStateView saved, CharacterMagicLifecycleState scope, NativeMagicVoluntaryEndIntent intent,
+        CancellationToken token) => Task.FromResult<NativeVerifiedMagicEvidence?>(null);
     Task<NativeVerifiedMagicEvidence?> PrepareLifecycleAsync(NativeMagicOwnerCapabilities authority,
         CharacterStateView saved, CharacterMagicLifecycleState? persisted, string verifiedEventReference,
         CancellationToken token);

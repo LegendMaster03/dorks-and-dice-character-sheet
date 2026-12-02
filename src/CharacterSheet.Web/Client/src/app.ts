@@ -16,7 +16,7 @@ import {
     RichSheetInitializationError,
     type CharacterSheetBootstrapResponse
 } from "./character-api.js";
-import { setCharacterAdvancementProgress, loadVerifiedMagicAccess, acquireVerifiedSpell, submitVerifiedCast, resolveMagicRollContribution, type NativeCastingResponse } from "./character-state-api.js";
+import { setCharacterAdvancementProgress, loadVerifiedMagicAccess, acquireVerifiedSpell, submitVerifiedCast, resolveMagicRollContribution, loadVoluntaryMagicEnds, endVoluntaryMagic, type NativeCastingResponse } from "./character-state-api.js";
 import { resolveHostEnvironment } from "./host-environment.js";
 import { createApplication } from "./render-lifecycle.js";
 import { parseCharacterSheetRoute } from "./routes.js";
@@ -469,6 +469,13 @@ function renderWorkspace(
             },
             spells: {
                 castingCharacterId: character.characterId,
+                loadVoluntaryMagicEnds: () => loadVoluntaryMagicEnds(environment, character.characterId),
+                endVoluntaryMagic: async intent => {
+                    const ok = await routineStateWorkflow.mutate("native-resource-action",
+                        () => endVoluntaryMagic(environment, character.characterId, intent), intent.requestId);
+                    if (ok) await presentationWorkflow.load(character.characterId);
+                    return ok;
+                },
                 loadVerifiedAccess: () => loadVerifiedMagicAccess(environment, character.characterId),
                 castVerified: async intent => {
                     if (intent.phase === 0) return submitVerifiedCast(environment, character.characterId, intent);

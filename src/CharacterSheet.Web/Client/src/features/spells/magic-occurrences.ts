@@ -1,3 +1,4 @@
+import type { KnownSpellCharacterHandlers } from "../../ui/sheet-contracts.js";
 import type { CharacterMagicDisplayResponse } from "../../character-state-api.js";
 import { createButton, createElement } from "../../ui/components.js";
 import { bindFloatingCard, prepareFloatingCard } from "../../ui/floating-card.js";
@@ -8,7 +9,8 @@ function referenceName(id: string): string {
 }
 const maintenanceLabels = ["Concentration", "Activity", "Action sustain", "Reserved capacity", "Anchor"];
 
-export function renderMagicOccurrences(display: CharacterMagicDisplayResponse | null | undefined): HTMLElement | null {
+export function renderMagicOccurrences(display: CharacterMagicDisplayResponse | null | undefined,
+    handlers?: KnownSpellCharacterHandlers): HTMLElement | null {
     if (display?.status !== "recorded" || display.occurrences.length === 0) return null;
     const section = createElement("section", "dd-known-spells dd-spell-list");
     section.setAttribute("data-magic-occurrences", "true");
@@ -49,6 +51,38 @@ export function renderMagicOccurrences(display: CharacterMagicDisplayResponse | 
         if (occurrence.suppressionCount > 0) fact("Suppression sources", String(occurrence.suppressionCount));
         fact("Persistent payload", occurrence.payloadRecorded ? "Recorded; applicability depends on the reviewed roll or effect procedure" : "Unavailable");
         card.append(facts);
+        if (handlers?.loadVoluntaryMagicEnds && handlers.endVoluntaryMagic &&
+            ["active", "suppressed"].includes(occurrence.phase.toLowerCase()) &&
+            occurrence.maintenance.some(m => m.kind === 0)) {
+            const status = createElement("p", "dd-routine-meta");
+            const controls = createElement("div", "dd-definition-row");
+            const review = createButton("Review ending concentration", "dd-button dd-button--secondary", () => {
+                review.disabled = true;
+                status.textContent = "Checking current commitment…";
+                void handlers.loadVoluntaryMagicEnds!().then(result => {
+                    if (!card.isConnected) return;
+                    if (result.status !== "resolved" || !Number.isSafeInteger(result.revision) ||
+                        !Number.isSafeInteger(result.scopeRevision) || !result.occurrenceIds?.includes(occurrence.id)) {
+                        status.textContent = "Voluntary termination authority is unavailable.";
+                        return;
+                    }
+                    const intent = { requestId: crypto.randomUUID(), occurrenceId: occurrence.id,
+                        expectedRevision: result.revision!, expectedScopeRevision: result.scopeRevision! };
+                    const end = createButton("Confirm end concentration", "dd-button dd-button--secondary", () => {
+                        end.disabled = true;
+                        status.textContent = "Recording termination…";
+                        void handlers.endVoluntaryMagic!(intent).then(ok => {
+                            if (card.isConnected) status.textContent = ok ? "Effect ended." : "Not committed. Review again.";
+                        }).catch(() => { if (card.isConnected) status.textContent = "Termination unavailable. Review again."; });
+                    });
+                    controls.replaceChildren(end);
+                    status.textContent = "This ends this exact occurrence; prior completed outcomes are not reversed.";
+                }).catch(() => { if (card.isConnected) status.textContent = "Termination review unavailable."; })
+                    .finally(() => { review.disabled = false; });
+            });
+            controls.append(review);
+            card.append(controls, status);
+        }
         row.append(trigger, createElement("span", "dd-routine-meta", occurrence.phase), card);
         list.append(row);
     }

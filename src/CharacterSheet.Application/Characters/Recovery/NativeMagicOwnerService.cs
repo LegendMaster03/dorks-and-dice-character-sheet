@@ -68,6 +68,12 @@ public interface INativeMagicOwnerAuthority
         CharacterStateView saved, CharacterMagicCastContext context, NativeLocalEffectAuthorityResult effect,
         CharacterMagicLifecycleState? persisted, CancellationToken token) =>
         Task.FromResult<NativePersistentEffectAuthorityResult?>(null);
+    Task<IReadOnlyList<string>> ReadVoluntaryEndsAsync(NativeMagicOwnerCapabilities authority,
+        CharacterStateView saved, CharacterMagicLifecycleState scope, CancellationToken token) =>
+        Task.FromResult<IReadOnlyList<string>>([]);
+    Task<NativeLifecycleAuthorityResult?> PlanVoluntaryEndAsync(NativeMagicOwnerCapabilities authority,
+        CharacterStateView saved, CharacterMagicLifecycleState scope, NativeMagicVoluntaryEndIntent intent,
+        CancellationToken token) => Task.FromResult<NativeLifecycleAuthorityResult?>(null);
     Task<NativeLifecycleAuthorityResult?> PlanLifecycleAsync(NativeMagicOwnerCapabilities authority,
         CharacterStateView saved, CharacterMagicLifecycleState? persisted,
         string verifiedEventReference, CancellationToken token);
@@ -266,6 +272,54 @@ public sealed class NativeMagicOwnerService(CharacterStateService states, IChara
         }
         catch (RulesCoreGatewayException) { return new("casting-unavailable"); }
         catch (NotSupportedException) { return new("casting-unavailable"); }
+        catch (InvalidOperationException) { return new("conflict"); }
+        catch (Exception e) when (e is ArgumentException or JsonException or FormatException or OverflowException)
+        { return new("invalid-native-response"); }
+    }
+
+    public async Task<NativeMagicVoluntaryEndView> ReadVoluntaryEndsAsync(Guid characterId, CancellationToken token = default)
+    {
+        try
+        {
+            var context = await LoadAsync(characterId, token);
+            if (context is null || !context.Capabilities.Lifecycle) return new("unavailable");
+            var scope = await store.GetMagicLifecycleAsync(characterId, token);
+            if (scope is null) return new("unavailable");
+            var ids = await authority!.ReadVoluntaryEndsAsync(context.Capabilities, context.Saved, scope, token);
+            if ((await store.GetAsync(characterId, token))?.MutationRevision != context.Saved.MutationRevision)
+                return new("conflict");
+            return new("resolved", context.Saved.MutationRevision, scope.Revision, ids);
+        }
+        catch (Exception e) when (e is RulesCoreGatewayException or NotSupportedException or InvalidOperationException
+            or ArgumentException or JsonException or FormatException or OverflowException)
+        { return new("unavailable"); }
+    }
+
+    public async Task<NativeMagicOwnerResult> EndVoluntarilyAsync(Guid characterId,
+        NativeMagicVoluntaryEndIntent intent, CancellationToken token = default)
+    {
+        if (intent.RequestId == Guid.Empty || !Id(intent.OccurrenceId) ||
+            intent.ExpectedRevision < 0 || intent.ExpectedScopeRevision < 0)
+            return new("invalid-request");
+        try
+        {
+            var context = await LoadAsync(characterId, token);
+            if (context is null || !context.Capabilities.Lifecycle) return new("lifecycle-unavailable");
+            if (context.Saved.MutationRevision != intent.ExpectedRevision) return new("conflict");
+            var persisted = await store.GetMagicLifecycleAsync(characterId, token);
+            if (persisted is null || persisted.Revision != intent.ExpectedScopeRevision) return new("conflict");
+            var plan = await authority!.PlanVoluntaryEndAsync(context.Capabilities, context.Saved, persisted, intent, token);
+            if (plan is null || plan.Step.Command is not { Kind: VerifiedMagicLifecycleKind.VoluntaryEnd } command ||
+                command.EventId != NativeMagicVoluntaryEnd.EventId(intent.RequestId) ||
+                command.TargetId != intent.OccurrenceId || command.Tick != persisted.Tick)
+                return new("unresolved");
+            var translated = NativeMagicLifecyclePlanTranslator.Translate(context.Saved, context.Capabilities.Fingerprint,
+                persisted, plan.EvaluatedPrior, [plan.Step]);
+            return translated.Batch is null ? new("unresolved", Reason: translated.Reason)
+                : await CommitAsync(characterId, translated.Batch, token);
+        }
+        catch (RulesCoreGatewayException) { return new("lifecycle-unavailable"); }
+        catch (NotSupportedException) { return new("lifecycle-unavailable"); }
         catch (InvalidOperationException) { return new("conflict"); }
         catch (Exception e) when (e is ArgumentException or JsonException or FormatException or OverflowException)
         { return new("invalid-native-response"); }

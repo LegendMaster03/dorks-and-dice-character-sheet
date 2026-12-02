@@ -123,6 +123,21 @@ public sealed class SiteNativeMagicAuthority(SiteNativeMagicPlanClient client,
         return response is null ? null : new(prior, new(command, response));
     }
 
+    public Task<IReadOnlyList<string>> ReadVoluntaryEndsAsync(NativeMagicOwnerCapabilities authority,
+        CharacterStateView saved, CharacterMagicLifecycleState scope, CancellationToken token) =>
+        source is not null && authority.Lifecycle ? source.ReadVoluntaryEndsAsync(authority, saved, scope, token)
+            : Task.FromResult<IReadOnlyList<string>>([]);
+
+    public async Task<NativeLifecycleAuthorityResult?> PlanVoluntaryEndAsync(NativeMagicOwnerCapabilities authority,
+        CharacterStateView saved, CharacterMagicLifecycleState scope, NativeMagicVoluntaryEndIntent intent,
+        CancellationToken token)
+    {
+        if (source is null || !authority.Lifecycle) return null;
+        var evidence = await source.PrepareVoluntaryEndAsync(authority, saved, scope, intent, token);
+        return evidence is not null && evidence.EventId == NativeMagicVoluntaryEnd.EventId(intent.RequestId)
+            ? await TranslateLifecycleAsync(authority, saved, scope, evidence, token) : null;
+    }
+
     public async Task<NativeLifecycleAuthorityResult?> PlanLifecycleAsync(NativeMagicOwnerCapabilities authority,
         CharacterStateView saved, CharacterMagicLifecycleState? persisted, string verifiedEventReference,
         CancellationToken token)

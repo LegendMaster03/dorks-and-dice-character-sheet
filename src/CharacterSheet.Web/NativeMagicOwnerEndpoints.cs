@@ -22,6 +22,24 @@ public static class NativeMagicOwnerEndpoints
             return result.Status == "resolved" ? Results.Ok(result) :
                 Results.Json(new { error = result.Reason ?? "ongoing-magic-roll-unavailable" }, statusCode: 422);
         });
+        app.MapGet("/api/characters/{characterId:guid}/state/magic/voluntary-end", async (Guid characterId,
+            [FromServices] NativeMagicOwnerService service, HttpContext http, CancellationToken token) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await service.ReadVoluntaryEndsAsync(characterId, token));
+        });
+        app.MapPost("/api/characters/{characterId:guid}/state/magic/voluntary-end", async (Guid characterId,
+            NativeMagicVoluntaryEndIntent intent, [FromServices] NativeMagicOwnerService service, CancellationToken token) =>
+        {
+            var result = await service.EndVoluntarilyAsync(characterId, intent, token);
+            return result.Status switch
+            {
+                "committed" => Results.Ok(result.State),
+                "conflict" => Results.Conflict(new { error = "Character or magical scope changed." }),
+                "invalid-request" => Results.BadRequest(new { error = result.Status }),
+                _ => Results.Json(new { error = result.Status, reason = result.Reason }, statusCode: 422)
+            };
+        });
         app.MapPost("/api/characters/{characterId:guid}/state/magic/cast", async (Guid characterId,
             NativeCastingIntent intent, [FromServices] NativeMagicOwnerService service, CancellationToken token) =>
         {

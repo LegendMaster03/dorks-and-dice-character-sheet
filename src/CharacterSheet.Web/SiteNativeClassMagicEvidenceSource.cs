@@ -31,6 +31,13 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
     private bool TableCastingConfigured => AcquisitionConfigured &&
         configuration["CharacterAuthority:LocalCastingTablePolicy"] == CharacterMagicTableCastEvidence.LocalPolicy;
 
+    // Separate explicit review of actual maintenance policies, not a
+    // general entitlement to terminate any occurrence or advance the clock.
+    private HashSet<string> ReviewedVoluntaryEndPolicies() =>
+        configuration.GetSection("CharacterAuthority:ReviewedVoluntaryMagicEndPolicies").GetChildren()
+            .Select(x => x.Value).OfType<string>().Where(x => x.Length is > 0 and <= 256)
+            .Take(1000).ToHashSet(StringComparer.Ordinal);
+
     private sealed record ReviewedDefinition(string DefinitionId, string SpellId, string SourceRelease,
         int SourcePage, int TargetKind, int MinimumActualTier, int MaximumActualTier);
 
@@ -65,7 +72,8 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
         // withdrawn. New execution still requires a current approved definition.
         return new(ownerId, fingerprint, AcquisitionConfigured,
             TableCastingConfigured && (definitions.Length > 0 ||
-                (await states.GetPendingTableCastsAsync(characterId, token)).Count > 0), false);
+                (await states.GetPendingTableCastsAsync(characterId, token)).Count > 0),
+            ReviewedVoluntaryEndPolicies().Count > 0);
     }
 
     private async Task<(NativeMagicClassInput Input, JsonObject State, IReadOnlyList<CharacterEarnedClassLevelReceipt> Earned)?> LoadAsync(
@@ -435,7 +443,23 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
             prior?.TableEvidence?.RollRequirement);
     }
 
-    // No independent world-time or ongoing-effect authority has been supplied.
+    public Task<IReadOnlyList<string>> ReadVoluntaryEndsAsync(NativeMagicOwnerCapabilities authority,
+        CharacterStateView saved, CharacterMagicLifecycleState scope, CancellationToken token) =>
+        Task.FromResult(authority.Lifecycle && !saved.ReadOnly
+            ? NativeMagicVoluntaryEnd.Eligible(scope, saved.CharacterId.ToString("D"), authority.Fingerprint,
+                ReviewedVoluntaryEndPolicies()) : []);
+
+    public Task<NativeVerifiedMagicEvidence?> PrepareVoluntaryEndAsync(NativeMagicOwnerCapabilities authority,
+        CharacterStateView saved, CharacterMagicLifecycleState scope, NativeMagicVoluntaryEndIntent intent,
+        CancellationToken token)
+    {
+        var command = authority.Lifecycle ? NativeMagicVoluntaryEnd.Prepare(saved, authority.OwnerId,
+            authority.Fingerprint, scope, intent, ReviewedVoluntaryEndPolicies()) : null;
+        return Task.FromResult<NativeVerifiedMagicEvidence?>(command is null ? null :
+            new("lifecycle", command.EventId, new(Lifecycle: Element(scope), LifecycleCommand: Element(command))));
+    }
+
+    // No independent world-time or ongoing-effect establishment authority has been supplied.
     // Never use an owner's wall-clock or elapsed-time assertion as game time.
     public Task<NativeVerifiedMagicEvidence?> PrepareLifecycleAsync(NativeMagicOwnerCapabilities authority,
         CharacterStateView saved, CharacterMagicLifecycleState? persisted, string verifiedEventReference, CancellationToken token) =>

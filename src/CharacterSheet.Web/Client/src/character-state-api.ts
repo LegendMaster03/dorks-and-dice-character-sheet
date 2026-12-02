@@ -251,7 +251,7 @@ export interface CharacterStateResponse {
 export function buildCharacterStateBackendUrl(
     environment: HostEnvironment,
     characterId: string,
-    resource?: "progression" | "currency" | "profile" | "health" | "death-saves" | "inventory" | "notes" | "conditions" | "magic/access" | "magic/acquisition" | "magic/cast" | "magic/roll",
+    resource?: "progression" | "currency" | "profile" | "health" | "death-saves" | "inventory" | "notes" | "conditions" | "magic/access" | "magic/acquisition" | "magic/cast" | "magic/roll" | "magic/voluntary-end",
     entryId?: string
 ): string {
     let path = `/api/characters/${encodeURIComponent(characterId)}/state`;
@@ -780,4 +780,23 @@ export async function resolveMagicRollContribution(environment: HostEnvironment,
     if (!response.ok) throw new CharacterSheetApiError(await readApiError(response,
         "Ongoing magic contributions could not be resolved."), response.status);
     return await response.json() as NativeMagicRollContribution;
+}
+
+export interface NativeMagicVoluntaryEndResponse {
+    status: string; revision?: number | null; scopeRevision?: number | null; occurrenceIds?: string[] | null;
+}
+export interface NativeMagicVoluntaryEndRequest {
+    requestId: string; occurrenceId: string; expectedRevision: number; expectedScopeRevision: number;
+}
+export async function loadVoluntaryMagicEnds(environment: HostEnvironment, characterId: string,
+    fetcher: FetchLike = window.fetch.bind(window)): Promise<NativeMagicVoluntaryEndResponse> {
+    const response = await fetcher(buildCharacterStateBackendUrl(environment, characterId, "magic/voluntary-end"),
+        { credentials: "include", cache: "no-store" });
+    if (!response.ok) throw new Error("Unable to review ongoing effect termination.");
+    return await response.json() as NativeMagicVoluntaryEndResponse;
+}
+export async function endVoluntaryMagic(environment: HostEnvironment, characterId: string,
+    intent: NativeMagicVoluntaryEndRequest, fetcher: FetchLike = window.fetch.bind(window)): Promise<CharacterStateResponse> {
+    return requestState(fetcher, buildCharacterStateBackendUrl(environment, characterId, "magic/voluntary-end"),
+        "POST", intent, "Unable to end ongoing magic.");
 }

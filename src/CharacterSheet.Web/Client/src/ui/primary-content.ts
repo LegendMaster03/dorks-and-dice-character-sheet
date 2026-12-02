@@ -219,7 +219,8 @@ export function renderPrimaryContent(
                     header));
             if (innateManagement && handlers.renderInnateLedger)
                 innateManagement.append(handlers.renderInnateLedger(innate, readOnly || routine.state?.readOnly !== false, innateUsageTargets));
-            const ongoing = renderMagicOccurrences(routine.state?.magicDisplay);
+            const ongoing = renderMagicOccurrences(routine.state?.magicDisplay,
+                !readOnly && !structuralEditing && routine.state?.readOnly === false ? handlers.spells : undefined);
             if (ongoing) presentation.append(ongoing);
             body.append(presentation);
             break;
