@@ -153,7 +153,8 @@ public sealed class CharacterAdvancementService(
             if (reviewedBuild.MutationRevision != state.MutationRevision)
                 return new(CharacterAdvancementAccessStatus.InvalidRequest,
                     Message: "Character state changed since advancement review.");
-            var plan = await BuildPlanAsync(reviewedBuild, state, request, cancellationToken);
+            var plan = await BuildPlanAsync(reviewedBuild, state, request, cancellationToken,
+                validateSelectedOnly: true);
             preview = new(CharacterAdvancementAccessStatus.Ready, plan);
             if (!plan.CanApply)
                 return new(CharacterAdvancementAccessStatus.InvalidRequest, plan,
@@ -313,7 +314,8 @@ public sealed class CharacterAdvancementService(
         CharacterStateView? state,
         CharacterClassAdvancementRequest request,
         CancellationToken cancellationToken,
-        NativeClassDecisionPrimarySnapshot? establishmentSource = null)
+        NativeClassDecisionPrimarySnapshot? establishmentSource = null,
+        bool validateSelectedOnly = false)
     {
         var decisionPrimary = establishmentSource;
         ArgumentNullException.ThrowIfNull(request);
@@ -659,12 +661,15 @@ public sealed class CharacterAdvancementService(
                 !acceptedImprovements.Contains(pair.Key)) == true)
                 blockers.Add(new RulesCoreCharacterProjectionConflictView("native-asi-invalid", "native-choice",
                     "Select a valid allocation for an earned ability score improvement.", [], [classId]));
+            var validatedOptionIds = new HashSet<string>(StringComparer.Ordinal);
             if (projected["classOptionGroups"] is JsonArray groups)
             {
                 var choices = await LoadNativeClassChoicesAsync(groups, state, classId,
                     selected?.Id.ToString("D") ?? "prospective-class", targetLevel,
-                    proposedInput, cancellationToken);
+                    proposedInput, cancellationToken, validateSelectedOnly);
                 displayChoices.AddRange(choices);
+                foreach (var choice in choices.Where(c => c.State == "resolved" && c.SelectedValue is not null))
+                    validatedOptionIds.Add(choice.SelectedValue!);
                 foreach (var choice in choices.Where(c => c.State is "required" or "invalid"))
                     blockers.Add(new RulesCoreCharacterProjectionConflictView(
                         choice.ChoiceKey, "native-choice",
@@ -716,7 +721,11 @@ public sealed class CharacterAdvancementService(
             // A class-level eligibility result alone does not validate selected
             // option prerequisites. Evaluate each option as a prospective choice
             // against the proposed level and the other already-selected options.
-            foreach (var selectedOption in nativeChoices.Ids)
+            // Structured slots have already evaluated the selected option
+            // against the same prospective character minus that exact option.
+            // Independently verify only options outside those resolved slots
+            // (for example, selections from another class track).
+            foreach (var selectedOption in nativeChoices.Ids.Where(id => !validatedOptionIds.Contains(id)))
             {
                 var otherOptions = nativeChoices.Ids.Where(id => id != selectedOption).ToArray();
                 var optionRequest = JsonSerializer.SerializeToElement(new {
@@ -797,7 +806,8 @@ public sealed class CharacterAdvancementService(
 
     private async Task<IReadOnlyList<RulesCoreCharacterChoiceView>> LoadNativeClassChoicesAsync(
         JsonArray groups, CharacterStateView? state, string classId, string occurrenceId,
-        int targetLevel, JsonElement proposedInput, CancellationToken cancellationToken)
+        int targetLevel, JsonElement proposedInput, CancellationToken cancellationToken,
+        bool validateSelectedOnly = false)
     {
         var prefix = NativeCharacterOptionSelections.SlotPrefix + classId + ".";
         var saved = (state?.RulesInputs ?? []).Where(input =>
@@ -876,6 +886,10 @@ public sealed class CharacterAdvancementService(
         {
             var ids = group.SelectMany(slot => candidates[slot.Group])
                 .Select(option => option.Value).Distinct(StringComparer.Ordinal);
+            // An apply does not need a catalog of hypothetical replacements.
+            // Missing slots remain required and unlisted selections invalid.
+            if (validateSelectedOnly)
+                ids = ids.Where(id => id == group.Key);
             var result = await NativeCharacterOptionSelections.EvaluateBatchAsync(native,
                 proposedInput, ids, group.Key, cancellationToken);
             foreach (var (candidate, outcome) in result)
@@ -887,7 +901,8 @@ public sealed class CharacterAdvancementService(
             var selected = saved.GetValueOrDefault(slot.Key);
             var options = candidates[slot.Group].Select(option =>
             {
-                var outcome = outcomes[(option.Value, selected)];
+                if (!outcomes.TryGetValue((option.Value, selected), out var outcome))
+                    return option;
                 return option with { EligibilityStatus = outcome.Status, EligibilityRequirements = outcome.Requirements };
             }).ToArray();
             return new RulesCoreCharacterChoiceView(slot.Key, classId, slot.Label, slot.Kind,
