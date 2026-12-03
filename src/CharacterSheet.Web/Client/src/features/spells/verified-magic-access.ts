@@ -19,15 +19,19 @@ export function filterAcquisitionCandidates(candidates: NativeMagicOpportunityRe
     });
 }
 
-/** Open on explicit user request; no per-render native authority traffic. */
+/** Fetch current authority when the player opens access or the workspace restores it. */
 export function renderVerifiedMagicAccess(handlers: KnownSpellCharacterHandlers, editable: boolean): HTMLElement | null {
     if (!handlers.loadVerifiedAccess) return null;
     const wrapper = createElement("div", "dd-spell-toolbar");
-    const trigger = createButton("Verified spell access", "dd-button dd-button--secondary", () => void load());
+    const trigger = createButton("Verified spell access", "dd-button dd-button--secondary", () => {});
     const card = createElement("section", "dd-spell-detail");
     prepareFloatingCard(card, "Verified class spell access");
     bindFloatingCard(trigger, card);
     card.setAttribute("data-verified-magic-access", "true");
+    card.setAttribute("data-spell-card", "verified-access");
+    card.addEventListener("toggle", () => {
+        if (card.isConnected && card.matches(":popover-open")) void load();
+    });
     let loading = false;
     async function load(): Promise<void> {
         if (loading) return;

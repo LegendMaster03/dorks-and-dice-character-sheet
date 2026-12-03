@@ -232,6 +232,21 @@ def run_browser():
                     page.locator('[data-character-sheet-state="rich-character"]').wait_for()
                     page.screenshot(path=str(OUT / f"{label}-level-{level}.png"), full_page=True)
             event(label + "-twenty-earned-levels", True)
+            if expression == "cooking":
+                page.get_by_role("tab", name="Spells", exact=True).click()
+                page.get_by_role("button", name="Verified spell access", exact=True).click()
+                card = page.locator("[data-verified-magic-access]")
+                with page.expect_response(lambda r: r.request.method == "POST" and
+                                          r.url.endswith("/magic/table-payment")) as payment:
+                    card.get_by_role("button", name="Record completed spell payment", exact=True).click()
+                event("cooking-table-payment-control", payment.value.ok)
+                with page.expect_response(lambda r: r.request.method == "POST" and
+                                          r.url.endswith("/magic/ordinary-rest")) as recovery:
+                    card.get_by_role("button", name="Recover ordinary spell resources after a Long Rest", exact=True).click()
+                event("cooking-ordinary-rest-control", recovery.value.ok)
+                balance = next(row for row in recovery.value.json()["rulesInputs"]
+                               if row["key"] == "native-magic.ordinary-state")
+                event("cooking-level-20-points-restored", json.loads(balance["textValue"])["points"] == 64)
         event("no-browser-errors", not errors, errors)
         browser.close()
 
