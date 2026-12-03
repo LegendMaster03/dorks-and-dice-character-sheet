@@ -1,6 +1,6 @@
 import { createButton, createElement, createInlineState } from "../../ui/components.js";
 import { bindFloatingCard, prepareFloatingCard } from "../../ui/floating-card.js";
-import type { NativeMagicOpportunityResponse } from "../../character-state-api.js";
+import type { NativeMagicAccessResponse, NativeMagicOpportunityResponse } from "../../character-state-api.js";
 import type { KnownSpellCharacterHandlers } from "../../ui/sheet-contracts.js";
 import { renderVerifiedLocalCasting } from "./verified-local-casting.js";
 
@@ -49,25 +49,51 @@ export function renderVerifiedMagicAccess(handlers: KnownSpellCharacterHandlers,
                 const row = createElement("div", "dd-definition-row");
                 row.append(createElement("strong", undefined, name(grant.spellId)),
                     createElement("span", "dd-routine-meta", [
-                        name(grant.sourceId), grant.occurrenceId, grant.level === 0 ? "Cantrip" : "Level " + grant.level,
+                        name(grant.sourceId), grant.level === 0 ? "Cantrip" : "Level " + grant.level,
                         grant.castingAbility, grant.compatibleMethods.map(i => methods[i] ?? "Unresolved").join(" / "),
                         [grant.verbal ? "V" : "", grant.somatic ? "S" : "", grant.material ? "M" : ""].filter(Boolean).join(", "),
-                        grant.paymentRoute
+                        name(grant.paymentRoute)
                     ].filter(Boolean).join(" · ")));
                 card.append(row);
+            }
+            if (editable && result.tablePaymentAvailable && handlers.recordTableSpellPayment) {
+                const payment = renderTablePayment(result, revision, handlers.recordTableSpellPayment, () => void load());
+                if (payment) card.append(payment);
+            }
+            if (editable && result.tableOrdinaryRestAvailable && handlers.recordTableOrdinaryRest) {
+                const status = createElement("p", "dd-routine-meta");
+                const recover = createButton("Recover ordinary spell resources after a Long Rest",
+                    "dd-button dd-button--secondary", () => {
+                        recover.disabled = true;
+                        void handlers.recordTableOrdinaryRest!({
+                            eventId: "native-ordinary-rest:" + crypto.randomUUID(), expectedRevision: revision,
+                            completedLongRest: true
+                        }).then(ok => {
+                            if (ok) void load();
+                            else status.textContent = "Recovery was not recorded. Reload verified access before retrying.";
+                        }).catch(() => { status.textContent = "Recovery was not recorded. Reload verified access before retrying."; });
+                    });
+                card.append(recover, status);
             }
             if (editable) {
                 const casting = renderVerifiedLocalCasting(result, handlers, () => void load());
                 if (casting) card.append(casting);
             }
             card.append(createElement("h4", "dd-spell-detail__title", "Earned acquisition opportunities"));
-            if (!result.opportunities?.length) card.append(createElement("p", "dd-routine-meta", "No authorized unconsumed opportunities."));
+            if (!result.opportunities?.length)
+                card.append(createElement("p", "dd-routine-meta", "No authorized unconsumed opportunities."));
+            else
+                card.append(createElement("p", "dd-routine-meta",
+                    "Make these selections before taking your next level in the granting class."));
             for (const opportunity of result.opportunities ?? []) {
                 const row = createElement("div", "dd-definition-row");
                 row.append(createElement("strong", undefined, [ "Acquire", "Replace", "Remove" ][opportunity.operation] +
                     " · " + name(opportunity.classId) + " · level " + opportunity.classLevel),
-                    createElement("p", "dd-routine-meta", (opportunity.category === 0 ? "Cantrip" : "Leveled spell") +
-                        " · maximum access " + opportunity.maximumAccessLevel + " · " + opportunity.occurrenceId));
+                    createElement("p", "dd-routine-meta", (opportunity.category === 2
+                        ? opportunity.operation === 0 ? "Mystic Arcanum · Spell level " + opportunity.maximumAccessLevel
+                            : "Mystic Arcanum · Same spell level"
+                        : (opportunity.category === 0 ? "Cantrip" : "Leveled spell") +
+                            " · maximum access " + opportunity.maximumAccessLevel)));
                 if (!editable || !handlers.acquireVerified) { card.append(row); continue; }
                 const prior = createElement("select", "dd-sheet-screen__input");
                 prior.setAttribute("aria-label", "Previously acquired spell");
@@ -90,7 +116,12 @@ export function renderVerifiedMagicAccess(handlers: KnownSpellCharacterHandlers,
                     const matches = createElement("span", "dd-routine-meta");
                     const refreshCandidates = (): void => {
                         const selected = candidate.value;
-                        const eligible = filterAcquisitionCandidates(opportunity.candidates, search.value);
+                        const priorTier = opportunity.category === 2 && opportunity.operation === 1
+                            ? opportunity.priorSelections.find(grant => grant.acquisitionEventId === prior.value)?.level
+                            : undefined;
+                        const candidates = priorTier === undefined ? opportunity.candidates
+                            : opportunity.candidates.filter(spell => spell.level === priorTier);
+                        const eligible = filterAcquisitionCandidates(candidates, search.value);
                         candidate.replaceChildren(option("", "Select eligible spell"));
                         for (const spell of eligible)
                             candidate.append(option(spell.spellId, name(spell.spellId) + " · " +
@@ -99,6 +130,7 @@ export function renderVerifiedMagicAccess(handlers: KnownSpellCharacterHandlers,
                         matches.textContent = eligible.length + " of " + opportunity.candidates.length + " eligible spells";
                     };
                     search.addEventListener("input", refreshCandidates);
+                    prior.addEventListener("change", refreshCandidates);
                     refreshCandidates();
                     row.append(search, matches, candidate);
                 }
@@ -128,4 +160,56 @@ export function renderVerifiedMagicAccess(handlers: KnownSpellCharacterHandlers,
     }
     wrapper.append(trigger, card);
     return wrapper;
+}
+
+
+function renderTablePayment(access: NativeMagicAccessResponse, revision: number,
+    record: NonNullable<KnownSpellCharacterHandlers["recordTableSpellPayment"]>, reload: () => void): HTMLElement | null {
+    const grants = (access.entitlements ?? []).filter(grant => grant.level > 0 &&
+        grant.compatibleMethods.some(method => method >= 0 && method <= 3) &&
+        (grant.paymentRoute === "ordinary" || grant.paymentRoute === "mystic-arcanum" ||
+            grant.paymentRoute === "pact-magic" && access.pactPaymentTier != null));
+    if (!grants.length) return null;
+    const form = createElement("section", "dd-definition-row");
+    const select = (label: string): HTMLSelectElement => {
+        const input = createElement("select", "dd-sheet-screen__input");
+        input.setAttribute("aria-label", label);
+        return input;
+    };
+    const option = (value: string, label: string): HTMLOptionElement => {
+        const entry = createElement("option", undefined, label);
+        entry.value = value;
+        return entry;
+    };
+    const spell = select("Spell completed at the table");
+    const method = select("Casting method");
+    const tier = select("Actual spell level");
+    grants.forEach((grant, index) => spell.append(option(String(index), name(grant.spellId) + " · " + name(grant.sourceId))));
+    const refresh = (): void => {
+        const grant = grants[Number(spell.value)];
+        method.replaceChildren(...grant.compatibleMethods.filter(value => value >= 0 && value <= 3)
+            .map(value => option(String(value), methods[value])));
+        const levels = grant.paymentRoute === "pact-magic"
+            ? [access.pactPaymentTier!] : grant.paymentRoute === "mystic-arcanum" ? [grant.level] : Array.from({ length: 10 - grant.level }, (_, index) => grant.level + index);
+        tier.replaceChildren(...levels.map(level => option(String(level), "Level " + level)));
+    };
+    spell.addEventListener("change", refresh);
+    refresh();
+    const status = createElement("p", "dd-routine-meta");
+    const submit = createButton("Record completed spell payment", "dd-button dd-button--secondary", () => {
+        const grant = grants[Number(spell.value)];
+        submit.disabled = true;
+        void record({ eventId: "native-table-payment:" + crypto.randomUUID(), grantId: grant.grantId,
+            occurrenceId: grant.occurrenceId, spellId: grant.spellId, method: Number(method.value),
+            actualTier: Number(tier.value), expectedRevision: revision, completedAtTable: true })
+            .then(ok => {
+                if (ok) reload();
+                else status.textContent = "Payment was not recorded. Reload verified access before retrying.";
+            })
+            .catch(() => { status.textContent = "Payment was not recorded. Reload verified access before retrying."; });
+    });
+    form.append(createElement("h4", "dd-spell-detail__title", "Spell completed at the table"),
+        createElement("p", "dd-routine-meta", "Record payment after resolving casting and effects at the table."),
+        spell, method, tier, submit, status);
+    return form;
 }

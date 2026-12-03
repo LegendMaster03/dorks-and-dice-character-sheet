@@ -5,6 +5,7 @@ Do not run against deployed services. A generated local signing key is used
 only by the two fixture services; no synthetic earned receipts are installed.
 """
 import base64
+import json
 import os
 import secrets
 import uuid
@@ -20,6 +21,7 @@ def run_browser():
     os.environ["CharacterAuthority__OpenSpellAccess"] = "false"
     os.environ["CharacterAuthority__SpellAcquisitionWindow"] = "current-earned-level"
     os.environ["CharacterAuthority__OrdinaryAdvancementBalancePolicy"] = "preserve-remaining"
+    os.environ["CharacterAuthority__LocalCastingTablePolicy"] = "owner-table-local-immediate-v1"
     fixture.start_services()
     with sync_playwright() as p:
         executable = os.environ.get("PILLAR2_CHROMIUM_PATH")
@@ -121,23 +123,55 @@ def run_browser():
                 event(label + "-hit-dice-history-" + str(level), len(state["hitPointGains"]) == level)
                 access = request(page, label + "-spell-access-" + str(level), api + "/state/magic/access")
                 event(label + "-verified-access-" + str(level), access["status"] == "resolved", access.get("reason"))
+                if expression:
+                    event(label + "-expression-visible-" + str(level), any(
+                        f["key"] == "artistic-expression.bard." + expression for f in mechanics.get("features", [])))
+                    event(label + "-actions-visible-" + str(level), bool(mechanics.get("actions")))
                 return access
+
+            def acquire(access, opportunity, spell, suffix):
+                request(page, f"{label}-acquire-{suffix}", api + "/state/magic/acquisition", "POST", {
+                    "eventId": "acceptance:" + str(uuid.uuid4()), "opportunityId": opportunity["id"],
+                    "occurrenceId": entry, "spellId": spell, "expectedRevision": access["revision"]})
+                return request(page, f"{label}-access-{suffix}", api + "/state/magic/access")
+
+            def record_payment(access, spell, tier, suffix):
+                grant = next(e for e in access["entitlements"] if e["spellId"] == spell)
+                event(label + "-table-payment-available-" + suffix, access["tablePaymentAvailable"])
+                intent = {"eventId": "acceptance-payment:" + str(uuid.uuid4()), "grantId": grant["grantId"],
+                          "occurrenceId": entry, "spellId": spell, "method": grant["compatibleMethods"][0],
+                          "actualTier": tier, "expectedRevision": access["revision"], "completedAtTable": True}
+                route = api + "/state/magic/table-payment"
+                state = request(page, label + "-spell-payment-" + suffix, route, "POST", intent)
+                request(page, label + "-spell-payment-replay-" + suffix, route, "POST", intent, expected=409)
+                return state
 
             access = verify_level(1)
             # Acquire a genuine offered spell and verify the persisted decision.
             offered = next((o for o in access.get("opportunities", []) if o["operation"] == 0 and o["candidates"]
-                            and (expression or o["category"] != 0)), None)
+                            and o["category"] == 1), None)
             assert offered is not None, (label, access)
             spell = offered["candidates"][0]["spellId"]
-            request(page, label + "-acquire-first-spell", api + "/state/magic/acquisition", "POST",
-                    {"eventId": "acceptance:" + str(uuid.uuid4()), "opportunityId": offered["id"], "occurrenceId": entry,
-                     "spellId": spell, "expectedRevision": access["revision"]})
+            acquire(access, offered, spell, "first-spell")
             page.reload()
             page.locator('[data-character-sheet-state="rich-character"]').wait_for()
             access = request(page, label + "-spell-reload", api + "/state/magic/access")
             event(label + "-spell-persisted", any(e["spellId"] == spell and e["acquisitionEventId"]
                   for e in access.get("entitlements", [])))
-            if expression is None:
+            if expression:
+                state = record_payment(access, spell, 1, "ordinary")
+                balance = next(r for r in state["rulesInputs"] if r["key"] == "native-magic.ordinary-state")
+                event(label + "-ordinary-points-spent", json.loads(balance["textValue"])["points"] == 2)
+                access = request(page, label + "-access-before-ordinary-rest", api + "/state/magic/access")
+                event(label + "-ordinary-rest-available", access["tableOrdinaryRestAvailable"])
+                rest = {"eventId": "acceptance-ordinary-rest:" + str(uuid.uuid4()),
+                        "expectedRevision": access["revision"], "completedLongRest": True}
+                route = api + "/state/magic/ordinary-rest"
+                state = request(page, label + "-ordinary-rest", route, "POST", rest)
+                balance = next(r for r in state["rulesInputs"] if r["key"] == "native-magic.ordinary-state")
+                event(label + "-ordinary-points-recovered", json.loads(balance["textValue"])["points"] == 4)
+                request(page, label + "-ordinary-rest-replay", route, "POST", rest, expected=409)
+            else:
                 event("warlock-fixed-eldritch-blast", any(
                     e["spellId"] == "spell.eldritch-blast" and e["paymentRoute"] == "at-will"
                     and e["acquisitionEventId"] is None for e in access.get("entitlements", [])))
@@ -145,9 +179,10 @@ def run_browser():
                 # transition; this is not an automated cast or effect.
                 request(page, "warlock-pact-current", api + "/state/rules-inputs", "PUT",
                         {"kind": "resource", "key": "resource.pact-magic", "integerValue": 1})
-                spent = request(page, "warlock-pact-spend", api + "/state/resources/resolve", "POST",
-                                {"resourceId": "resource.pact-magic", "spend": 1})
-                event("warlock-pact-spent", spent["resolution"]["current"] == 0)
+                access = request(page, "warlock-pact-initialized", api + "/state/magic/access")
+                state = record_payment(access, spell, 1, "pact")
+                event("warlock-pact-spent", any(r["key"] == "resource.pact-magic" and r["integerValue"] == 0
+                                            for r in state["rulesInputs"]))
                 recovered = request(page, "warlock-pact-recover", api + "/state/resources/resolve", "POST",
                                     {"resourceId": "resource.pact-magic", "rest": "short-rest"})
                 event("warlock-pact-recovered", recovered["resolution"]["current"] == 1)
@@ -174,7 +209,24 @@ def run_browser():
                 else:
                     raise AssertionError(plan)
                 request(page, f"{label}-apply-{level}", api + "/advancement/apply", "POST", body)
-                verify_level(level)
+                access = verify_level(level)
+                if expression is None and level in (11, 13, 15, 17):
+                    offer = next(o for o in access["opportunities"] if o["category"] == 2 and o["operation"] == 0)
+                    tier = offer["maximumAccessLevel"]
+                    arcanum = offer["candidates"][0]["spellId"]
+                    access = acquire(access, offer, arcanum, f"arcanum-{tier}")
+                    event(f"warlock-arcanum-{tier}-earned", any(e["spellId"] == arcanum and
+                        e["paymentRoute"] == "mystic-arcanum" for e in access["entitlements"]))
+                    key = f"resource.mystic-arcanum.{tier}"
+                    request(page, f"warlock-arcanum-{tier}-initialize", api + "/state/rules-inputs", "PUT",
+                            {"kind": "resource", "key": key, "integerValue": 1})
+                    access = request(page, f"warlock-arcanum-{tier}-access", api + "/state/magic/access")
+                    state = record_payment(access, arcanum, tier, f"arcanum-{tier}")
+                    event(f"warlock-arcanum-{tier}-spent", any(
+                        r["key"] == key and r["integerValue"] == 0 for r in state["rulesInputs"]))
+                    recovered = request(page, f"warlock-arcanum-{tier}-recover", api + "/state/resources/resolve", "POST",
+                                        {"resourceId": key, "rest": "long-rest"})
+                    event(f"warlock-arcanum-{tier}-recovered", recovered["resolution"]["current"] == 1)
                 if level in (2, 9, 20):
                     page.reload()
                     page.locator('[data-character-sheet-state="rich-character"]').wait_for()

@@ -364,6 +364,10 @@ public sealed class CharacterAdvancementService(
                 !IsWellFormedOptionSlot(pair.Key, pair.Value) || string.IsNullOrWhiteSpace(pair.Value) ||
                 pair.Value.Length > 160 || pair.Value != pair.Value.Trim()) == true)
             throw new ArgumentException("Invalid native option selections.");
+        var savedOptionValues = (state?.RulesInputs ?? [])
+            .Where(input => input.Kind == CharacterRulesInputKinds.Choice &&
+                input.Key.StartsWith(NativeCharacterOptionSelections.SlotPrefix, StringComparison.Ordinal))
+            .ToDictionary(input => input.Key, input => input.TextValue, StringComparer.Ordinal);
         if (request.SelectedOptions is { Count: > 0 })
         {
             var inputs = (state?.RulesInputs ?? []).Where(input =>
@@ -466,6 +470,9 @@ public sealed class CharacterAdvancementService(
                 request.ConfigureCurrentLevel ? $"Configure level {currentLevel}" :
                     $"Level {currentLevel} → {targetLevel}")
         };
+        if (!request.ConfigureCurrentLevel && currentLevel > 0 && magicAdvancement?.AcquisitionUsesCurrentLevel == true)
+            changes.Add(new("spell-acquisition-window", "Spell selections",
+                "Taking this level closes any unused limited spell selections from the current class level. Review Verified spell access before applying."));
         foreach (var requirement in requirements)
         {
             if (Text(requirement, "status") == "satisfied") continue;
@@ -533,10 +540,11 @@ public sealed class CharacterAdvancementService(
                 }
             // These are resulting native grants and capacities, not a second
             // mechanical calculation or a mutation of the current resource balance.
-            if (projected["featureIds"] is JsonArray featureIds)
-                foreach (var feature in featureIds)
-                    if (feature is JsonValue value && value.TryGetValue<string>(out var featureId))
-                        changes.Add(new("resulting-feature", "Resulting feature", featureId));
+            if (projected["grantedFeatures"] is JsonArray features)
+                foreach (var feature in features.Where(feature => Text(feature, "sourceId") == classId &&
+                    ReadInt(feature, "acquisitionLevel") == targetLevel))
+                    if (Text(feature, "name") is { Length: > 0 } featureName)
+                        changes.Add(new("resulting-feature", featureName));
             if (projected["resources"] is JsonArray resources)
                 foreach (var resource in resources)
                     if (Text(resource, "id") is string resourceId &&
@@ -612,11 +620,16 @@ public sealed class CharacterAdvancementService(
                         if (advancing && target) classDecisionResponse = response;
                     }
                     else
+                    {
+                        if (status == "choice-required" && outcome?["choices"] is JsonArray { Count: > 0 })
+                            foreach (var key in decisionKeys)
+                                if (key?.GetValue<string>() is { Length: > 0 } name) resolvedDecisionKeys.Add(name);
                         blockers.Add(new RulesCoreCharacterProjectionConflictView(
                             "native-class-decisions:" + decisionClass, "native-choice",
                             status == "choice-required" ? "Complete the native class acquisition choices."
                                 : "Verified class decision plan unavailable: " + (status ?? "source-authority-unavailable"),
                             [], [decisionClass]));
+                    }
                 }
             }
             if (suppliedDecisions.Count > 0 && (!requiresResolvedDecisions ||
@@ -668,6 +681,25 @@ public sealed class CharacterAdvancementService(
                     selected?.Id.ToString("D") ?? "prospective-class", targetLevel,
                     proposedInput, cancellationToken, validateSelectedOnly);
                 displayChoices.AddRange(choices);
+                var startingDraft = request.ConfigureCurrentLevel && currentLevel == 1 &&
+                    (await buildStore.GetAsync(build.CharacterId, cancellationToken))?.CreationCandidate == true;
+                foreach (var group in groups.Where(group => !startingDraft && Text(group, "classId") == classId &&
+                    ReadInt(group, "replacementsPerLevel") is not null))
+                {
+                    var key = NativeCharacterOptionSelections.SlotPrefix + classId + "." + Text(group, "groupKey");
+                    var maximum = request.ConfigureCurrentLevel ? 0 : ReadInt(group, "replacementsPerLevel")!.Value;
+                    var replacements = choices.Count(choice =>
+                        (choice.ChoiceKey == key || choice.ChoiceKey.StartsWith(key + ".", StringComparison.Ordinal)) &&
+                        savedOptionValues.TryGetValue(choice.ChoiceKey, out var previous) &&
+                        choice.SelectedValue != previous);
+                    if (replacements > maximum)
+                        blockers.Add(new RulesCoreCharacterProjectionConflictView(
+                            "native-option-replacement-limit", "native-choice",
+                            request.ConfigureCurrentLevel
+                                ? "Replace earned " + Text(group, "displayName") + " choices when taking another level in this Class."
+                                : $"This Class level allows at most {maximum} {Text(group, "displayName")} replacement.",
+                            [], [classId]));
+                }
                 foreach (var choice in choices.Where(c => c.State == "resolved" && c.SelectedValue is not null))
                     validatedOptionIds.Add(choice.SelectedValue!);
                 foreach (var choice in choices.Where(c => c.State is "required" or "invalid"))

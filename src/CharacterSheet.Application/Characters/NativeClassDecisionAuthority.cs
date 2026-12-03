@@ -11,7 +11,9 @@ public sealed record NativeClassDecisionContext(Guid CharacterId, long Character
     long OriginRevision, string RulesetId, string Fingerprint, string ClassId,
     Guid? ExistingOccurrenceId, Guid ProposedOccurrenceId, int TargetLevel,
     JsonElement Primary, IReadOnlyDictionary<string, string> Selections,
-    string Operation = "advance");
+    string Operation = "advance", NativeBoundResourceAction? ResourceAction = null);
+
+public sealed record NativeBoundResourceAction(string ResourceId, int? Spend, int? Rest);
 
 /// <summary>Exact raw primary request from the ordinary owner-held
 /// presentation composition. This is never a public response or saved grant.

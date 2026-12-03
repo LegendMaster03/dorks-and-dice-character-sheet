@@ -13,6 +13,7 @@ public sealed class SiteNativeMagicAuthority(SiteNativeMagicPlanClient client,
     INativeMagicVerifiedEvidenceSource? source = null) : INativeMagicOwnerAuthority, INativeMagicAdvancementAuthority
 {
     public bool IsConfigured => source?.AdvancementConfigured == true;
+    public bool AcquisitionUsesCurrentLevel => source?.AcquisitionUsesCurrentLevel == true;
     private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
     private static JsonNode? Node(JsonElement? element) =>
         element is { ValueKind: JsonValueKind.Object } obj ? JsonNode.Parse(obj.GetRawText()) : null;
@@ -101,7 +102,17 @@ public sealed class SiteNativeMagicAuthority(SiteNativeMagicPlanClient client,
             effect.DeepClone(), inputs["target"]?["health"]?.DeepClone()), roll, table);
     }
 
-    // Deliberately never provide a separable payment or effect calculation.
+    public Task<CharacterVerifiedIntegerBatch?> PlanTablePaymentAsync(NativeMagicOwnerCapabilities authority,
+        CharacterStateView saved, NativeTableSpellPaymentIntent intent, CancellationToken token) =>
+        source?.PlanTablePaymentAsync(authority, saved, intent, token)
+            ?? Task.FromResult<CharacterVerifiedIntegerBatch?>(null);
+
+    public Task<NativeTableOrdinaryRestPlan?> PlanTableOrdinaryRestAsync(NativeMagicOwnerCapabilities authority,
+        CharacterStateView saved, NativeTableOrdinaryRestIntent intent, CancellationToken token) =>
+        source?.PlanTableOrdinaryRestAsync(authority, saved, intent, token)
+            ?? Task.FromResult<NativeTableOrdinaryRestPlan?>(null);
+
+    // The integrated casting route still requires the combined effect and payment plan.
     public Task<JsonNode?> PlanCastingAsync(NativeMagicOwnerCapabilities authority, CharacterStateView saved,
         VerifiedCastingTransitionInput input, CancellationToken token) => Task.FromResult<JsonNode?>(null);
     public Task<NativeLocalEffectAuthorityResult?> PlanLocalEffectAsync(NativeMagicOwnerCapabilities authority,

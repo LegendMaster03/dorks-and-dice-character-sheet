@@ -54,6 +54,30 @@ public static class NativeMagicOwnerEndpoints
                 _ => Results.Json(new { error = result.Status, reason = result.Reason }, statusCode: 422)
             };
         });
+        app.MapPost("/api/characters/{characterId:guid}/state/magic/table-payment", async (Guid characterId,
+            NativeTableSpellPaymentIntent intent, [FromServices] NativeMagicOwnerService service, CancellationToken token) =>
+        {
+            var result = await service.RecordTablePaymentAsync(characterId, intent, token);
+            return result.Status switch
+            {
+                "committed" => Results.Ok(result.State),
+                "conflict" => Results.Conflict(new { error = "Character state changed or payment was already recorded." }),
+                "invalid-request" => Results.BadRequest(new { error = result.Status }),
+                _ => Results.Json(new { error = result.Status }, statusCode: 422)
+            };
+        });
+        app.MapPost("/api/characters/{characterId:guid}/state/magic/ordinary-rest", async (Guid characterId,
+            NativeTableOrdinaryRestIntent intent, [FromServices] NativeMagicOwnerService service, CancellationToken token) =>
+        {
+            var result = await service.RecordTableOrdinaryRestAsync(characterId, intent, token);
+            return result.Status switch
+            {
+                "committed" => Results.Ok(result.State),
+                "conflict" => Results.Conflict(new { error = "Character state changed or recovery was already recorded." }),
+                "invalid-request" => Results.BadRequest(new { error = result.Status }),
+                _ => Results.Json(new { error = result.Status }, statusCode: 422)
+            };
+        });
         app.MapPost("/api/characters/{characterId:guid}/state/magic/acquisition", async (Guid characterId,
             NativeSpellAcquisitionIntent intent, [FromServices] NativeMagicOwnerService service,
             CancellationToken token) =>

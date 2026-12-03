@@ -11,6 +11,7 @@ namespace CharacterSheet.Application.Characters;
 public interface INativeMagicAdvancementAuthority
 {
     bool IsConfigured => true;
+    bool AcquisitionUsesCurrentLevel => false;
     Task<NativeMagicAdvancementDecision?> PlanAsync(CharacterBuildView build, CharacterStateView state,
         CharacterAdvancementPlanView reviewed, CharacterClassAdvancementRequest request,
         Guid occurrenceId, string eventId, CancellationToken token);

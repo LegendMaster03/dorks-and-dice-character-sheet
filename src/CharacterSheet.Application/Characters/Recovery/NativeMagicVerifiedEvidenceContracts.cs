@@ -25,7 +25,14 @@ public sealed record NativeMagicAdvancementEvidence(int Operation, NativeVerifie
 /// </summary>
 public interface INativeMagicVerifiedEvidenceSource
 {
+    Task<CharacterVerifiedIntegerBatch?> PlanTablePaymentAsync(NativeMagicOwnerCapabilities authority,
+        CharacterStateView saved, NativeTableSpellPaymentIntent intent,
+        CancellationToken token) => Task.FromResult<CharacterVerifiedIntegerBatch?>(null);
+    Task<NativeTableOrdinaryRestPlan?> PlanTableOrdinaryRestAsync(NativeMagicOwnerCapabilities authority,
+        CharacterStateView saved, NativeTableOrdinaryRestIntent intent,
+        CancellationToken token) => Task.FromResult<NativeTableOrdinaryRestPlan?>(null);
     bool AdvancementConfigured => true;
+    bool AcquisitionUsesCurrentLevel => false;
     Task<NativeMagicOwnerCapabilities?> GetCapabilitiesAsync(Guid characterId, string ownerId,
         string fingerprint, CancellationToken token);
     Task<NativeMagicAccessView?> ReadAccessAsync(NativeMagicOwnerCapabilities authority, CharacterStateView saved,

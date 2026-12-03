@@ -22,7 +22,8 @@ public sealed class CharacterPresentationService(
         Guid characterId,
         CancellationToken cancellationToken = default,
         string? taskTrainingKey = null,
-        string? taskAbility = null)
+        string? taskAbility = null,
+        NativeBoundResourceAction? resourceAction = null)
     {
         var buildResult = await buildService.GetAsync(characterId, cancellationToken);
         if (buildResult.Status != CharacterBuildAccessStatus.Ready || buildResult.View is null)
@@ -213,7 +214,7 @@ public sealed class CharacterPresentationService(
                 routineStateUnavailable: state is null,
                 savedLifeTraining: savedLifeTraining,
                 taskTrainingKey: taskTrainingKey, taskAbility: taskAbility,
-                classDecisionAuthority: classDecisionAuthority);
+                classDecisionAuthority: classDecisionAuthority, resourceAction: resourceAction);
             diagnostics.AddRange(projection.Diagnostics ?? []);
         }
         catch (Exception exception) when (exception is RulesCoreGatewayException
@@ -318,7 +319,8 @@ public sealed class CharacterPresentationService(
                 ? new(characterId, restRevision, origin.SavedState?.Revision ?? 0,
                     restFingerprint, restProjection)
                 : null,
-            mutationRevisions is not null ? projection.DecisionPrimary : null);
+            mutationRevisions is not null ? projection.DecisionPrimary : null,
+            mutationRevisions is not null ? projection.ResourceChange : null);
     }
 
     /// <summary>Compose the same ordinary source inputs against an authorized

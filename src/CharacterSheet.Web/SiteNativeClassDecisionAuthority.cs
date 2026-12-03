@@ -47,13 +47,13 @@ public sealed class SiteNativeClassDecisionAuthority(SiteNativeMagicPlanClient i
             purpose = Purpose, actorId, context.CharacterId, context.CharacterRevision,
             context.OriginRevision, context.RulesetId, context.Fingerprint, context.ClassId,
             context.ExistingOccurrenceId, context.ProposedOccurrenceId, context.TargetLevel,
-            context.Selections, context.Primary, history, context.Operation, issuedAt, expiresAt = issuedAt + 120
+            context.Selections, context.Primary, history, context.Operation, context.ResourceAction, issuedAt, expiresAt = issuedAt + 120
         }, Wire);
         if (payload.Length is 0 or > 1_048_576) return null;
         var request = JsonSerializer.SerializeToElement(new {
             context.CharacterId, context.CharacterRevision, context.OriginRevision, context.RulesetId,
             context.Fingerprint, context.ClassId, context.ExistingOccurrenceId, context.ProposedOccurrenceId,
-            context.TargetLevel, context.Selections, context.Operation,
+            context.TargetLevel, context.Selections, context.Operation, context.ResourceAction,
             authorityEvidence = new { payload = Convert.ToBase64String(payload),
                 signature = Convert.ToHexStringLower(HMACSHA256.HashData(key, payload)) }
         }, Wire);

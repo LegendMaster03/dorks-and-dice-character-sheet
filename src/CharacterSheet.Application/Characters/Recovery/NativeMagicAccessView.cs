@@ -14,6 +14,7 @@ public sealed record NativeMagicOpportunityView(string Id, string ClassId, Guid 
 public sealed record NativeMagicAccessView(string Status, long? Revision = null,
     IReadOnlyList<NativeMagicEntitlementView>? Entitlements = null,
     IReadOnlyList<NativeMagicOpportunityView>? Opportunities = null, bool CastingAvailable = false,
-    string? Reason = null, NativePendingTableCastView? PendingCast = null);
+    string? Reason = null, NativePendingTableCastView? PendingCast = null, bool TablePaymentAvailable = false,
+    int? PactPaymentTier = null, bool TableOrdinaryRestAvailable = false);
 public sealed record NativePendingTableCastView(CharacterMagicCastIdentity Identity, CharacterMagicRollRequirement RollRequirement,
     string? GestureManipulatorId);

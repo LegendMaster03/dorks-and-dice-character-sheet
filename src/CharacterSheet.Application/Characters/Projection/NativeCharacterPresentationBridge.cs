@@ -144,7 +144,8 @@ public static class NativeCharacterPresentationBridge
         int? VerifiedTotalLevel = null,
         string? NativeFingerprint = null,
         [property: System.Text.Json.Serialization.JsonIgnore] JsonNode? RestProjection = null,
-        [property: System.Text.Json.Serialization.JsonIgnore] NativeClassDecisionPrimarySnapshot? DecisionPrimary = null);
+        [property: System.Text.Json.Serialization.JsonIgnore] NativeClassDecisionPrimarySnapshot? DecisionPrimary = null,
+        [property: System.Text.Json.Serialization.JsonIgnore] JsonNode? ResourceChange = null);
 
     public static async Task<Outcome> ProjectAsync(
         INativeRulesCoreGateway gateway,
@@ -159,7 +160,8 @@ public static class NativeCharacterPresentationBridge
         JsonObject? savedLifeTraining = null,
         string? taskTrainingKey = null,
         string? taskAbility = null,
-        INativeClassDecisionAuthority? classDecisionAuthority = null)
+        INativeClassDecisionAuthority? classDecisionAuthority = null,
+        NativeBoundResourceAction? resourceAction = null)
     {
         ArgumentNullException.ThrowIfNull(gateway);
         ArgumentNullException.ThrowIfNull(build);
@@ -671,6 +673,7 @@ public static class NativeCharacterPresentationBridge
         // restoration. Only replace the whole ordinary projection with the
         // verified response. An absent or rejected authority keeps the
         // unresolved placeholder rather than promoting saved choice strings.
+        JsonNode? resourceChange = null;
         if (classDecisionAuthority is not null && decisionPrimary is { } primary &&
             projection["classDecisionTracks"] is JsonArray { Count: 1 } decisionTracks &&
             decisionTracks[0] is JsonObject track &&
@@ -682,7 +685,7 @@ public static class NativeCharacterPresentationBridge
             var envelope = await classDecisionAuthority.ResolveAsync(new(primary.CharacterId,
                 primary.CharacterRevision, primary.OriginRevision, primary.RulesetId, primary.Fingerprint,
                 decisionClass, decisionOccurrence, decisionOccurrence, decisionLevel, primary.Primary,
-                new Dictionary<string, string>(), "project"), cancellationToken);
+                new Dictionary<string, string>(), "project", resourceAction), cancellationToken);
             if (ReadText(envelope?["result"], "status") == "resolved" &&
                 envelope?["result"]?["projection"] is JsonObject restored &&
                 ReadText(restored, "rulesetId") == rulesetId &&
@@ -693,6 +696,10 @@ public static class NativeCharacterPresentationBridge
             {
                 projection = restored;
                 values = restoredValues;
+                if (resourceAction is not null && restored["issues"] is JsonArray resourceIssues &&
+                    !resourceIssues.Any(issue => NativeCharacterOptionSelections.BlocksNativeOptionMechanics(
+                        ReadText(issue, "code"))))
+                    resourceChange = envelope["result"]?["resourceChange"];
             }
         }
 
@@ -892,6 +899,19 @@ public static class NativeCharacterPresentationBridge
                         var key = "native.casting-source." + occurrence;
                         var index = independent.FindIndex(p => p.Key == key && p.CastingSource == classId);
                         var fields = (index >= 0 ? independent[index].Metadata ?? [] : []).ToList();
+                        if (ReadText(repertoire, "reason") == "class-repertoire-primary-method-required" &&
+                            projection["grantedFeatures"] is JsonArray boundFeatures &&
+                            boundFeatures.Any(feature => ReadText(feature, "sourceId") == classId &&
+                                ReadText(feature, "kind") == "artistic-expression"))
+                        {
+                            fields.Add(new("source-repertoire-status", "Spell selections", "See Verified spell access"));
+                            var boundProfile = new SpellcastingProfilePresentationView(key,
+                                Display(classId.Replace("class.", "").Replace('-', ' ')) + " Spellcasting",
+                                CastingSource: classId, Metadata: fields);
+                            if (index >= 0) independent[index] = independent[index] with { Metadata = fields };
+                            else independent.Add(boundProfile);
+                            continue;
+                        }
                         if (ReadText(repertoire, "status") is string repertoireStatus)
                             fields.Add(new("source-repertoire-status", "Source repertoire preview", repertoireStatus));
                         if (ReadText(repertoire, "knowledgePolicy") is string knowledge)
@@ -1368,7 +1388,7 @@ public static class NativeCharacterPresentationBridge
                     : "Native Rules Core calculated only supported values. Unmapped selections, missing inputs, or rule effects remain unresolved."
                 : null,
             classNames, diagnosticCodes.Distinct(StringComparer.Ordinal).ToArray(),
-            Numeric(values, "advancement.total-level"), fingerprint, restProjection, decisionPrimary);
+            Numeric(values, "advancement.total-level"), fingerprint, restProjection, decisionPrimary, resourceChange);
     }
 
     private static IReadOnlyList<CalculatedMechanicalValuePresentationView>
@@ -1573,7 +1593,8 @@ public static class NativeCharacterPresentationBridge
             if (ReadText(feature, "id") is not { Length: > 0 } id ||
                 !grantedIds.Remove(id) ||
                 ReadText(feature, "name") is not { Length: > 0 } name ||
-                ReadText(feature, "kind") is not ("classFeature" or "subclassFeature"))
+                ReadText(feature, "kind") is not ("classFeature" or "subclassFeature" or
+                    "artistic-expression" or "artistic-technique"))
                 continue;
             result.Add(new(id, name, ReadText(feature, "kind")!, "established",
                 SourceConceptKey: ReadText(feature, "sourceId"),
