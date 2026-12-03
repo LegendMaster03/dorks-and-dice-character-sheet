@@ -61,7 +61,8 @@ public sealed record CharacterAdvancementPlanView(
     [property: System.Text.Json.Serialization.JsonIgnore] bool RequiresResolvedDecisions = false,
     [property: System.Text.Json.Serialization.JsonIgnore] Guid? ProposedOccurrenceId = null,
     [property: System.Text.Json.Serialization.JsonIgnore] JsonNode? ClassDecisionResponse = null,
-    [property: System.Text.Json.Serialization.JsonIgnore] bool DraftDecisionConfiguration = false);
+    [property: System.Text.Json.Serialization.JsonIgnore] bool DraftDecisionConfiguration = false,
+    [property: System.Text.Json.Serialization.JsonIgnore] NativeClassDecisionPrimarySnapshot? DecisionPrimary = null);
 
 public sealed record CharacterAdvancementPreviewResult(
     CharacterAdvancementAccessStatus Status,
@@ -132,39 +133,43 @@ public sealed class CharacterAdvancementService(
     {
         // Re-evaluate eligibility on apply rather than trusting a previously
         // displayed preview or a client-supplied CanApply flag.
-        var preview = await PreviewAsync(characterId, request, cancellationToken);
-        if (preview.Status != CharacterAdvancementAccessStatus.Ready ||
-            preview.Plan is null)
-            return new(preview.Status, preview.Plan, Message: preview.Message);
-        if (!preview.Plan.CanApply)
-            return new(CharacterAdvancementAccessStatus.InvalidRequest,
-                preview.Plan, Message: "Native class eligibility or hit point gain remains unresolved.");
+        CharacterAdvancementPreviewResult preview = new(CharacterAdvancementAccessStatus.ProjectionUnavailable);
         try
         {
-            // Re-read the actual state after preview. For magic-managed
-            // advancement the authority independently evaluates this exact
-            // earned occurrence and its prospective resource projection.
+            // Evaluate once against the exact owned state used by the signed
+            // authority and eventual root-revision transaction. Repeating the
+            // complete preview in this same request consumes the bounded Site
+            // delegation without adding any independent evidence.
+            var buildResult = await buildService.GetAsync(characterId, cancellationToken);
+            if (MapBuildAccess(buildResult.Status) is { } denied)
+                return new(denied);
+            if (buildResult.View is not { ReadOnly: false } reviewedBuild)
+                return new(CharacterAdvancementAccessStatus.SheetNotInitialized);
             var saved = await stateService.GetAsync(characterId, cancellationToken);
             if (MapStateAccess(saved.Status) is { } stateDenied)
-                return new(stateDenied, preview.Plan);
+                return new(stateDenied);
             if (saved.View is not { ReadOnly: false } state)
-                return new(CharacterAdvancementAccessStatus.ProjectionUnavailable, preview.Plan);
+                return new(CharacterAdvancementAccessStatus.ProjectionUnavailable);
+            if (reviewedBuild.MutationRevision != state.MutationRevision)
+                return new(CharacterAdvancementAccessStatus.InvalidRequest,
+                    Message: "Character state changed since advancement review.");
+            var plan = await BuildPlanAsync(reviewedBuild, state, request, cancellationToken);
+            preview = new(CharacterAdvancementAccessStatus.Ready, plan);
+            if (!plan.CanApply)
+                return new(CharacterAdvancementAccessStatus.InvalidRequest, plan,
+                    Message: "Native class eligibility or hit point gain remains unresolved.");
             var managed = (state.RulesInputs ?? []).Any(r => CharacterNativeMagicKeys.IsManaged(r.Key));
             if (request.ConfigureCurrentLevel && preview.Plan.StartingClass && preview.Plan.CurrentClassLevel == 1 &&
                 !managed && initialMagic is { IsConfigured: true } && receiptStore is not null && presentation is not null)
             {
-                var build = await buildService.GetAsync(characterId, cancellationToken);
                 var startingRoot = await buildStore.GetAsync(characterId, cancellationToken);
                 var earned = await receiptStore.GetEarnedClassLevelReceiptsAsync(characterId, cancellationToken);
                 if (startingRoot?.CreationCandidate == true && startingRoot.MutationRevision == state.MutationRevision &&
-                    build.View is { ReadOnly: false } current && current.MutationRevision == state.MutationRevision &&
-                    current.ProgressionEntries.Count == 1 && earned.Count == 0)
+                    reviewedBuild.ProgressionEntries.Count == 1 && earned.Count == 0)
                 {
-                    var exact = await BuildPlanAsync(current, state, request, cancellationToken);
-                    if (!exact.CanApply)
-                        return new(CharacterAdvancementAccessStatus.InvalidRequest, exact,
-                            Message: "Native starting class review changed.");
-                    var primary = (await presentation.GetAsync(characterId, cancellationToken)).DecisionPrimary;
+                    var exact = plan;
+                    var primary = exact.DecisionPrimary ??
+                        (await presentation.GetAsync(characterId, cancellationToken)).DecisionPrimary;
                     if (primary is not null && primary.CharacterRevision == state.MutationRevision &&
                         primary.Fingerprint == exact.NativeFingerprint &&
                         NativeClassDecisionPlanning.InitialTrainingReady(primary) &&
@@ -212,19 +217,10 @@ public sealed class CharacterAdvancementService(
             }
             if (magicAdvancement is { IsConfigured: true } && !request.ConfigureCurrentLevel)
             {
-                var build = await buildService.GetAsync(characterId, cancellationToken);
-                if (build.Status != CharacterBuildAccessStatus.Ready || build.View is not { ReadOnly: false } current ||
-                    current.MutationRevision != state.MutationRevision || state.MutationRevision is not >= 0)
-                    return new(CharacterAdvancementAccessStatus.InvalidRequest, preview.Plan,
-                        Message: "Character state changed since advancement review.");
-                // Re-run the same independent eligibility review against the
-                // exact saved revision used by the subsequent authority. An
-                // earlier ready preview is not evidence after another write.
-                var exactReview = await BuildPlanAsync(current, state, request, cancellationToken);
-                if (!exactReview.CanApply)
-                    return new(CharacterAdvancementAccessStatus.InvalidRequest, exactReview,
-                        Message: "Native advancement review changed.");
-                preview = preview with { Plan = exactReview };
+                if (state.MutationRevision is not >= 0)
+                    return new(CharacterAdvancementAccessStatus.InvalidRequest, plan,
+                        Message: "Character state revision is unavailable.");
+                var current = reviewedBuild;
                 // Generate the new track identity before evaluation, never
                 // after Core has authorized an advancement on another track.
                 var occurrence = preview.Plan.ProposedOccurrenceId ??
@@ -319,6 +315,7 @@ public sealed class CharacterAdvancementService(
         CancellationToken cancellationToken,
         NativeClassDecisionPrimarySnapshot? establishmentSource = null)
     {
+        var decisionPrimary = establishmentSource;
         ArgumentNullException.ThrowIfNull(request);
         if (request.PrestigeClassAdvancementEntryId is not null ||
             !string.IsNullOrWhiteSpace(request.PrestigeClassConceptKey) ||
@@ -579,7 +576,7 @@ public sealed class CharacterAdvancementService(
                     JsonNode? response = null;
                     if (classDecisionAuthority is not null && presentation is not null &&
                         state is not null && build.MutationRevision == state.MutationRevision &&
-                        (establishmentSource ?? (await presentation.GetAsync(build.CharacterId, cancellationToken)).DecisionPrimary) is { } source &&
+                        (decisionPrimary ??= (await presentation.GetAsync(build.CharacterId, cancellationToken)).DecisionPrimary) is { } source &&
                         source.CharacterId == build.CharacterId && source.CharacterRevision == state.MutationRevision &&
                         source.Fingerprint == fingerprint && source.RulesetId == rulesetId &&
                         (!advancing || source.TrainingSourcesComplete))
@@ -793,7 +790,7 @@ public sealed class CharacterAdvancementService(
             Changes: changes, NativeFingerprint: fingerprint,
             RequiresResolvedDecisions: requiresResolvedDecisions,
             ProposedOccurrenceId: proposedOccurrence, ClassDecisionResponse: classDecisionResponse,
-            DraftDecisionConfiguration: draftDecisionConfiguration);
+            DraftDecisionConfiguration: draftDecisionConfiguration, DecisionPrimary: decisionPrimary);
     }
 
     private async Task<IReadOnlyList<RulesCoreCharacterChoiceView>> LoadNativeClassChoicesAsync(
