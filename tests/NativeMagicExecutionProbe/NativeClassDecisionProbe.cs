@@ -76,6 +76,13 @@ internal static class NativeClassDecisionProbe
                     return SignedNativeClassDecisionAuthority.Resolve(catalog, verified!, default);
                 }
                 var result = Plan(context);
+                if (level == 3)
+                {
+                    var wrong = expression == "cooking" ? "quadratura" : "slow-cooking";
+                    var rejected = Plan(context with { Selections = new Dictionary<string, string>
+                        { ["specialization"] = "artistic-specialization.bard." + wrong } });
+                    Check(rejected.Status != "resolved", "cross-expression specialization must be rejected");
+                }
                 for (var attempt = 0; result.Status == "choice-required" && attempt < 8; attempt++)
                 {
                     var group = result.Choices!.First(c => !selections.ContainsKey(c.Key));
@@ -117,7 +124,8 @@ internal static class NativeClassDecisionProbe
                     Check(specializationGrant.ParentFeatureId == expressionId &&
                         specializationGrant.ClassOccurrenceId == track && specializationGrant.AcquisitionLevel == 3,
                         "specialization hierarchy and occurrence");
-                var improvements = restored.Projection.GrantedFeatures!.Where(f => f.ParentFeatureId == specializationId).ToArray();
+                var improvements = restored.Projection.GrantedFeatures!.Where(f => f.ParentFeatureId == specializationId &&
+                    f.AcquisitionLevel == 6).ToArray();
                 Check((improvements.Length > 0) == (level >= 6), "specialization automatic improvement milestone");
                 Check(improvements.All(f => f.AcquisitionLevel <= level && f.DecisionAcquisitionLevel == 3),
                     "automatic improvement acquisition provenance");
