@@ -279,7 +279,7 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
                     authority.Fingerprint) is not { } decisions) return null;
             if (spellState is not null)
             {
-                var advanced = next.WithProspectiveMethodGrants(spellState, decisions,
+                var advanced = next.WithProspectiveClassGrants(spellState, decisions,
                     reviewed.ClassConceptKey, occurrenceId, reviewed.TargetClassLevel);
                 if (advanced is null) return null;
                 if (op == 0) spellState = advanced;
@@ -337,7 +337,7 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
             if (initialSpellState is null) return null;
             if (decisions is not null)
             {
-                initialSpellState = prospective.WithProspectiveMethodGrants(initialSpellState, decisions,
+                initialSpellState = prospective.WithProspectiveClassGrants(initialSpellState, decisions,
                     track.RuleConceptKey, track.Id, 1);
                 if (initialSpellState is null) return null;
             }

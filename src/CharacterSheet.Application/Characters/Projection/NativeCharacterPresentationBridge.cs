@@ -1226,7 +1226,9 @@ public static class NativeCharacterPresentationBridge
                 TrainingDependency(item) ?? (item.ComponentIds is { Count: > 0 }
                     ? "Review the required component Skills; native composite proficiency may be unavailable."
                     : "Review this native Skill's training profile and governing ability."), item.GoverningAbility);
-        var classFeatures = ReadGrantedFeatures(projection);
+        var classFeatures = ReadGrantedFeatures(projection, classEntries
+            .Where(entry => entry.Level.HasValue)
+            .Select(entry => (entry.RuleConceptKey, entry.Id.ToString("D"), entry.Level!.Value)));
         var lifeFeatures = ReadLifeFeatures(savedSourceResult);
         var establishedFeatures = classFeatures is null && lifeFeatures is null
             ? null : (classFeatures ?? []).Concat(lifeFeatures ?? []).ToArray();
@@ -1579,7 +1581,8 @@ public static class NativeCharacterPresentationBridge
 
     // The exact-fingerprint projection has already validated progression.
     // Do not turn arbitrary selected IDs, or descriptive effects, into executable grants.
-    private static IReadOnlyList<CharacterFeaturePresentationView>? ReadGrantedFeatures(JsonNode projection)
+    private static IReadOnlyList<CharacterFeaturePresentationView>? ReadGrantedFeatures(JsonNode projection,
+        IEnumerable<(string ClassId, string OccurrenceId, int Level)> tracks)
     {
         if (projection["grantedFeatures"] is not JsonArray features ||
             projection["featureIds"] is not JsonArray ids)
@@ -1591,19 +1594,54 @@ public static class NativeCharacterPresentationBridge
         foreach (var feature in features.OfType<JsonObject>())
         {
             if (ReadText(feature, "id") is not { Length: > 0 } id ||
-                !grantedIds.Remove(id) ||
+                !grantedIds.Contains(id) ||
                 ReadText(feature, "name") is not { Length: > 0 } name ||
-                ReadText(feature, "kind") is not ("classFeature" or "subclassFeature" or
-                    "artistic-expression" or "artistic-technique"))
+                ReadText(feature, "kind") is not { Length: > 0 } kind)
                 continue;
-            result.Add(new(id, name, ReadText(feature, "kind")!, "established",
-                SourceConceptKey: ReadText(feature, "sourceId"),
-                GrantingSourceKind: "Class progression",
-                AcquisitionLevel: ReadInt(feature, "acquisitionLevel"),
+            var source = ReadText(feature, "sourceId");
+            var occurrence = ReadText(feature, "classOccurrenceId");
+            var level = ReadInt(feature, "acquisitionLevel");
+            var parent = ReadText(feature, "parentFeatureId");
+            var decision = ReadText(feature, "acquisitionDecisionId");
+            var decisionLevel = ReadInt(feature, "decisionAcquisitionLevel");
+            // New occurrence-scoped grants must belong to an actual class and
+            // attained level. Older ordinary projections omit this metadata.
+            if (occurrence is not null && !tracks.Any(t => t.ClassId == source &&
+                t.OccurrenceId == occurrence && (level is null || level >= 1 && level <= t.Level)) ||
+                parent is not null && occurrence is null ||
+                (decision is null) != (decisionLevel is null) ||
+                decision is not null && (occurrence is null || level is null ||
+                    decisionLevel is not >= 1 || decisionLevel > level))
+                continue;
+            grantedIds.Remove(id);
+            result.Add(new(id, name, kind, "established",
+                SourceConceptKey: source, GrantingSourceKind: "Class progression",
+                AcquisitionLevel: level,
                 Effects: ReadText(feature, "description") is { Length: > 0 } description
-                    ? [new("description", "Rules", description)] : null));
+                    ? [new("description", "Rules", description)] : null,
+                ParentFeatureId: parent, ClassOccurrenceId: occurrence,
+                AcquisitionDecisionId: decision, DecisionAcquisitionLevel: decisionLevel));
         }
-        return result;
+        // Reject dangling or cyclic relationships, including descendants of
+        // invalid grants. The catalog classification is presentation data.
+        var byId = result.ToDictionary(feature => feature.Key, StringComparer.Ordinal);
+        return result.Where(HasValidAncestry).ToArray();
+
+        bool HasValidAncestry(CharacterFeaturePresentationView feature)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal) { feature.Key };
+            var current = feature;
+            while (current.ParentFeatureId is string parentId)
+            {
+                if (!seen.Add(parentId) || !byId.TryGetValue(parentId, out var parent) ||
+                    parent.ClassOccurrenceId != feature.ClassOccurrenceId ||
+                    parent.SourceConceptKey != feature.SourceConceptKey ||
+                    parent.AcquisitionLevel > current.AcquisitionLevel)
+                    return false;
+                current = parent;
+            }
+            return true;
+        }
     }
 
     private static string FormatSpellAccessPreview(JsonObject spell, string spellId)
