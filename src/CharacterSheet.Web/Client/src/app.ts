@@ -16,7 +16,7 @@ import {
     RichSheetInitializationError,
     type CharacterSheetBootstrapResponse
 } from "./character-api.js";
-import { setCharacterAdvancementProgress, loadVerifiedMagicAccess, acquireVerifiedSpell, submitVerifiedCast, resolveMagicRollContribution, loadVoluntaryMagicEnds, endVoluntaryMagic, type NativeCastingResponse } from "./character-state-api.js";
+import { setCharacterAdvancementProgress, loadVerifiedMagicAccess, acquireVerifiedSpell, recordTableSpellPayment, recordTableOrdinaryRest, submitVerifiedCast, resolveMagicRollContribution, loadVoluntaryMagicEnds, endVoluntaryMagic, type NativeCastingResponse } from "./character-state-api.js";
 import { resolveHostEnvironment } from "./host-environment.js";
 import { createApplication } from "./render-lifecycle.js";
 import { parseCharacterSheetRoute } from "./routes.js";
@@ -477,6 +477,22 @@ function renderWorkspace(
                     if (!ok) return null;
                     await presentationWorkflow.load(character.characterId);
                     return response;
+                },
+                recordTableSpellPayment: async intent => {
+                    const ok = await routineStateWorkflow.mutate("native-resource-action",
+                        () => recordTableSpellPayment(environment, character.characterId, intent), intent.eventId,
+                        { reloadOnConflict: true });
+                    if (ok && routineStateWorkflow.current().state?.characterId === character.characterId)
+                        await presentationWorkflow.load(character.characterId);
+                    return ok;
+                },
+                recordTableOrdinaryRest: async intent => {
+                    const ok = await routineStateWorkflow.mutate("native-resource-action",
+                        () => recordTableOrdinaryRest(environment, character.characterId, intent), intent.eventId,
+                        { reloadOnConflict: true });
+                    if (ok && routineStateWorkflow.current().state?.characterId === character.characterId)
+                        await presentationWorkflow.load(character.characterId);
+                    return ok;
                 },
                 acquireVerified: async intent => {
                     const ok = await routineStateWorkflow.mutate("rules-input-update",

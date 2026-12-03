@@ -26,6 +26,25 @@ public sealed class NativeActionPresentationTests
     }
 
     [Fact]
+    public void EarnedArtisticExpressionCanProvideMultipleIndependentlyNamedActions()
+    {
+        var node = JsonNode.Parse("""
+            {"status":"partial","actions":[
+            {"actionKey":"feature:artistic-expression.test:prepare","displayName":"Prepare","kind":"activity",
+            "state":"partial","sourceConceptKey":"artistic-expression.test","limitedUse":true,"unresolvedReason":"Table adjudication"},
+            {"actionKey":"feature:artistic-expression.test:serve","displayName":"Serve","kind":"activity",
+            "state":"partial","sourceConceptKey":"artistic-expression.test","limitedUse":false,"unresolvedReason":"Table adjudication"}]}
+            """)!;
+        CharacterFeaturePresentationView[] grants =
+            [new("artistic-expression.test", "Test Expression", "artistic-expression", "established")];
+        var result = NativeActionPresentation.Read(node, grants, null);
+        Assert.Equal(2, result!.Actions.Count);
+        Assert.Null(NativeActionPresentation.Read(node, [], null));
+        node["actions"]![1]!["actionKey"] = "feature:artistic-expression.test:serve:bad";
+        Assert.Null(NativeActionPresentation.Read(node, grants, null));
+    }
+
+    [Fact]
     public void WeaponCandidatesMustMatchSavedOccurrenceAndVerifiedClassification()
     {
         var id = Guid.NewGuid();

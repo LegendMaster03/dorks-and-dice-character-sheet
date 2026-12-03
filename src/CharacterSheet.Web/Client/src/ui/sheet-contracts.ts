@@ -106,6 +106,8 @@ export interface KnownSpellCharacterHandlers {
     endVoluntaryMagic?(intent: import("../character-state-api.js").NativeMagicVoluntaryEndRequest): Promise<boolean>;
     castVerified?(intent: import("../character-state-api.js").NativeCastingRequest): Promise<import("../character-state-api.js").NativeCastingResponse | null>;
     loadVerifiedAccess?(): Promise<import("../character-state-api.js").NativeMagicAccessResponse>;
+    recordTableSpellPayment?(intent: import("../character-state-api.js").NativeTableSpellPaymentRequest): Promise<boolean>;
+    recordTableOrdinaryRest?(intent: import("../character-state-api.js").NativeTableOrdinaryRestRequest): Promise<boolean>;
     acquireVerified?(intent: import("../character-state-api.js").NativeSpellAcquisitionRequest): Promise<boolean>;
 }
 

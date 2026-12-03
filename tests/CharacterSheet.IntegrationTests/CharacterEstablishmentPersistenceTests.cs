@@ -2,6 +2,7 @@ using CharacterSheet.Application.Characters;
 using CharacterSheet.Application.Persistence;
 using CharacterSheet.Application.Site;
 using CharacterSheet.Infrastructure.Persistence;
+using CharacterSheet.Domain.Characters;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -111,6 +112,44 @@ public sealed class CharacterEstablishmentPersistenceTests
             (await new PostgresCharacterEstablishmentStore(db, []).CommitVerifiedAsync(plan, Now)).Status);
         Assert.Single(await db.OriginEventReceipts.ToArrayAsync());
         Assert.Equal(1, (await new PostgresCharacterAuthorizedOriginStore(db).GetAsync(id))!.Revision);
+    }
+
+    [Fact]
+    public async Task StartingClassCanEarnItsReceiptWithoutClaimingWholeCharacterEstablishment()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var id = Guid.NewGuid();
+        await using var db = new CharacterSheetDbContext(database.CreateOptions());
+        var plan = Plan(id, await PrepareAsync(db, id));
+        Assert.Equal(AuthorizedOriginStoreStatus.Applied,
+            (await new PostgresCharacterAuthorizedOriginStore(db).CommitVerifiedAsync(plan.InitialOrigin!)).Status);
+        var builds = new PostgresCharacterBuildStore(db);
+        var root = (await builds.SetStartingClassAsync(id, "class.example", Now))!;
+        var track = root.AdvancementEntries.Single().Id;
+        var state = new PostgresCharacterStateStore(db);
+        await state.SetHitPointGainAsync(id, track, 1, 8, Now);
+        root = (await state.GetAsync(id))!;
+        var decisions = new CharacterEarnedClassDecisions(Ruleset, 1,
+            [new("example-choice", System.Text.Json.JsonSerializer.SerializeToElement(new { value = "example" }))]);
+        var change = new CharacterVerifiedAdvancementChange("native-initial-class:fixture", track,
+            "class.example", 0, 1, 8, new Dictionary<string, string>(), null, new string('a', 64),
+            decisions, FinalizeStartingLevel: true);
+        var casting = new CharacterOrdinaryCastingState("spell-points", 4, 0);
+        var batch = new CharacterVerifiedIntegerBatch(root.MutationRevision, [change.EventId], [],
+            ExpectedOriginRevision: 1, OrdinaryCasting: new(null, casting), Advancement: change);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => state.CommitVerifiedIntegerBatchAsync(id,
+            batch with { ExpectedRevision = root.MutationRevision - 1 }, Now));
+        Assert.Empty(await state.GetEarnedClassLevelReceiptsAsync(id));
+        root = (await state.CommitVerifiedIntegerBatchAsync(id, batch, Now))!;
+        Assert.Equal(1, Assert.Single(root.AdvancementEntries).Level);
+        Assert.Equal(8, Assert.Single(root.HitPointGains).HitDieValue);
+        Assert.Equal(casting.Encode(), Assert.Single(root.RulesInputs).TextValue);
+        Assert.Empty(await db.EstablishmentReceipts.ToArrayAsync());
+        Assert.Equal(change.Receipt(batch.ExpectedRevision).Encode(),
+            Assert.Single(await state.GetEarnedClassLevelReceiptsAsync(id)).Encode());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => state.CommitVerifiedIntegerBatchAsync(id,
+            batch with { ExpectedRevision = root.MutationRevision }, Now));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => builds.ClearStartingClassAsync(id, Now));
     }
 
     [Fact]

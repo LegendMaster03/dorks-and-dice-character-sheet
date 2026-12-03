@@ -35,7 +35,8 @@ public sealed class NativeCharacterEstablishmentPlanProvider(
     CustomOriginEstablishmentService custom, CharacterOriginParentNativeReviewService directReviews,
     CharacterStateService states, CharacterAdvancementService advancement,
     INativeRulesCoreGateway core, IEnumerable<IEstablishmentLifeExperienceVerifier> experiences,
-    INativeMagicEstablishmentVerifier? magic = null)
+    INativeMagicEstablishmentVerifier? magic = null,
+    CharacterPresentationService? presentation = null)
     : ICharacterEstablishmentPlanProvider
 {
     private static readonly string[] Abilities =
@@ -76,6 +77,10 @@ public sealed class NativeCharacterEstablishmentPlanProvider(
             issues.Add("unsupported-advancement-occurrence");
 
         VerifiedOriginPersistenceCommand? initial = null;
+        VerifiedOriginProjectionContext? plannedProjection = null;
+        NativeClassDecisionPrimarySnapshot? initialDecisionPrimary = null;
+        var reviewedClasses = new Dictionary<Guid, CharacterAdvancementPlanView>();
+        CharacterEarnedClassDecisions? initialDecisions = null;
         var deferred = new List<string>();
         try
         {
@@ -98,12 +103,14 @@ public sealed class NativeCharacterEstablishmentPlanProvider(
                     {
                         var plan = await conventional.VerifyAsync(id, draft.Revision, ct);
                         initial = plan.Command;
+                        plannedProjection = plan.PlannedProjection;
                         if (initial is null) issues.Add("origin:" + plan.Status);
                     }
                     else
                     {
                         var plan = await custom.VerifyAsync(id, request, ct);
                         initial = plan.Command;
+                        plannedProjection = plan.PlannedProjection;
                         if (initial is null) issues.AddRange(plan.Issues ?? ["origin:" + plan.Status]);
                     }
                 }
@@ -122,16 +129,34 @@ public sealed class NativeCharacterEstablishmentPlanProvider(
             else if (!await CustomEvidenceMatchesAsync(existing, draft, ct))
                 issues.Add("committed-custom-origin-reconciliation-required");
 
+            if (root.CreationCandidate && presentation is not null)
+            {
+                initialDecisionPrimary = initial is not null && plannedProjection is not null
+                    ? await presentation.PrepareInitialDecisionPrimaryAsync(id, request, initial, plannedProjection, ct)
+                    : existing is not null ? (await presentation.GetAsync(id, ct)).DecisionPrimary : null;
+                if (initialDecisionPrimary is not { TrainingSourcesComplete: true } source ||
+                    source.CharacterRevision != request.ExpectedCharacterRevision ||
+                    source.OriginRevision != request.ExpectedOriginRevision ||
+                    source.Fingerprint != request.Fingerprint || source.RulesetId != request.RulesetId)
+                    initialDecisionPrimary = null;
+            }
+
             // Validate the saved native class/option configuration using the
             // existing advancement verifier; do not reapply advancement.
             foreach (var entry in classes.Where(x => x.Level is > 0))
             {
-                var review = await advancement.PreviewAsync(id, new CharacterClassAdvancementRequest(
+                var selection = new CharacterClassAdvancementRequest(
                     ClassAdvancementEntryId: entry.Id, ClassConceptKey: entry.RuleConceptKey,
-                    ConfigureCurrentLevel: true, ExpectedClassLevel: entry.Level), ct);
-                if (review.Status != CharacterAdvancementAccessStatus.Ready ||
-                    review.Plan?.CanApply != true)
+                    ConfigureCurrentLevel: true, ExpectedClassLevel: entry.Level);
+                var review = initialDecisionPrimary is { } primary
+                    ? await advancement.ReviewEstablishmentAsync(id, selection, primary, ct)
+                    : (await advancement.PreviewAsync(id, selection, ct)).Plan;
+                if (review?.CanApply != true)
                     issues.Add("mandatory-class-choices:" + entry.RuleConceptKey);
+                else if (review.RequiresResolvedDecisions && (initialDecisionPrimary is null ||
+                    !review.DraftDecisionConfiguration || review.ClassDecisionResponse is null))
+                    issues.Add("initial-class-decision-source-unverified:" + entry.RuleConceptKey);
+                else reviewedClasses.Add(entry.Id, review);
             }
 
             var state = await states.GetAsync(id, ct);
@@ -164,8 +189,32 @@ public sealed class NativeCharacterEstablishmentPlanProvider(
                         issues.Add("native-build-validation-unavailable");
                     else
                     {
+                        var resolvedKeys = new HashSet<string>(StringComparer.Ordinal);
+                        if (raw["classDecisionTracks"] is JsonArray tracks)
+                            foreach (var track in tracks)
+                            {
+                                if (track is not JsonObject ||
+                                    !Guid.TryParseExact(Text(track, "occurrenceId"), "D", out var occurrence) ||
+                                    Text(track, "classId") is not { } classId ||
+                                    !reviewedClasses.TryGetValue(occurrence, out var review) ||
+                                    review.ClassConceptKey != classId || review.TargetClassLevel != 1 ||
+                                    classes.Length != 1 || initialDecisions is not null ||
+                                    initialDecisionPrimary is null || review.ClassDecisionResponse is not { } response ||
+                                    track["requiredChoiceKeys"] is not JsonArray keys ||
+                                    NativeMagicAdvancementTranslator.ReadClassDecisions(response, state.View,
+                                        review with { CurrentClassLevel = 0 }, occurrence, request.Fingerprint) is not { } decisions ||
+                                    decisions.ExpectedOriginRevision != request.ExpectedOriginRevision)
+                                {
+                                    issues.Add("initial-class-decisions-unverified");
+                                    continue;
+                                }
+                                initialDecisions = decisions;
+                                foreach (var key in keys)
+                                    if (key?.GetValue<string>() is { Length: > 0 } name) resolvedKeys.Add(name);
+                            }
                         foreach (var choice in mandatory)
-                            issues.Add("mandatory-native-choice:" + choice?.ToString());
+                            if (choice?.GetValue<string>() is not { } name || !resolvedKeys.Contains(name))
+                                issues.Add("mandatory-native-choice:" + choice?.ToString());
                         foreach (var issue in nativeIssues)
                         {
                             var code = Text(issue, "code") ?? "unknown-native-requirement";
@@ -204,17 +253,33 @@ public sealed class NativeCharacterEstablishmentPlanProvider(
                 deferred.AddRange(reviewed.DeferredContent);
                 if (reviewed.Issues.Count == 0 && participants.Count == 0)
                     issues.Add("mandatory-life-experiences-plan-missing");
+                if (reviewed.Issues.Count == 0 && participants.Count > 0)
+                {
+                    var sourcePlans = participants.Where(p => p.ParticipantId ==
+                        NativeLifeExperienceEstablishmentVerifier.ParticipantId).ToArray();
+                    var projection = initialDecisionPrimary?.TrainingProjection;
+                    if (initialDecisions is not null && classes.Length == 1 &&
+                        reviewedClasses.TryGetValue(classes[0].Id, out var reviewedClass))
+                        projection = reviewedClass.ClassDecisionResponse?["result"]?["projection"];
+                    if (initialDecisionPrimary is null || sourcePlans.Length != 1 ||
+                        NativeLifeExperienceEstablishmentVerifier.ReadParticipant(sourcePlans[0]) is not { } sourcePlan ||
+                        !NativeEstablishmentTrainingVerification.Matches(initialDecisionPrimary, sourcePlan,
+                            request, id, projection))
+                        issues.Add("whole-character-training-composition-unverified");
+                }
             }
 
             // Participate only in the existing aggregate creation workflow.
             // A legacy existing Origin is not proof of first class entitlement.
+            if (initialDecisions is not null && magic is not { IsConfigured: true })
+                issues.Add("initial-class-decision-transaction-unavailable");
             if (issues.Count == 0 && magic is { IsConfigured: true })
             {
                 if (!root.CreationCandidate || state.View is not { } saved)
                     issues.Add("initial-magic-entitlement-unverified");
                 else
                 {
-                    var plan = await magic.PlanInitialAsync(id, request, saved, ct);
+                    var plan = await magic.PlanInitialWithDecisionsAsync(id, request, saved, initialDecisions, ct);
                     if (plan is null) issues.Add("initial-magic-entitlement-unresolved");
                     else participants = participants.Append(plan.Participant()).ToArray();
                 }

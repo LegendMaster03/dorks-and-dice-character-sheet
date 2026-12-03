@@ -14,7 +14,7 @@ public static class NativeActionPresentation
     {
         if (node is not JsonObject projection || Text(projection, "status") != "partial" ||
             projection["actions"] is not JsonArray actions ||
-            actions.Count > 4096 + (classFeatures?.Count ?? 0))
+            actions.Count > 4096 + 33 * (classFeatures?.Count ?? 0))
             return null;
 
         // The native inventory is bounded independently of feature grants.
@@ -62,10 +62,15 @@ public static class NativeActionPresentation
             }
             else
             {
-                if (key != "feature:" + source ||
-                    grants?[source].Any(feature => feature.Label == name &&
-                        feature.State == "established" &&
-                        feature.Kind is ("classFeature" or "subclassFeature")) != true)
+                var featureKey = "feature:" + source;
+                var single = key == featureKey;
+                var multi = key.StartsWith(featureKey + ":", StringComparison.Ordinal) &&
+                    key.Length - featureKey.Length is >= 2 and <= 101 &&
+                    key[(featureKey.Length + 1)..].All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '.');
+                if ((!single && !multi) || grants?[source].Any(feature =>
+                    feature.State == "established" &&
+                    feature.Kind is ("classFeature" or "subclassFeature" or "artistic-expression" or "artistic-technique") &&
+                    (!single || feature.Label == name)) != true)
                     return null;
                 sourceLabel = "Native Class feature";
             }

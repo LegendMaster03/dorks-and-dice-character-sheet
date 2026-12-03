@@ -10,6 +10,11 @@ using RulesCore.Mechanics;
 // Actual integrated Core implementation and actual Sheet translators.
 // Both a synthetic spell fixture and an actual published spell are exercised.
 // The ordinary class and gameplay evidence remain synthetic: no production source promotion.
+if (args.Length == 2 && args[1] == "classes")
+{
+    NativeClassDecisionProbe.Run(args[0]);
+    return;
+}
 var published = args.Length == 2 && args[1] == "published";
 var spellId = published ? "spell.cure-wounds" : "spell.false-life";
 var definitionId = published ? "effect.cure-wounds.srd52.v1" : "effect.false-life.srd52.v1";

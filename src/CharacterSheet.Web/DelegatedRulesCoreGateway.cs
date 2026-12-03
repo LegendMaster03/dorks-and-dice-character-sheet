@@ -192,6 +192,11 @@ public sealed class DelegatedRulesCoreGateway(
         SendJsonAsync<JsonNode>(HttpMethod.Get, "/api/mechanics/v1/characters/magic/definitions?fingerprint=" +
             Uri.EscapeDataString(fingerprint), null, cancellationToken);
 
+    public Task<JsonNode> PlanVerifiedNativeClassDecisionAsync(
+        JsonElement request, CancellationToken cancellationToken = default) =>
+        SendJsonAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/advancements/decisions/plan",
+            JsonContent.Create(request, options: JsonOptions), cancellationToken);
+
     public Task<JsonNode> PlanVerifiedNativeMagicAsync(
         JsonElement request, CancellationToken cancellationToken = default) =>
         SendJsonAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/characters/magic/plan",

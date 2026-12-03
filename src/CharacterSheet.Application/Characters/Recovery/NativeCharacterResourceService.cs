@@ -29,7 +29,8 @@ public sealed record NativeCharacterResourceActionResult(
 public sealed class NativeCharacterResourceService(
     CharacterBuildService builds,
     CharacterStateService states,
-    INativeRulesCoreGateway core)
+    INativeRulesCoreGateway core,
+    CharacterPresentationService? presentation = null)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly Regex NativeId = new(
@@ -145,6 +146,31 @@ public sealed class NativeCharacterResourceService(
 
             var matchingResources = list.Where(resource =>
                 Text(resource, "id") == action.ResourceId).Take(2).ToArray();
+            if (matchingResources.Length == 0 && presentation is not null &&
+                saved.View.MutationRevision is long revision && revision == build.View.MutationRevision)
+            {
+                var requestedRest = action.Rest switch { "short-rest" => (int?)0, "long-rest" => 1, _ => null };
+                var verified = await presentation.GetAsync(characterId, cancellationToken,
+                    resourceAction: new(action.ResourceId, action.Spend, requestedRest));
+                if (verified.DecisionPrimary is { } primary &&
+                    primary.CharacterRevision == revision && primary.Fingerprint == fingerprint &&
+                    verified.ResourceChange is { } change &&
+                    Text(change, "status") == "resolved" && Text(change, "resourceId") == action.ResourceId &&
+                    Int(change, "maximum") is int limit && current >= 0 && current <= limit &&
+                    Int(change, "current") is int balance && balance >= 0 && balance <= limit)
+                {
+                    if (current == balance)
+                        return new(NativeCharacterResourceActionStatus.Applied, change, saved.View);
+                    var appliedBound = await states.CommitVerifiedIntegerBatchAsync(characterId, new(revision,
+                        ["native-resource:" + Guid.NewGuid().ToString("D")],
+                        [new(CharacterIntegerStateMutationTarget.Resource, CharacterIntegerStateMutationOperation.Set,
+                            balance, action.ResourceId, ExpectedValue: current)],
+                        ExpectedOriginRevision: primary.OriginRevision), cancellationToken);
+                    return appliedBound.Status == CharacterStateAccessStatus.Ready && appliedBound.View is not null
+                        ? new(NativeCharacterResourceActionStatus.Applied, change, appliedBound.View)
+                        : new(MapStateStatus(appliedBound.Status));
+                }
+            }
             if (matchingResources.Length != 1 ||
                 Int(matchingResources[0], "current") != current ||
                 Int(matchingResources[0], "maximum") is not int maximum ||

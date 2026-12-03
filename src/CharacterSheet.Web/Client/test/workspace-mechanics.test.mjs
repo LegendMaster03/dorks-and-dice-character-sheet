@@ -2346,23 +2346,25 @@ test("ordinary roll uses native condition selection and does not invent missing 
 });
 
 
-test("Warlock configuration obligations count categories, not unspent invocation points", async () => {
+test("Native configuration obligations count categories, not individual points", async () => {
     const { buildEditorNavigation, editorPendingCount, editorPagePendingCount } =
         await import("../.test-dist/ui/character-editor-model.js");
     const advancement = { occurrences: [{ occurrenceId: "warlock-one", conceptKey: "class.warlock",
         kind: "class", displayName: "Warlock" }, { occurrenceId: "fighter-one", conceptKey: "class.fighter",
-        kind: "class", displayName: "Fighter" }] };
+        kind: "class", displayName: "Fighter" }, { occurrenceId: "bard-one", conceptKey: "class.bard",
+        kind: "class", displayName: "Bard" }] };
     const mechanics = { nativeClassConfiguration: { status: "incomplete", issues: [],
         requirements: ["advancement.class.warlock.patron", "advancement.class.warlock.pact",
             "advancement.class.warlock.invocations:4", "advancement.class.warlock.invocations:4",
-            "advancement.class.fighter.subclass"] } };
+            "advancement.class.fighter.subclass", "advancement.class.bard.artistic-expression"] } };
     const pages = buildEditorNavigation(builder, advancement, mechanics);
-    assert.equal(editorPendingCount(pages, mechanics), 3);
+    assert.equal(editorPendingCount(pages, mechanics), 5);
     const warlock = pages.find(page => page.id === "class:warlock-one");
     assert.equal(editorPagePendingCount(warlock, new Set()), 3);
     assert.equal(warlock.classRequirements.find(value => value.key === "warlock.invocations").detail,
-        "4 unspent invocation points");
-    assert.equal(pages.find(page => page.id === "class:fighter-one").classRequirements.length, 0);
+        "4 remaining");
+    assert.equal(pages.find(page => page.id === "class:fighter-one").classRequirements.length, 1);
+    assert.equal(pages.find(page => page.id === "class:bard-one").classRequirements[0].label, "Artistic Expression");
     for (const status of ["resolved", "unavailable", "invalid"]) {
         const next = { nativeClassConfiguration: { ...mechanics.nativeClassConfiguration, status } };
         assert.equal(editorPendingCount(buildEditorNavigation(builder, advancement, next), next), 0);

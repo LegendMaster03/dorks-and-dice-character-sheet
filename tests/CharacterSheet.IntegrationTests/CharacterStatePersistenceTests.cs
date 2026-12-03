@@ -553,10 +553,16 @@ public sealed class CharacterStatePersistenceTests
         var states = new PostgresCharacterStateStore(db);
         root = (await states.GetAsync(characterId))!;
         var next = new CharacterOrdinaryCastingState("spell-points", 4, 0);
+        var outcome = System.Text.Json.JsonSerializer.SerializeToElement(new { featureId = "feature.example", selected = "option.example" });
+        var decisions = new CharacterEarnedClassDecisions("first-party-001", 0,
+            [new("example-selection", outcome)]);
         var change = new CharacterVerifiedAdvancementChange("earned-2", classId, "class.example",
-            1, 2, 5, new Dictionary<string, string>(), null, new string('a', 64));
+            1, 2, 5, new Dictionary<string, string>(), null, new string('a', 64), decisions);
         var batch = new CharacterVerifiedIntegerBatch(root.MutationRevision, [change.EventId], [],
-            OrdinaryCasting: new(null, next), Advancement: change);
+            ExpectedOriginRevision: 0, OrdinaryCasting: new(null, next), Advancement: change);
+        await Assert.ThrowsAsync<ArgumentException>(() => states.CommitVerifiedIntegerBatchAsync(characterId,
+            batch with { ExpectedOriginRevision = null }, now));
+        Assert.Empty(await states.GetEarnedClassLevelReceiptsAsync(characterId));
         await Assert.ThrowsAsync<InvalidOperationException>(() => states.CommitVerifiedIntegerBatchAsync(characterId,
             batch with { ExpectedRevision = root.MutationRevision - 1 }, now));
         var unchanged = (await states.GetAsync(characterId))!;
@@ -588,8 +594,15 @@ public sealed class CharacterStatePersistenceTests
         Assert.Contains(advance.EventId, await freshStore.GetVerifiedEventIdsAsync(characterId));
         var earned = await freshStore.GetEarnedClassLevelReceiptsAsync(characterId);
         Assert.Equal(2, earned.Count);
-        Assert.Contains(earned, e => e.OccurrenceId == classId && e.ClassLevel == 2 && e.EventId == change.EventId);
-        Assert.Contains(earned, e => e.OccurrenceId == second && e.ClassLevel == 1 && e.EventId == advance.EventId);
+        var firstReceipt = Assert.Single(earned.Where(e => e.OccurrenceId == classId && e.ClassLevel == 2 && e.EventId == change.EventId));
+        Assert.Equal("first-party-001", firstReceipt.Decisions!.RulesetId);
+        Assert.Equal(0L, firstReceipt.Decisions.ExpectedOriginRevision);
+        var savedDecision = Assert.Single(firstReceipt.Decisions.Outcomes);
+        Assert.Equal("example-selection", savedDecision.DecisionId);
+        Assert.Equal("option.example", savedDecision.Outcome.GetProperty("selected").GetString());
+        var legacyReceipt = Assert.Single(earned.Where(e => e.OccurrenceId == second && e.ClassLevel == 1 && e.EventId == advance.EventId));
+        Assert.Null(legacyReceipt.Decisions);
+        Assert.DoesNotContain("\"decisions\"", legacyReceipt.Encode());
     }
 
     [Fact]

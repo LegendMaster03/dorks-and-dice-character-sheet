@@ -33,7 +33,8 @@ public sealed record CharacterOriginActivationResult(
 // may turn verification into an Applied activation.
 public sealed record CharacterOriginActivationPlan(
     CharacterOriginActivationStatus Status,
-    VerifiedOriginPersistenceCommand? Command = null);
+    VerifiedOriginPersistenceCommand? Command = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] VerifiedOriginProjectionContext? PlannedProjection = null);
 
 /// <summary>
 /// Only initial construction under an executable first-party native method.
@@ -157,7 +158,9 @@ public sealed class CharacterOriginInitialActivationService(
                 authorizedProfile!, 0, draft.Revision,
                 "construction:" + proposalId, methodRuleId!, methodId!,
                 "first-party", "native-catalog:" + latestFingerprint,
-                clock.GetUtcNow(), ExpectedCharacterRevision: build.MutationRevision));
+                clock.GetUtcNow(), ExpectedCharacterRevision: build.MutationRevision),
+            VerifiedOriginProjectionContext.ReadPlanned(response.RootElement, draft.RulesetId,
+                latestFingerprint!, authorizedProfile!, construct: false));
     }
 
     internal static bool TryInitialProposal(JsonElement proposal,

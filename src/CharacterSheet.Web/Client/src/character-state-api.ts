@@ -251,7 +251,7 @@ export interface CharacterStateResponse {
 export function buildCharacterStateBackendUrl(
     environment: HostEnvironment,
     characterId: string,
-    resource?: "progression" | "currency" | "profile" | "health" | "death-saves" | "inventory" | "notes" | "conditions" | "magic/access" | "magic/acquisition" | "magic/cast" | "magic/roll" | "magic/voluntary-end",
+    resource?: "progression" | "currency" | "profile" | "health" | "death-saves" | "inventory" | "notes" | "conditions" | "magic/access" | "magic/acquisition" | "magic/table-payment" | "magic/ordinary-rest" | "magic/cast" | "magic/roll" | "magic/voluntary-end",
     entryId?: string
 ): string {
     let path = `/api/characters/${encodeURIComponent(characterId)}/state`;
@@ -712,6 +712,24 @@ export interface NativeMagicAccessResponse {
     status: string; revision?: number; entitlements?: NativeMagicEntitlementResponse[];
     opportunities?: NativeMagicOpportunityResponse[]; castingAvailable: boolean; reason?: string;
     pendingCast?: NativePendingTableCastResponse | null;
+    tablePaymentAvailable?: boolean; pactPaymentTier?: number | null; tableOrdinaryRestAvailable?: boolean;
+}
+export interface NativeTableSpellPaymentRequest {
+    eventId: string; grantId: string; occurrenceId: string; spellId: string;
+    method: number; actualTier: number; expectedRevision: number; completedAtTable: boolean;
+}
+export async function recordTableSpellPayment(environment: HostEnvironment, characterId: string,
+    intent: NativeTableSpellPaymentRequest, fetcher: FetchLike = window.fetch.bind(window)): Promise<CharacterStateResponse> {
+    return requestState(fetcher, buildCharacterStateBackendUrl(environment, characterId, "magic/table-payment"),
+        "POST", intent, "Unable to record spell payment.");
+}
+export interface NativeTableOrdinaryRestRequest {
+    eventId: string; expectedRevision: number; completedLongRest: boolean;
+}
+export async function recordTableOrdinaryRest(environment: HostEnvironment, characterId: string,
+    intent: NativeTableOrdinaryRestRequest, fetcher: FetchLike = window.fetch.bind(window)): Promise<CharacterStateResponse> {
+    return requestState(fetcher, buildCharacterStateBackendUrl(environment, characterId, "magic/ordinary-rest"),
+        "POST", intent, "Unable to recover ordinary spell resources.");
 }
 export interface NativeSpellAcquisitionRequest {
     eventId: string; opportunityId: string; occurrenceId: string; spellId: string | null;

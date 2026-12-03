@@ -75,6 +75,48 @@ public sealed class CharacterAdvancementWorkflowTests
     }
 
     [Fact]
+    public async Task StructuredClassGroupsUseCoreChoicesAndPreserveLegacySlotPersistence()
+    {
+        using var factory = new Factory { Native = new FakeNativeGateway { ProvideStructuredGroups = true } };
+        var id = Guid.NewGuid();
+        factory.Context = Context(new ToolHostCharacterContext(id, "Structured Choice Tester", "Active", null, []));
+        var entry = await InitializeClassAsync(factory, id);
+        var url = $"/api/characters/{id:D}/advancement/";
+        using (var preview = await factory.SendHostedAsync(HttpMethod.Post, url + "preview",
+            new { classAdvancementEntryId = entry.Id, hitDieValue = 5 }))
+        {
+            Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+            var plan = await preview.Content.ReadFromJsonAsync<CharacterAdvancementPlanView>();
+            Assert.False(plan!.CanApply);
+            var choice = Assert.Single(plan.RequiredChoices);
+            Assert.Equal("Patron from Core", choice.DisplayName);
+            Assert.Equal("native-option.class.warlock.patron", choice.ChoiceKey);
+            Assert.Equal("eligible", Assert.Single(choice.Options).EligibilityStatus);
+            Assert.DoesNotContain("patron", factory.Native.OptionCatalogCalls);
+        }
+        using (var invalid = await factory.SendHostedAsync(HttpMethod.Post, url + "apply",
+            new { classAdvancementEntryId = entry.Id, hitDieValue = 5,
+                selectedOptions = new Dictionary<string, string> {
+                    ["native-option.class.warlock.pact"] = "patron.warlock.fiend" } }))
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        using (var read = await factory.SendHostedAsync(HttpMethod.Get, $"/api/characters/{id:D}/state"))
+            Assert.Empty((await read.Content.ReadFromJsonAsync<CharacterStateView>())!.RulesInputs!);
+
+        var request = new { classAdvancementEntryId = entry.Id, hitDieValue = 5,
+            selectedOptions = new Dictionary<string, string> {
+                ["native-option.class.warlock.patron"] = "patron.warlock.fiend" } };
+        using (var apply = await factory.SendHostedAsync(HttpMethod.Post, url + "apply", request))
+            Assert.Equal(HttpStatusCode.OK, apply.StatusCode);
+        using (var saved = await factory.SendHostedAsync(HttpMethod.Get, $"/api/characters/{id:D}/state"))
+        {
+            var input = Assert.Single((await saved.Content.ReadFromJsonAsync<CharacterStateView>())!.RulesInputs!);
+            Assert.Equal("native-option.class.warlock.patron", input.Key);
+            Assert.Equal("patron.warlock.fiend", input.TextValue);
+        }
+        Assert.DoesNotContain("patron", factory.Native.OptionCatalogCalls);
+    }
+
+    [Fact]
     public async Task CurrentLevelConfigurationDoesNotRequireNextLevelEligibility()
     {
         using var factory = new Factory { Native = new FakeNativeGateway { IsEligible = false } };
@@ -739,6 +781,8 @@ public sealed class CharacterAdvancementWorkflowTests
     {
         private static readonly string Fingerprint = new('a', 64);
         public bool IsEligible { get; init; } = true;
+        public bool ProvideStructuredGroups { get; init; }
+        public List<string> OptionCatalogCalls { get; } = [];
         public IReadOnlyList<string> RequiredChoices { get; init; } = [];
         public int EligibilityCalls { get; private set; }
         public int ResourceActionCalls { get; private set; }
@@ -772,6 +816,7 @@ public sealed class CharacterAdvancementWorkflowTests
             string fingerprint, string category, string? query, int limit, int offset,
             CancellationToken token)
         {
+            OptionCatalogCalls.Add(category);
             var options = category switch {
                 "class" => new[] { new { id = "class.warlock", kind = "class", name = "Warlock" } },
                 "patron" => new[] { new { id = "patron.warlock.fiend", kind = "patron", name = "The Fiend" } },
@@ -833,9 +878,25 @@ public sealed class CharacterAdvancementWorkflowTests
                 ? new[] { new { id = "resource.pact-magic", maximum = 2,
                     current = value.GetInt32(), recovery = "short-or-long-rest" } }
                 : [];
+            object? classOptionGroups = null;
+            if (ProvideStructuredGroups)
+            {
+                var track = request.GetProperty("advancements").EnumerateArray().Single();
+                var selected = LastProjectedOptions.Where(id => id == "patron.warlock.fiend").ToArray();
+                classOptionGroups = new[] { new {
+                    classId = track.GetProperty("classId").GetString(),
+                    occurrenceId = track.GetProperty("occurrenceId").GetString(),
+                    classLevel = track.GetProperty("level").GetInt32(),
+                    groupKey = "patron", displayName = "Patron from Core",
+                    optionKind = "patron", slotMode = "single",
+                    openSlots = selected.Length == 0 ? 1 : 0, selectedValues = selected,
+                    options = new[] { new { value = "patron.warlock.fiend", displayName = "The Fiend" } }
+                } };
+            }
             return Task.FromResult(JsonSerializer.SerializeToNode(new {
                 contractVersion = 1, rulesetId = "first-party-001",
                 fingerprint = Fingerprint, status = "partial",
+                classOptionGroups,
                 values = new Dictionary<string, object>(),
                 featureIds = Array.Empty<string>(),
                 resources,

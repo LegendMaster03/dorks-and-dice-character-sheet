@@ -99,14 +99,17 @@ export function renderCharacterBuilder(
     if (choices.includes("startingClass")) {
         grid.append(renderChoice("startingClass", "Starting Class", builder, readOnly, true, undefined, handlers));
     }
-    if (choices.includes("startingClass") && startingClass?.ruleConceptKey === "class.warlock") {
+    if (choices.includes("startingClass") && startingClass !== null) {
         const workflow = getActiveAdvancementWorkflow();
         if (workflow !== null) grid.append(createButton(
-            "Configure Patron, Pact, and Invocations", "dd-button dd-button--secondary",
+            "Configure Class Choices", "dd-button dd-button--secondary",
             () => void workflow.configureCurrent(characterId, startingClass.id),
             readOnly || mutationPending));
     }
-    if (choices.includes("subclass") && startingClass?.ruleConceptKey !== "class.warlock") {
+    // Native subclass selection belongs to the same Core-driven class
+    // configuration workflow. Retain the legacy placeholder only before a
+    // starting class has been selected.
+    if (choices.includes("subclass") && startingClass === null) {
         grid.append(renderChoice(
             "subclass",
             "Subclass",

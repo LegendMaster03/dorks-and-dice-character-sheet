@@ -452,6 +452,9 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
             advancement.Validate();
             advancementPrior = advancement.ExpectedOrdinary?.Encode();
             earnedLevelEvidence = advancement.Fingerprint is null ? null : advancement.Receipt(batch.ExpectedRevision).Encode();
+            if (advancement.Decisions is not null &&
+                advancement.Decisions.ExpectedOriginRevision != batch.ExpectedOriginRevision)
+                throw new ArgumentException("Class decisions must bind the transaction's Origin revision.", nameof(batch));
             if (!events.Contains(advancement.EventId, StringComparer.Ordinal) ||
                 acquisition is not null || cast is not null || lifecycle is not null ||
                 batch.OrdinaryCasting is not null && advancementPrior != previousCasting)
@@ -573,7 +576,26 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
                     e.RuleConceptKey == advancement.ClassId && e.Id != advancement.OccurrenceId))
                 throw new InvalidOperationException("Advancement source or ordinary resource state changed since review.");
             advancedEntry = root.AdvancementEntries.SingleOrDefault(e => e.Id == advancement.OccurrenceId);
-            if (advancement.PreviousLevel == 0)
+            if (advancement.FinalizeStartingLevel)
+            {
+                if (!root.CreationCandidate || batch.ExpectedOriginRevision is not > 0 ||
+                    root.AdvancementEntries.Count != 1 ||
+                    advancedEntry is not { Kind: CharacterAdvancementKind.Class, Ordinal: 0, Level: 1 } ||
+                    advancedEntry.RuleConceptKey != advancement.ClassId ||
+                    root.HitPointGains.Count != 1 ||
+                    root.HitPointGains.Single().AdvancementOccurrenceId != advancement.OccurrenceId ||
+                    root.HitPointGains.Single().ClassLevel != 1 ||
+                    root.HitPointGains.Single().HitDieValue != advancement.HitDieValue ||
+                    root.RulesInputs.Any(row => row.Kind == CharacterRulesInputKind.KnownSpell ||
+                        CharacterNativeMagicKeys.IsLearned(row.Key)) ||
+                    (await GetEarnedClassLevelReceiptsAsync(characterId, cancellationToken)).Count != 0 ||
+                    (await GetSpellAcquisitionReceiptsAsync(characterId, cancellationToken)).Count != 0 ||
+                    root.RulesInputs.Any(row => row.Key.StartsWith("native-decision.", StringComparison.Ordinal) &&
+                        (advancement.Decisions is null || row.Kind != CharacterRulesInputKind.Choice ||
+                         !row.Key.StartsWith("native-decision." + advancement.ClassId + ".", StringComparison.Ordinal))))
+                    throw new InvalidOperationException("Starting class evidence is incomplete, stale, or already earned.");
+            }
+            else if (advancement.PreviousLevel == 0)
             {
                 if (advancedEntry is not null || !root.AdvancementEntries.Any(e => e.Kind == CharacterAdvancementKind.Class))
                     throw new InvalidOperationException("Verified multiclass occurrence is unavailable.");
@@ -705,10 +727,19 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
                     advancedEntry = root.AddAdvancement(CharacterAdvancementKind.Class, advancement.ClassId,
                         Math.Max(1, ordinal), null, changedAt, advancement.OccurrenceId);
                 }
-                else root.SetAdvancementLevel(advancedEntry.Id, advancement.NextLevel, changedAt);
+                else if (!advancement.FinalizeStartingLevel)
+                    root.SetAdvancementLevel(advancedEntry.Id, advancement.NextLevel, changedAt);
+                if (advancement.FinalizeStartingLevel)
+                {
+                    foreach (var proposal in root.RulesInputs.Where(row =>
+                        row.Key.StartsWith("native-decision.", StringComparison.Ordinal)).ToArray())
+                        root.RemoveRulesInput(proposal.Kind, proposal.Key, changedAt);
+                    root.RecordVerifiedStateChange(changedAt);
+                }
                 foreach (var pair in advancement.SelectedOptions)
                     root.SetRulesInput(CharacterRulesInputKind.Choice, pair.Key, null, null, pair.Value, changedAt);
-                root.SetHitPointGain(advancedEntry.Id, advancement.NextLevel, advancement.HitDieValue, changedAt);
+                if (!advancement.FinalizeStartingLevel)
+                    root.SetHitPointGain(advancedEntry.Id, advancement.NextLevel, advancement.HitDieValue, changedAt);
             }
             root.ApplyIntegerStateMutations(mutations, changedAt);
             foreach (var change in healthInputs)

@@ -31,7 +31,31 @@ public sealed record VerifiedOriginProjectionContext(
     VerifiedOriginNumericCoverage? NumericCoverage = null,
     IReadOnlyList<VerifiedOriginSkillProficiency>? SkillProficiencies = null,
     IReadOnlyList<VerifiedOriginSkillModifier>? SkillModifiers = null,
-    VerifiedOriginHitPointContribution? HitPointContribution = null);
+    VerifiedOriginHitPointContribution? HitPointContribution = null)
+{
+    // Invoked only after the existing establishment verifier has matched the
+    // complete authorized profile against its exact saved draft. Revision 1
+    // here is the prospective projection identity, not a committed revision.
+    internal static VerifiedOriginProjectionContext? ReadPlanned(JsonElement response,
+        string rulesetId, string fingerprint, string profile, bool construct)
+    {
+        if (response.ValueKind != JsonValueKind.Object ||
+            !response.TryGetProperty("rulesetId", out var ruleset) || ruleset.GetString() != rulesetId ||
+            !response.TryGetProperty("fingerprint", out var version) || version.GetString() != fingerprint)
+            return null;
+        JsonElement? Field(string key) => response.TryGetProperty(key, out var value) ? value : null;
+        var intrinsics = VerifiedOriginIntrinsicReader.Read(Field("intrinsics"), profile, construct);
+        if (intrinsics is null) return null;
+        var hp = Field("originHitPointContribution");
+        var contribution = VerifiedOriginHitPointContribution.Read(hp);
+        return new(rulesetId, fingerprint, intrinsics,
+            VerifiedOriginVisionReader.Read(Field("vision"), profile), 1,
+            VerifiedOriginHitPointContribution.CheckCoverage(
+                VerifiedOriginNumericCoverage.Read(Field("primaryProjectionCoverage")), hp, contribution),
+            VerifiedOriginSkillProficiency.Read(Field("skillProficiencies")),
+            VerifiedOriginSkillModifier.Read(Field("passiveEntitlements")), contribution);
+    }
+}
 
 /// <summary>Typed native HP progression from a matched committed Origin.</summary>
 public sealed record VerifiedOriginHitPointContribution(string GrantId, string Formula, int? PerLevelBonus)

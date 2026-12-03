@@ -13,6 +13,9 @@ public sealed record NativeMagicOwnerCapabilities(string OwnerId, string Fingerp
 // results, owner identity, or arbitrary state mutations are accepted here.
 public sealed record NativeSpellAcquisitionIntent(string EventId, string OpportunityId,
     Guid OccurrenceId, string? SpellId, string? PriorAcquisitionEventId = null, long? ExpectedRevision = null);
+public sealed record NativeTableSpellPaymentIntent(string EventId, string GrantId, Guid OccurrenceId,
+    string SpellId, int Method, int ActualTier, long ExpectedRevision, bool CompletedAtTable);
+public sealed record NativeTableOrdinaryRestIntent(string EventId, long ExpectedRevision, bool CompletedLongRest);
 public sealed record NativeCastingIntent(string CastId, string GrantId, string OccurrenceId,
     string SpellId, string FormId, int Method, int ActualTier, int TimingIndex,
     string TargetRef, string? EncounterId, int PaymentRoute, int Phase,
@@ -44,6 +47,12 @@ public interface INativeMagicOwnerAuthority
         CharacterStateView saved, NativeSpellAcquisitionIntent intent,
         IReadOnlyList<CharacterSpellAcquisitionReceipt> history, IReadOnlyList<string> acceptedEventIds,
         CancellationToken token);
+    Task<CharacterVerifiedIntegerBatch?> PlanTablePaymentAsync(NativeMagicOwnerCapabilities authority,
+        CharacterStateView saved, NativeTableSpellPaymentIntent intent,
+        CancellationToken token) => Task.FromResult<CharacterVerifiedIntegerBatch?>(null);
+    Task<NativeTableOrdinaryRestPlan?> PlanTableOrdinaryRestAsync(NativeMagicOwnerCapabilities authority,
+        CharacterStateView saved, NativeTableOrdinaryRestIntent intent,
+        CancellationToken token) => Task.FromResult<NativeTableOrdinaryRestPlan?>(null);
     Task<JsonNode?> PlanCastingAsync(NativeMagicOwnerCapabilities authority, CharacterStateView saved,
         VerifiedCastingTransitionInput input, CancellationToken token);
     Task<NativeLocalEffectAuthorityResult?> PlanLocalEffectAsync(NativeMagicOwnerCapabilities authority,
@@ -78,6 +87,8 @@ public interface INativeMagicOwnerAuthority
         CharacterStateView saved, CharacterMagicLifecycleState? persisted,
         string verifiedEventReference, CancellationToken token);
 }
+
+public sealed record NativeTableOrdinaryRestPlan(CharacterOrdinaryCastingChange? Change);
 
 public sealed record NativeMagicOwnerResult(string Status, CharacterStateView? State = null,
     CharacterMagicCastContext? Preview = null, string? Reason = null,
@@ -177,6 +188,55 @@ public sealed class NativeMagicOwnerService(CharacterStateService states, IChara
         catch (InvalidOperationException) { return new("conflict"); }
         catch (Exception e) when (e is ArgumentException or JsonException or FormatException or OverflowException)
         { return new("invalid-native-response"); }
+    }
+
+    public async Task<NativeMagicOwnerResult> RecordTablePaymentAsync(Guid characterId,
+        NativeTableSpellPaymentIntent intent, CancellationToken token = default)
+    {
+        if (intent is null || !intent.CompletedAtTable || !Id(intent.EventId, 160) ||
+            !Id(intent.GrantId) || !Id(intent.SpellId) || intent.OccurrenceId == Guid.Empty ||
+            intent.ExpectedRevision < 0 || intent.Method is < 0 or > 3 || intent.ActualTier is < 1 or > 9)
+            return new("invalid-request");
+        try
+        {
+            var context = await LoadAsync(characterId, token);
+            if (context is null || !context.Capabilities.Acquisition) return new("unavailable");
+            if (context.Saved.MutationRevision != intent.ExpectedRevision ||
+                (await store.GetVerifiedEventIdsAsync(characterId, token)).Contains(intent.EventId, StringComparer.Ordinal))
+                return new("conflict");
+            var batch = await authority!.PlanTablePaymentAsync(context.Capabilities, context.Saved, intent, token);
+            if (batch is null || batch.ExpectedRevision != intent.ExpectedRevision ||
+                batch.EventIds is not [var eventId] || eventId != intent.EventId) return new("unresolved");
+            return await CommitAsync(characterId, batch, token);
+        }
+        catch (InvalidOperationException) { return new("conflict"); }
+        catch (Exception e) when (e is RulesCoreGatewayException or NotSupportedException or
+            ArgumentException or JsonException or FormatException or OverflowException)
+        { return new("unavailable"); }
+    }
+
+    public async Task<NativeMagicOwnerResult> RecordTableOrdinaryRestAsync(Guid characterId,
+        NativeTableOrdinaryRestIntent intent, CancellationToken token = default)
+    {
+        if (intent is null || !intent.CompletedLongRest || !Id(intent.EventId, 160) || intent.ExpectedRevision < 0)
+            return new("invalid-request");
+        try
+        {
+            var context = await LoadAsync(characterId, token);
+            if (context is null || !context.Capabilities.Acquisition) return new("unavailable");
+            if (context.Saved.MutationRevision != intent.ExpectedRevision ||
+                (await store.GetVerifiedEventIdsAsync(characterId, token)).Contains(intent.EventId, StringComparer.Ordinal))
+                return new("conflict");
+            var plan = await authority!.PlanTableOrdinaryRestAsync(context.Capabilities, context.Saved, intent, token);
+            if (plan is null) return new("unresolved");
+            return plan.Change is null ? new("committed", context.Saved) :
+                await CommitAsync(characterId, new(intent.ExpectedRevision, [intent.EventId], [],
+                    OrdinaryCasting: plan.Change), token);
+        }
+        catch (InvalidOperationException) { return new("conflict"); }
+        catch (Exception e) when (e is RulesCoreGatewayException or NotSupportedException or
+            ArgumentException or JsonException or FormatException or OverflowException)
+        { return new("unavailable"); }
     }
 
     public async Task<NativeMagicOwnerResult> CastAsync(Guid characterId, NativeCastingIntent intent,

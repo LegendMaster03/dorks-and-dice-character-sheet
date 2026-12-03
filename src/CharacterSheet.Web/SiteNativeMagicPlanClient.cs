@@ -62,7 +62,7 @@ public sealed class SiteNativeMagicPlanClient(ISiteCharacterAccessGateway access
             !Guid.TryParseExact(owner.OwnerId, "D", out var actorId) ||
             evidence.EventId is not { Length: > 0 and <= 160 } ||
             evidence.EventId != evidence.EventId.Trim() || evidence.EventId.Any(char.IsControl) ||
-            evidence.Operation is not ("access" or "acquisition" or "ordinary" or "casting" or "lifecycle" or "modifier"))
+            evidence.Operation is not ("access" or "acquisition" or "ordinary" or "table-payment" or "ordinary-rest" or "casting" or "lifecycle" or "modifier"))
             return null;
         var root = await store.GetAsync(saved.CharacterId, token);
         if (root is null || root.MutationRevision != revision) return null;

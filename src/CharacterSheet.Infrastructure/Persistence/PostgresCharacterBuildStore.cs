@@ -241,6 +241,11 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
         if (root is null) return null;
 
         var normalizedConceptKey = CharacterRuleReference.NormalizeConceptKey(conceptKey);
+        if (selectedOptions?.Keys.Any(key => key.StartsWith("native-decision.", StringComparison.Ordinal)) == true &&
+            (!root.CreationCandidate || !configureCurrentLevel || expectedClassLevel != 1 ||
+                selectedOptions.Keys.Any(key => key.StartsWith("native-decision.", StringComparison.Ordinal) &&
+                    !key.StartsWith("native-decision." + normalizedConceptKey + ".", StringComparison.Ordinal))))
+            throw new InvalidOperationException("Class decision proposals may only be saved for an unearned starting class.");
         CharacterAdvancementEntry progressionEntry;
         if (advancementEntryId is Guid occurrenceId)
         {
@@ -387,7 +392,7 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
                 (await dbContext.CharacterRulesInputs.AsNoTracking().AnyAsync(r =>
                     r.CharacterId == characterId && r.Key.StartsWith("native-magic."), cancellationToken) ||
                  (await dbContext.Database.SqlQuery<int>(
-                    $"""SELECT 1 AS "Value" FROM character_verified_state_events WHERE "CharacterId" = {characterId} AND "SpellAcquisition" IS NOT NULL LIMIT 1""")
+                    $"""SELECT 1 AS "Value" FROM character_verified_state_events WHERE "CharacterId" = {characterId} AND ("SpellAcquisition" IS NOT NULL OR "EarnedClassLevel" IS NOT NULL) LIMIT 1""")
                     .ToArrayAsync(cancellationToken)).Length > 0))
                 throw new InvalidOperationException("Managed spellcasting requires a verified progression transition.");
             return transaction;

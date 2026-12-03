@@ -57,7 +57,12 @@ public sealed record CharacterAdvancementPlanView(
     RulesCoreCharacterAdvancementEligibilityView? SubclassEligibility = null,
     string AdvancementKind = CharacterBuildAdvancementKinds.Class,
     RulesCoreCharacterAdvancementEligibilityView? AdvancementEligibility = null,
-    [property: System.Text.Json.Serialization.JsonIgnore] string? NativeFingerprint = null);
+    [property: System.Text.Json.Serialization.JsonIgnore] string? NativeFingerprint = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] bool RequiresResolvedDecisions = false,
+    [property: System.Text.Json.Serialization.JsonIgnore] Guid? ProposedOccurrenceId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] JsonNode? ClassDecisionResponse = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] bool DraftDecisionConfiguration = false,
+    [property: System.Text.Json.Serialization.JsonIgnore] NativeClassDecisionPrimarySnapshot? DecisionPrimary = null);
 
 public sealed record CharacterAdvancementPreviewResult(
     CharacterAdvancementAccessStatus Status,
@@ -81,7 +86,11 @@ public sealed class CharacterAdvancementService(
     ICharacterBuildStore buildStore,
     INativeRulesCoreGateway native,
     TimeProvider timeProvider,
-    INativeMagicAdvancementAuthority? magicAdvancement = null)
+    INativeMagicAdvancementAuthority? magicAdvancement = null,
+    INativeClassDecisionAuthority? classDecisionAuthority = null,
+    CharacterPresentationService? presentation = null,
+    INativeMagicEstablishmentVerifier? initialMagic = null,
+    ICharacterStateStore? receiptStore = null)
 {
     public async Task<CharacterAdvancementPreviewResult> PreviewAsync(
         Guid characterId,
@@ -124,44 +133,103 @@ public sealed class CharacterAdvancementService(
     {
         // Re-evaluate eligibility on apply rather than trusting a previously
         // displayed preview or a client-supplied CanApply flag.
-        var preview = await PreviewAsync(characterId, request, cancellationToken);
-        if (preview.Status != CharacterAdvancementAccessStatus.Ready ||
-            preview.Plan is null)
-            return new(preview.Status, preview.Plan, Message: preview.Message);
-        if (!preview.Plan.CanApply)
-            return new(CharacterAdvancementAccessStatus.InvalidRequest,
-                preview.Plan, Message: "Native class eligibility or hit point gain remains unresolved.");
+        CharacterAdvancementPreviewResult preview = new(CharacterAdvancementAccessStatus.ProjectionUnavailable);
         try
         {
-            // Re-read the actual state after preview. For magic-managed
-            // advancement the authority independently evaluates this exact
-            // earned occurrence and its prospective resource projection.
+            // Evaluate once against the exact owned state used by the signed
+            // authority and eventual root-revision transaction. Repeating the
+            // complete preview in this same request consumes the bounded Site
+            // delegation without adding any independent evidence.
+            var buildResult = await buildService.GetAsync(characterId, cancellationToken);
+            if (MapBuildAccess(buildResult.Status) is { } denied)
+                return new(denied);
+            if (buildResult.View is not { ReadOnly: false } reviewedBuild)
+                return new(CharacterAdvancementAccessStatus.SheetNotInitialized);
             var saved = await stateService.GetAsync(characterId, cancellationToken);
             if (MapStateAccess(saved.Status) is { } stateDenied)
-                return new(stateDenied, preview.Plan);
+                return new(stateDenied);
             if (saved.View is not { ReadOnly: false } state)
-                return new(CharacterAdvancementAccessStatus.ProjectionUnavailable, preview.Plan);
+                return new(CharacterAdvancementAccessStatus.ProjectionUnavailable);
+            if (reviewedBuild.MutationRevision != state.MutationRevision)
+                return new(CharacterAdvancementAccessStatus.InvalidRequest,
+                    Message: "Character state changed since advancement review.");
+            var plan = await BuildPlanAsync(reviewedBuild, state, request, cancellationToken,
+                validateSelectedOnly: true);
+            preview = new(CharacterAdvancementAccessStatus.Ready, plan);
+            if (!plan.CanApply)
+                return new(CharacterAdvancementAccessStatus.InvalidRequest, plan,
+                    Message: "Native class eligibility or hit point gain remains unresolved.");
             var managed = (state.RulesInputs ?? []).Any(r => CharacterNativeMagicKeys.IsManaged(r.Key));
+            if (request.ConfigureCurrentLevel && preview.Plan.StartingClass && preview.Plan.CurrentClassLevel == 1 &&
+                !managed && initialMagic is { IsConfigured: true } && receiptStore is not null && presentation is not null)
+            {
+                var startingRoot = await buildStore.GetAsync(characterId, cancellationToken);
+                var earned = await receiptStore.GetEarnedClassLevelReceiptsAsync(characterId, cancellationToken);
+                if (startingRoot?.CreationCandidate == true && startingRoot.MutationRevision == state.MutationRevision &&
+                    reviewedBuild.ProgressionEntries.Count == 1 && earned.Count == 0)
+                {
+                    var exact = plan;
+                    var primary = exact.DecisionPrimary ??
+                        (await presentation.GetAsync(characterId, cancellationToken)).DecisionPrimary;
+                    if (primary is not null && primary.CharacterRevision == state.MutationRevision &&
+                        primary.Fingerprint == exact.NativeFingerprint &&
+                        NativeClassDecisionPlanning.InitialTrainingReady(primary) &&
+                        state.HitPointGains is { Count: 1 } gains &&
+                        gains[0].AdvancementOccurrenceId == exact.ClassAdvancementEntryId &&
+                        gains[0].ClassLevel == 1 && gains[0].HitDieValue > 0)
+                    {
+                        var ordinary = NativeClassDecisionPlanning.OrdinaryOptions(request.SelectedOptions);
+                        var proposed = NativeClassDecisionPlanning.WithOrdinaryOptions(state, ordinary);
+                        var decisions = exact.ClassDecisionResponse is { } response
+                            ? NativeMagicAdvancementTranslator.ReadClassDecisions(response, state,
+                                exact with { CurrentClassLevel = 0 }, exact.ClassAdvancementEntryId, primary.Fingerprint)
+                            : null;
+                        if (exact.RequiresResolvedDecisions && decisions is null)
+                            return new(CharacterAdvancementAccessStatus.InvalidRequest, exact,
+                                Message: "Starting class decision plan is unresolved.");
+                        var initialRequest = new CharacterEstablishmentRequest(Guid.NewGuid(),
+                            primary.CharacterRevision, primary.OriginRevision, null, primary.RulesetId, primary.Fingerprint);
+                        var initial = await initialMagic.PlanInitialWithDecisionsAsync(characterId,
+                            initialRequest, proposed, decisions, cancellationToken);
+                        if (initial is null || !initial.Matches(characterId, initialRequest) ||
+                            initial.EarnedLevel.OccurrenceId != exact.ClassAdvancementEntryId ||
+                            initial.EarnedLevel.ClassId != exact.ClassConceptKey ||
+                            initial.EarnedLevel.Decisions?.ExpectedOriginRevision != decisions?.ExpectedOriginRevision)
+                            return new(CharacterAdvancementAccessStatus.ProjectionUnavailable, exact,
+                                Message: "Verified starting class entitlement is unavailable.");
+                        var change = new CharacterVerifiedAdvancementChange(initial.EarnedLevel.EventId,
+                            initial.EarnedLevel.OccurrenceId, initial.EarnedLevel.ClassId, 0, 1,
+                            gains[0].HitDieValue, ordinary, null, primary.Fingerprint, decisions,
+                            FinalizeStartingLevel: true);
+                        var batch = new CharacterVerifiedIntegerBatch(primary.CharacterRevision,
+                            [change.EventId], [], ExpectedOriginRevision: primary.OriginRevision,
+                            OrdinaryCasting: initial.InitialOrdinary is { } casting ? new(null, casting) : null,
+                            Advancement: change);
+                        var committed = await stateService.CommitVerifiedIntegerBatchAsync(characterId, batch, cancellationToken);
+                        if (committed.Status != CharacterStateAccessStatus.Ready)
+                            return new(MapStateAccess(committed.Status) ?? CharacterAdvancementAccessStatus.ProjectionUnavailable, exact);
+                        var updated = await buildService.GetAsync(characterId, cancellationToken);
+                        return updated.Status == CharacterBuildAccessStatus.Ready && updated.View is not null
+                            ? new(CharacterAdvancementAccessStatus.Ready,
+                                exact with { Status = "applied", CanApply = false }, updated.View)
+                            : new(MapBuildAccess(updated.Status) ?? CharacterAdvancementAccessStatus.ProjectionUnavailable, exact);
+                    }
+                }
+            }
             if (magicAdvancement is { IsConfigured: true } && !request.ConfigureCurrentLevel)
             {
-                var build = await buildService.GetAsync(characterId, cancellationToken);
-                if (build.Status != CharacterBuildAccessStatus.Ready || build.View is not { ReadOnly: false } current ||
-                    current.MutationRevision != state.MutationRevision || state.MutationRevision is not >= 0)
-                    return new(CharacterAdvancementAccessStatus.InvalidRequest, preview.Plan,
-                        Message: "Character state changed since advancement review.");
-                // Re-run the same independent eligibility review against the
-                // exact saved revision used by the subsequent authority. An
-                // earlier ready preview is not evidence after another write.
-                var exactReview = await BuildPlanAsync(current, state, request, cancellationToken);
-                if (!exactReview.CanApply)
-                    return new(CharacterAdvancementAccessStatus.InvalidRequest, exactReview,
-                        Message: "Native advancement review changed.");
-                preview = preview with { Plan = exactReview };
+                if (state.MutationRevision is not >= 0)
+                    return new(CharacterAdvancementAccessStatus.InvalidRequest, plan,
+                        Message: "Character state revision is unavailable.");
+                var current = reviewedBuild;
                 // Generate the new track identity before evaluation, never
                 // after Core has authorized an advancement on another track.
-                var occurrence = request.ClassAdvancementEntryId ?? Guid.NewGuid();
+                var occurrence = preview.Plan.ProposedOccurrenceId ??
+                    request.ClassAdvancementEntryId ?? Guid.NewGuid();
+                var ordinaryRequest = request with { SelectedOptions =
+                    NativeClassDecisionPlanning.OrdinaryOptions(request.SelectedOptions) };
                 var eventId = "native-advancement:" + Guid.NewGuid().ToString("D");
-                var decision = await magicAdvancement.PlanAsync(current, state, preview.Plan, request,
+                var decision = await magicAdvancement.PlanAsync(current, state, preview.Plan, ordinaryRequest,
                     occurrence, eventId, cancellationToken);
                 if (decision is null)
                     return new(CharacterAdvancementAccessStatus.ProjectionUnavailable, preview.Plan,
@@ -172,8 +240,8 @@ public sealed class CharacterAdvancementService(
                     return new(CharacterAdvancementAccessStatus.ProjectionUnavailable, preview.Plan,
                         Message: "Verified magic advancement catalog changed.");
                 {
-                    var batch = NativeMagicAdvancementTranslator.Translate(state, current, preview.Plan, request,
-                        occurrence, eventId, decision);
+                    var batch = NativeMagicAdvancementTranslator.Translate(state, current, preview.Plan, ordinaryRequest,
+                        occurrence, eventId, decision with { ClassDecisionResponse = preview.Plan.ClassDecisionResponse });
                     if (batch is null)
                         return new(CharacterAdvancementAccessStatus.InvalidRequest, preview.Plan,
                             Message: "Verified ordinary casting advancement remains unresolved.");
@@ -188,6 +256,9 @@ public sealed class CharacterAdvancementService(
                         : new(MapBuildAccess(updated.Status) ?? CharacterAdvancementAccessStatus.ProjectionUnavailable, preview.Plan);
                 }
             }
+            if (preview.Plan.RequiresResolvedDecisions && !preview.Plan.DraftDecisionConfiguration)
+                return new(CharacterAdvancementAccessStatus.InvalidRequest, preview.Plan,
+                    Message: "Earned class decisions require the existing verified advancement transaction.");
             if (managed)
                 return new(CharacterAdvancementAccessStatus.InvalidRequest, preview.Plan,
                     Message: "Managed ordinary casting requires a verified advancement transition.");
@@ -226,12 +297,27 @@ public sealed class CharacterAdvancementService(
         }
     }
 
+    internal async Task<CharacterAdvancementPlanView?> ReviewEstablishmentAsync(
+        Guid characterId, CharacterClassAdvancementRequest request,
+        NativeClassDecisionPrimarySnapshot source, CancellationToken token)
+    {
+        var build = await buildService.GetAsync(characterId, token);
+        var state = await stateService.GetAsync(characterId, token);
+        if (build.View is not { ReadOnly: false } b || state.View is not { ReadOnly: false } s ||
+            b.MutationRevision != source.CharacterRevision || s.MutationRevision != b.MutationRevision ||
+            source.CharacterId != characterId || !source.TrainingSourcesComplete) return null;
+        return await BuildPlanAsync(b, s, request, token, source);
+    }
+
     private async Task<CharacterAdvancementPlanView> BuildPlanAsync(
         CharacterBuildView build,
         CharacterStateView? state,
         CharacterClassAdvancementRequest request,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        NativeClassDecisionPrimarySnapshot? establishmentSource = null,
+        bool validateSelectedOnly = false)
     {
+        var decisionPrimary = establishmentSource;
         ArgumentNullException.ThrowIfNull(request);
         if (request.PrestigeClassAdvancementEntryId is not null ||
             !string.IsNullOrWhiteSpace(request.PrestigeClassConceptKey) ||
@@ -263,15 +349,25 @@ public sealed class CharacterAdvancementService(
             build.ProgressionEntries.Any(entry => entry.Kind != CharacterBuildAdvancementKinds.Class))
             throw new ArgumentException(
                 "The saved advancement history includes an unsupported option or ambiguous class occurrence.");
+        var suppliedDecisions = NativeClassDecisionPlanning.Selections(classId, request.SelectedOptions);
+        if (suppliedDecisions is null) throw new ArgumentException("Invalid native class decision choice.");
+        if (request.SelectedOptions is { Count: > 64 })
+            throw new ArgumentException("Too many native option selections.");
+        request = request with { SelectedOptions = NativeClassDecisionPlanning.OrdinaryOptions(request.SelectedOptions) };
+
         // Foundational choices, conditions, equipment and ordinary resource
         // state are not class-level advancements. Do not block advancement
         // merely because this routine state exists. Unknown rule choices must
         // still fail closed until they have native option identities.
         if (request.SelectedOptions is { Count: > 64 } ||
             request.SelectedOptions?.Any(pair =>
-                !IsSupportedOptionSlot(pair.Key, pair.Value) || string.IsNullOrWhiteSpace(pair.Value) ||
+                !IsWellFormedOptionSlot(pair.Key, pair.Value) || string.IsNullOrWhiteSpace(pair.Value) ||
                 pair.Value.Length > 160 || pair.Value != pair.Value.Trim()) == true)
             throw new ArgumentException("Invalid native option selections.");
+        var savedOptionValues = (state?.RulesInputs ?? [])
+            .Where(input => input.Kind == CharacterRulesInputKinds.Choice &&
+                input.Key.StartsWith(NativeCharacterOptionSelections.SlotPrefix, StringComparison.Ordinal))
+            .ToDictionary(input => input.Key, input => input.TextValue, StringComparer.Ordinal);
         if (request.SelectedOptions is { Count: > 0 })
         {
             var inputs = (state?.RulesInputs ?? []).Where(input =>
@@ -365,12 +461,18 @@ public sealed class CharacterAdvancementService(
         }
 
         var blockers = new List<RulesCoreCharacterProjectionConflictView>();
+        bool requiresResolvedDecisions = false, draftDecisionConfiguration = false;
+        Guid? proposedOccurrence = null;
+        JsonNode? classDecisionResponse = null;
         var displayChoices = new List<RulesCoreCharacterChoiceView>();
         var changes = new List<CharacterAdvancementChangeView> {
             new(request.ConfigureCurrentLevel ? "class-configuration" : "class-level", className,
                 request.ConfigureCurrentLevel ? $"Configure level {currentLevel}" :
                     $"Level {currentLevel} → {targetLevel}")
         };
+        if (!request.ConfigureCurrentLevel && currentLevel > 0 && magicAdvancement?.AcquisitionUsesCurrentLevel == true)
+            changes.Add(new("spell-acquisition-window", "Spell selections",
+                "Taking this level closes any unused limited spell selections from the current class level. Review Verified spell access before applying."));
         foreach (var requirement in requirements)
         {
             if (Text(requirement, "status") == "satisfied") continue;
@@ -438,10 +540,11 @@ public sealed class CharacterAdvancementService(
                 }
             // These are resulting native grants and capacities, not a second
             // mechanical calculation or a mutation of the current resource balance.
-            if (projected["featureIds"] is JsonArray featureIds)
-                foreach (var feature in featureIds)
-                    if (feature is JsonValue value && value.TryGetValue<string>(out var featureId))
-                        changes.Add(new("resulting-feature", "Resulting feature", featureId));
+            if (projected["grantedFeatures"] is JsonArray features)
+                foreach (var feature in features.Where(feature => Text(feature, "sourceId") == classId &&
+                    ReadInt(feature, "acquisitionLevel") == targetLevel))
+                    if (Text(feature, "name") is { Length: > 0 } featureName)
+                        changes.Add(new("resulting-feature", featureName));
             if (projected["resources"] is JsonArray resources)
                 foreach (var resource in resources)
                     if (Text(resource, "id") is string resourceId &&
@@ -449,6 +552,91 @@ public sealed class CharacterAdvancementService(
                         changes.Add(new("resulting-resource", resourceId,
                             ReadInt(resource, "spellLevel") is int slotLevel
                                 ? $"Maximum {maximum}; slot level {slotLevel}" : $"Maximum {maximum}"));
+            var resolvedDecisionKeys = new HashSet<string>(StringComparer.Ordinal);
+            if (projected["classDecisionTracks"] is JsonArray { Count: > 0 } decisionTracks)
+            {
+                foreach (var track in decisionTracks)
+                {
+                    if (Text(track, "classId") is not { Length: > 0 } decisionClass ||
+                        Text(track, "occurrenceId") is not { Length: > 0 } decisionOccurrence ||
+                        ReadInt(track, "classLevel") is not int decisionLevel ||
+                        track?["requiredChoiceKeys"] is not JsonArray decisionKeys)
+                        throw new RulesCoreGatewayException("Invalid native class decision track.");
+                    var target = decisionClass == classId &&
+                        decisionOccurrence == (selected?.Id.ToString("D") ?? "prospective-class") &&
+                        decisionLevel == targetLevel;
+                    var currentTrack = classes.SingleOrDefault(e => e.RuleConceptKey == decisionClass);
+                    var root = target && request.ConfigureCurrentLevel
+                        ? await buildStore.GetAsync(build.CharacterId, cancellationToken) : null;
+                    var draft = target && request.ConfigureCurrentLevel && currentLevel == 1 &&
+                        root?.CreationCandidate == true && root.MutationRevision == build.MutationRevision &&
+                        (receiptStore is null || !(await receiptStore.GetEarnedClassLevelReceiptsAsync(
+                            build.CharacterId, cancellationToken)).Any(r => r.OccurrenceId == currentTrack?.Id));
+                    var advancing = target && (!request.ConfigureCurrentLevel || draft);
+                    var id = currentTrack?.Id ?? NativeClassDecisionPlanning.ProposedOccurrence(build, decisionClass);
+                    if (target)
+                    {
+                        proposedOccurrence = id;
+                        requiresResolvedDecisions = true;
+                        draftDecisionConfiguration = draft;
+                    }
+                    var chosen = advancing
+                        ? NativeClassDecisionPlanning.CombineDraftSelections(draft ? state : null, decisionClass, suppliedDecisions)
+                        : new Dictionary<string, string>();
+                    JsonNode? response = null;
+                    if (classDecisionAuthority is not null && presentation is not null &&
+                        state is not null && build.MutationRevision == state.MutationRevision &&
+                        (decisionPrimary ??= (await presentation.GetAsync(build.CharacterId, cancellationToken)).DecisionPrimary) is { } source &&
+                        source.CharacterId == build.CharacterId && source.CharacterRevision == state.MutationRevision &&
+                        source.Fingerprint == fingerprint && source.RulesetId == rulesetId &&
+                        (!advancing || source.TrainingSourcesComplete))
+                    {
+                        var candidate = JsonNode.Parse(source.Primary.GetRawText())!.AsObject();
+                        candidate["advancements"] = JsonSerializer.SerializeToNode(proposedAdvancements.Select(a =>
+                            new { a.classId, a.level, occurrenceId = a.occurrenceId == "prospective-class"
+                                ? (proposedOccurrence ?? NativeClassDecisionPlanning.ProposedOccurrence(build, classId)).ToString("D")
+                                : a.occurrenceId }));
+                        candidate["selectedOptions"] = JsonSerializer.SerializeToNode(nativeChoices.Ids);
+                        candidate["abilityImprovements"] = JsonSerializer.SerializeToNode(improvements);
+                        response = await classDecisionAuthority.ResolveAsync(new(build.CharacterId,
+                            source.CharacterRevision, source.OriginRevision, rulesetId, fingerprint,
+                            decisionClass, advancing && (draft || currentTrack is null) ? null : id, id,
+                            decisionLevel, JsonSerializer.SerializeToElement(candidate), chosen,
+                            advancing ? "advance" : "project"), cancellationToken);
+                    }
+                    var outcome = response?["result"];
+                    var status = Text(outcome, "status");
+                    if (advancing && target && outcome?["choices"] is JsonArray offered)
+                        displayChoices.AddRange(NativeClassDecisionPlanning.ReadChoices(decisionClass, offered, chosen));
+                    if (status == "resolved" && (!advancing || outcome?["plan"] is JsonObject) &&
+                        outcome?["projection"] is JsonObject restored &&
+                        Text(restored, "rulesetId") == rulesetId && Text(restored, "fingerprint") == fingerprint &&
+                        ReadInt(restored, "contractVersion") == 1 &&
+                        restored["requiredChoices"] is JsonArray remaining &&
+                        decisionKeys.All(k => !remaining.Any(r => r?.GetValue<string>() == k?.GetValue<string>())))
+                    {
+                        foreach (var key in decisionKeys)
+                            if (key?.GetValue<string>() is { Length: > 0 } name) resolvedDecisionKeys.Add(name);
+                        if (advancing && target) classDecisionResponse = response;
+                    }
+                    else
+                    {
+                        if (status == "choice-required" && outcome?["choices"] is JsonArray { Count: > 0 })
+                            foreach (var key in decisionKeys)
+                                if (key?.GetValue<string>() is { Length: > 0 } name) resolvedDecisionKeys.Add(name);
+                        blockers.Add(new RulesCoreCharacterProjectionConflictView(
+                            "native-class-decisions:" + decisionClass, "native-choice",
+                            status == "choice-required" ? "Complete the native class acquisition choices."
+                                : "Verified class decision plan unavailable: " + (status ?? "source-authority-unavailable"),
+                            [], [decisionClass]));
+                    }
+                }
+            }
+            if (suppliedDecisions.Count > 0 && (!requiresResolvedDecisions ||
+                request.ConfigureCurrentLevel && !draftDecisionConfiguration))
+                blockers.Add(new RulesCoreCharacterProjectionConflictView(
+                    "native-class-decision-not-earnable", "native-choice",
+                    "The submitted class decisions are not part of this acquisition.", [], [classId]));
             if (projected["requiredChoices"] is not JsonArray required)
                 throw new RulesCoreGatewayException(
                     "Native projection did not describe required advancement choices.");
@@ -456,7 +644,7 @@ public sealed class CharacterAdvancementService(
             foreach (var choice in required)
             {
                 var name = choice?.GetValue<string>();
-                if (!string.IsNullOrWhiteSpace(name))
+                if (!string.IsNullOrWhiteSpace(name) && !resolvedDecisionKeys.Contains(name))
                 {
                     requiredNames.Add(name);
                     blockers.Add(new RulesCoreCharacterProjectionConflictView(
@@ -486,34 +674,90 @@ public sealed class CharacterAdvancementService(
                 !acceptedImprovements.Contains(pair.Key)) == true)
                 blockers.Add(new RulesCoreCharacterProjectionConflictView("native-asi-invalid", "native-choice",
                     "Select a valid allocation for an earned ability score improvement.", [], [classId]));
-            if (classId == "class.warlock")
-                displayChoices.AddRange(await LoadWarlockChoicesAsync(
-                    state, rulesetId, fingerprint, requiredNames, proposedInput, cancellationToken));
-            var subclassSlot = "native-option." + classId + ".subclass";
-            var savedSubclass = state?.RulesInputs?.FirstOrDefault(input =>
-                input.Kind == CharacterRulesInputKinds.Choice && input.Key == subclassSlot)?.TextValue;
-            if (requiredNames.Contains("advancement." + classId + ".subclass", StringComparer.Ordinal) ||
-                savedSubclass is not null)
+            var validatedOptionIds = new HashSet<string>(StringComparer.Ordinal);
+            if (projected["classOptionGroups"] is JsonArray groups)
             {
-                var subclass = await LoadSubclassChoiceAsync(classId, subclassSlot, savedSubclass,
-                    rulesetId, fingerprint, proposedInput, cancellationToken);
-                displayChoices.Add(subclass);
-                if (subclass.Options.All(option => option.EligibilityStatus != "eligible"))
+                var choices = await LoadNativeClassChoicesAsync(groups, state, classId,
+                    selected?.Id.ToString("D") ?? "prospective-class", targetLevel,
+                    proposedInput, cancellationToken, validateSelectedOnly);
+                displayChoices.AddRange(choices);
+                var startingDraft = request.ConfigureCurrentLevel && currentLevel == 1 &&
+                    (await buildStore.GetAsync(build.CharacterId, cancellationToken))?.CreationCandidate == true;
+                foreach (var group in groups.Where(group => !startingDraft && Text(group, "classId") == classId &&
+                    ReadInt(group, "replacementsPerLevel") is not null))
+                {
+                    var key = NativeCharacterOptionSelections.SlotPrefix + classId + "." + Text(group, "groupKey");
+                    var maximum = request.ConfigureCurrentLevel ? 0 : ReadInt(group, "replacementsPerLevel")!.Value;
+                    var replacements = choices.Count(choice =>
+                        (choice.ChoiceKey == key || choice.ChoiceKey.StartsWith(key + ".", StringComparison.Ordinal)) &&
+                        savedOptionValues.TryGetValue(choice.ChoiceKey, out var previous) &&
+                        choice.SelectedValue != previous);
+                    if (replacements > maximum)
+                        blockers.Add(new RulesCoreCharacterProjectionConflictView(
+                            "native-option-replacement-limit", "native-choice",
+                            request.ConfigureCurrentLevel
+                                ? "Replace earned " + Text(group, "displayName") + " choices when taking another level in this Class."
+                                : $"This Class level allows at most {maximum} {Text(group, "displayName")} replacement.",
+                            [], [classId]));
+                }
+                foreach (var choice in choices.Where(c => c.State == "resolved" && c.SelectedValue is not null))
+                    validatedOptionIds.Add(choice.SelectedValue!);
+                foreach (var choice in choices.Where(c => c.State is "required" or "invalid"))
                     blockers.Add(new RulesCoreCharacterProjectionConflictView(
-                        "native-subclass-unavailable", "native-choice",
-                        "No eligible published native subclass is available for " + className + " at this level.",
+                        choice.ChoiceKey, "native-choice",
+                        choice.State == "required" ? "Resolve the mandatory native advancement choice: " + choice.DisplayName
+                            : "The selected native option is not eligible.",
                         [], [classId]));
-                // A saved subclass must belong to this slot, not another class.
-                if (savedSubclass is not null && !subclass.Options.Any(option =>
-                    option.Value == savedSubclass && option.EligibilityStatus == "eligible"))
+                // A structurally valid client key is not authority. Each
+                // submitted option must occupy a group/slot actually returned
+                // by Core for this exact prospective class occurrence.
+                if (request.SelectedOptions?.Any(pair =>
+                    pair.Key.StartsWith(NativeCharacterOptionSelections.SlotPrefix, StringComparison.Ordinal) &&
+                    !choices.Any(c => c.ChoiceKey == pair.Key && c.SelectedValue == pair.Value &&
+                        c.State == "resolved")) == true)
                     blockers.Add(new RulesCoreCharacterProjectionConflictView(
-                        "native-subclass-invalid", "native-choice",
-                        "The selected subclass does not belong to this class or is not eligible.", [], [classId]));
+                        "native-option-slot-invalid", "native-choice",
+                        "The selection does not match a resolved native choice slot.", [], [classId]));
+            }
+            else
+            {
+                // Temporary compatibility with older Core projections. Do not
+                // accept new group keys without a structured Core response.
+                if (request.SelectedOptions?.Any(pair => !IsSupportedOptionSlot(pair.Key, pair.Value)) == true)
+                    throw new ArgumentException("Invalid legacy native option selections.");
+                if (classId == "class.warlock")
+                    displayChoices.AddRange(await LoadWarlockChoicesAsync(
+                        state, rulesetId, fingerprint, requiredNames, proposedInput, cancellationToken));
+                var subclassSlot = "native-option." + classId + ".subclass";
+                var savedSubclass = state?.RulesInputs?.FirstOrDefault(input =>
+                    input.Kind == CharacterRulesInputKinds.Choice && input.Key == subclassSlot)?.TextValue;
+                if (requiredNames.Contains("advancement." + classId + ".subclass", StringComparer.Ordinal) ||
+                    savedSubclass is not null)
+                {
+                    var subclass = await LoadSubclassChoiceAsync(classId, subclassSlot, savedSubclass,
+                        rulesetId, fingerprint, proposedInput, cancellationToken);
+                    displayChoices.Add(subclass);
+                    if (subclass.Options.All(option => option.EligibilityStatus != "eligible"))
+                        blockers.Add(new RulesCoreCharacterProjectionConflictView(
+                            "native-subclass-unavailable", "native-choice",
+                            "No eligible published native subclass is available for " + className + " at this level.",
+                            [], [classId]));
+                    // A saved subclass must belong to this slot, not another class.
+                    if (savedSubclass is not null && !subclass.Options.Any(option =>
+                        option.Value == savedSubclass && option.EligibilityStatus == "eligible"))
+                        blockers.Add(new RulesCoreCharacterProjectionConflictView(
+                            "native-subclass-invalid", "native-choice",
+                            "The selected subclass does not belong to this class or is not eligible.", [], [classId]));
+                }
             }
             // A class-level eligibility result alone does not validate selected
             // option prerequisites. Evaluate each option as a prospective choice
             // against the proposed level and the other already-selected options.
-            foreach (var selectedOption in nativeChoices.Ids)
+            // Structured slots have already evaluated the selected option
+            // against the same prospective character minus that exact option.
+            // Independently verify only options outside those resolved slots
+            // (for example, selections from another class track).
+            foreach (var selectedOption in nativeChoices.Ids.Where(id => !validatedOptionIds.Contains(id)))
             {
                 var otherOptions = nativeChoices.Ids.Where(id => id != selectedOption).ToArray();
                 var optionRequest = JsonSerializer.SerializeToElement(new {
@@ -544,6 +788,17 @@ public sealed class CharacterAdvancementService(
             }
         }
 
+        // Newly created starting tracks must earn their first level before
+        // verified advancement. Historical characters and deployments without
+        // the configured native authority retain their existing path.
+        if (!request.ConfigureCurrentLevel && classes.Length == 1 && classes[0].Level == 1 &&
+            initialMagic is { IsConfigured: true } && receiptStore is not null &&
+            (await buildStore.GetAsync(build.CharacterId, cancellationToken))?.CreationCandidate == true &&
+            (await receiptStore.GetEarnedClassLevelReceiptsAsync(build.CharacterId, cancellationToken)).Count == 0)
+            blockers.Add(new RulesCoreCharacterProjectionConflictView(
+                "starting-class-not-earned", "native-choice",
+                "Complete Origin, starting training, and the level-one Hit Die, then save the starting Class choices.", [],
+                [classes[0].RuleConceptKey]));
         if (!request.ConfigureCurrentLevel && request.HitDieValue is null)
             blockers.Add(new RulesCoreCharacterProjectionConflictView(
                 "hit-point-gain", "character-input",
@@ -575,7 +830,119 @@ public sealed class CharacterAdvancementService(
             Prerequisites: [],
             RequiredChoices: displayChoices,
             BlockingConflicts: blockers,
-            Changes: changes, NativeFingerprint: fingerprint);
+            Changes: changes, NativeFingerprint: fingerprint,
+            RequiresResolvedDecisions: requiresResolvedDecisions,
+            ProposedOccurrenceId: proposedOccurrence, ClassDecisionResponse: classDecisionResponse,
+            DraftDecisionConfiguration: draftDecisionConfiguration, DecisionPrimary: decisionPrimary);
+    }
+
+    private async Task<IReadOnlyList<RulesCoreCharacterChoiceView>> LoadNativeClassChoicesAsync(
+        JsonArray groups, CharacterStateView? state, string classId, string occurrenceId,
+        int targetLevel, JsonElement proposedInput, CancellationToken cancellationToken,
+        bool validateSelectedOnly = false)
+    {
+        var prefix = NativeCharacterOptionSelections.SlotPrefix + classId + ".";
+        var saved = (state?.RulesInputs ?? []).Where(input =>
+            input.Kind == CharacterRulesInputKinds.Choice && input.Key.StartsWith(prefix, StringComparison.Ordinal))
+            .ToDictionary(input => input.Key, input => input.TextValue, StringComparer.Ordinal);
+        var slots = new List<(string Group, string Kind, string Key, string Label)>();
+        var candidates = new Dictionary<string, IReadOnlyList<RulesCoreCharacterChoiceOptionView>>(StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var group in groups.Where(group => Text(group, "classId") == classId))
+        {
+            var groupKey = Text(group, "groupKey");
+            var name = Text(group, "displayName");
+            var kind = Text(group, "optionKind");
+            var mode = Text(group, "slotMode");
+            if (Text(group, "occurrenceId") != occurrenceId || ReadInt(group, "classLevel") != targetLevel ||
+                string.IsNullOrWhiteSpace(groupKey) || groupKey.Length > 80 ||
+                !groupKey.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-') ||
+                !seen.Add(groupKey) || string.IsNullOrWhiteSpace(name) ||
+                string.IsNullOrWhiteSpace(kind) || mode is not ("single" or "numbered") ||
+                ReadInt(group, "openSlots") is not int open || open is < 0 or > 64 ||
+                group?["selectedValues"] is not JsonArray selectedValues || group["options"] is not JsonArray options ||
+                options.Count > 5000)
+                throw new RulesCoreGatewayException("Native class option group is inconsistent.");
+            var available = options.Select(option =>
+            {
+                var value = Text(option, "value");
+                var display = Text(option, "displayName");
+                if (string.IsNullOrWhiteSpace(value) || string.IsNullOrWhiteSpace(display) ||
+                    value.Length > 160)
+                    throw new RulesCoreGatewayException("Native class option is inconsistent.");
+                return new RulesCoreCharacterChoiceOptionView(value, display, value);
+            }).ToArray();
+            if (available.Select(option => option.Value).Distinct(StringComparer.Ordinal).Count() != available.Length)
+                throw new RulesCoreGatewayException("Duplicate native class option.");
+            candidates.Add(groupKey, available);
+
+            var key = prefix + groupKey;
+            if (key.Length > 156)
+                throw new RulesCoreGatewayException("Native class option key exceeds the transport bound.");
+            bool NumberedSlot(string slot)
+            {
+                var start = key + ".";
+                return slot.StartsWith(start, StringComparison.Ordinal) &&
+                    int.TryParse(slot[start.Length..], out var n) && n is >= 1 and <= 64 &&
+                    slot == start + n;
+            }
+            var used = saved.Keys.Where(k => mode == "single" ? k == key : NumberedSlot(k))
+                .OrderBy(k => k, StringComparer.Ordinal).ToArray();
+            var reported = selectedValues.Select(v => v?.GetValue<string>()).ToArray();
+            if (reported.Any(string.IsNullOrWhiteSpace) ||
+                !reported.OrderBy(v => v, StringComparer.Ordinal)
+                    .SequenceEqual(used.Select(k => saved[k]).OrderBy(v => v, StringComparer.Ordinal), StringComparer.Ordinal) ||
+                mode == "single" && (open > 1 || open + used.Length > 1) ||
+                mode == "numbered" && open + used.Length > 64)
+                throw new ArgumentException("Native class option selection does not match its slot group.");
+            if (mode == "single")
+            {
+                if (open == 1 || used.Length == 1) slots.Add((groupKey, kind, key, name));
+                continue;
+            }
+            foreach (var occupied in used)
+                slots.Add((groupKey, kind, occupied, name));
+            for (var n = 1; open > 0 && n <= 64; n++)
+            {
+                var numbered = key + "." + n;
+                if (saved.ContainsKey(numbered)) continue;
+                slots.Add((groupKey, kind, numbered, name + " " + n));
+                open--;
+            }
+        }
+        if (saved.Keys.Any(key => !slots.Any(slot => slot.Key == key)))
+            throw new ArgumentException("A saved or proposed option does not belong to a native class option group.");
+
+        var outcomes = new Dictionary<(string Candidate, string? Replaced), NativeCharacterOptionSelections.Eligibility>();
+        foreach (var group in slots.GroupBy(slot => saved.GetValueOrDefault(slot.Key)))
+        {
+            var ids = group.SelectMany(slot => candidates[slot.Group])
+                .Select(option => option.Value).Distinct(StringComparer.Ordinal);
+            // An apply does not need a catalog of hypothetical replacements.
+            // Missing slots remain required and unlisted selections invalid.
+            if (validateSelectedOnly)
+                ids = ids.Where(id => id == group.Key);
+            var result = await NativeCharacterOptionSelections.EvaluateBatchAsync(native,
+                proposedInput, ids, group.Key, cancellationToken);
+            foreach (var (candidate, outcome) in result)
+                outcomes.Add((candidate, group.Key), outcome);
+        }
+        var provenance = new RulesCoreCharacterMechanicProvenanceView([], [], []);
+        return slots.Select(slot =>
+        {
+            var selected = saved.GetValueOrDefault(slot.Key);
+            var options = candidates[slot.Group].Select(option =>
+            {
+                if (!outcomes.TryGetValue((option.Value, selected), out var outcome))
+                    return option;
+                return option with { EligibilityStatus = outcome.Status, EligibilityRequirements = outcome.Requirements };
+            }).ToArray();
+            return new RulesCoreCharacterChoiceView(slot.Key, classId, slot.Label, slot.Kind,
+                selected is null ? "required" :
+                    options.Any(option => option.Value == selected && option.EligibilityStatus == "eligible")
+                        ? "resolved" : "invalid",
+                options, selected, classId, provenance);
+        }).ToArray();
     }
 
     private async Task<RulesCoreCharacterChoiceView> LoadSubclassChoiceAsync(
@@ -709,6 +1076,12 @@ public sealed class CharacterAdvancementService(
         }
         return choices;
     }
+
+    private static bool IsWellFormedOptionSlot(string key, string? value) =>
+        key.StartsWith("native-asi.", StringComparison.Ordinal)
+            ? IsSupportedOptionSlot(key, value)
+            : key.StartsWith("native-option.class.", StringComparison.Ordinal) && key.Length <= 160 &&
+                key.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '.' or '-' or '_');
 
     private static bool IsSupportedOptionSlot(string key, string? value)
     {

@@ -27,25 +27,25 @@ export interface EditorClassRequirement {
     detail?: string;
 }
 
-/** The Core invocation requirement is an unspent budget, not a slot count.
- * Each supported configuration requirement contributes one obligation.
- * Unknown or unavailable requirements must not masquerade as selectable options.
- */
+/** Native class requirements are scoped by their authored class identity.
+ * A counted requirement contributes one obligation, not N separate choices. */
 export function classRequirementsForEditor(
     mechanics: CharacterMechanicsView | null,
     classConceptKey: string
 ): EditorClassRequirement[] {
     const configuration = mechanics?.nativeClassConfiguration;
-    if (configuration?.status !== "incomplete" || classConceptKey !== "class.warlock") return [];
+    if (configuration?.status !== "incomplete") return [];
+    const prefix = "advancement." + classConceptKey + ".";
     const result = new Map<string, EditorClassRequirement>();
     for (const requirement of configuration.requirements) {
-        if (requirement === "advancement.class.warlock.patron")
-            result.set("warlock.patron", { key: "warlock.patron", label: "Patron" });
-        else if (requirement === "advancement.class.warlock.pact")
-            result.set("warlock.pact", { key: "warlock.pact", label: "Pact" });
-        else if (/^advancement\.class\.warlock\.invocations:[1-9]\d*$/.test(requirement))
-            result.set("warlock.invocations", { key: "warlock.invocations", label: "Invocations",
-                detail: requirement.split(":")[1] + " unspent invocation points" });
+        if (!requirement.startsWith(prefix)) continue;
+        const suffix = requirement.slice(prefix.length);
+        const match = /^([a-z][a-z0-9-]*)(?::([1-9][0-9]*))?$/.exec(suffix);
+        if (!match) continue;
+        const [, name, count] = match;
+        const label = name.split("-").map(part => part[0].toUpperCase() + part.slice(1)).join(" ");
+        const key = classConceptKey.slice("class.".length) + "." + name;
+        result.set(key, { key, label, ...(count ? { detail: count + " remaining" } : {}) });
     }
     return [...result.values()];
 }
