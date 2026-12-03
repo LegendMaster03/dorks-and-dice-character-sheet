@@ -971,6 +971,12 @@ public sealed class NativeCharacterPresentationBridgeTests
             CancellationToken.None, true, origin, 1, verifiedInputs: inputs);
         Assert.True(gateway.SentDefenses);
         Assert.Equal(4, result.Mechanics!.Defenses!.Values.Count);
+        Assert.DoesNotContain(result.Mechanics.Defenses.Values, value => value.Key == "ac.base");
+        gateway.ProjectedBaseAc = 11;
+        var withBase = await NativeCharacterPresentationBridge.ProjectAsync(gateway, build, state,
+            CancellationToken.None, true, origin, 1, verifiedInputs: inputs);
+        Assert.Equal(5, withBase.Mechanics!.Defenses!.Values.Count);
+        Assert.Equal(11, Assert.Single(withBase.Mechanics.Defenses.Values, value => value.Key == "ac.base").EffectiveValue);
         Assert.Equal(3, result.Mechanics.Competencies!.Entries.First(e => e.Key == "skill.arcana").EffectiveValue);
         var stale = await NativeCharacterPresentationBridge.ProjectAsync(gateway, build, state,
             CancellationToken.None, true, origin, 1, verifiedInputs: inputs with { Fingerprint = new string('b', 64) });
@@ -1145,6 +1151,7 @@ public sealed class NativeCharacterPresentationBridgeTests
         public bool ConditionMovementUnresolved { get; init; }
         public bool SentHitPointGains { get; private set; }
         public bool SentDefenses { get; private set; }
+        public int? ProjectedBaseAc { get; set; }
         public Dictionary<string, int>? LastDefenseContributions { get; private set; }
         public string? TrainingOutcome { get; init; }
         public Guid TrainingOccurrence { get; set; }
@@ -1262,6 +1269,8 @@ public sealed class NativeCharacterPresentationBridgeTests
             if (SentDefenses)
                 foreach (var key in new[] { "normal", "touch", "flat-footed", "touch-flat-footed" })
                     projection["values"]!["ac." + key] = JsonNode.Parse("{\"status\":\"resolved\",\"value\":12}");
+            if (SentDefenses && ProjectedBaseAc is int baseAc)
+                projection["values"]!["ac.base"] = JsonSerializer.SerializeToNode(new { status = "resolved", value = baseAc });
             if (LastBaseWalkSpeed is int walk)
                 projection["values"]!["movement.walk"] = JsonNode.Parse(
                     ConditionMovementUnresolved
