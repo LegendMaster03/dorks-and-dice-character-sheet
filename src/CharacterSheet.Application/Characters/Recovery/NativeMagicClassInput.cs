@@ -111,7 +111,7 @@ public sealed record NativeMagicClassInput(JsonObject Character, CharacterOrdina
             if (history.Count > 16384 || accepted.Count > 16384 ||
                 accepted.Distinct(StringComparer.Ordinal).Count() != accepted.Count ||
                 history.Any(x => x.ExpectedRevision >= saved.MutationRevision ||
-                    !accepted.Contains(x.EventId, StringComparer.Ordinal) || x.GrantOccurrenceId is not null))
+                    !accepted.Contains(x.EventId, StringComparer.Ordinal)))
                 return null;
             var active = CharacterSpellAcquisitionReceipt.Replay(history);
             var scoped = (saved.RulesInputs ?? []).Where(r => r.Kind == CharacterRulesInputKinds.KnownSpell || CharacterNativeMagicKeys.IsLearned(r.Key)).ToArray();
@@ -123,6 +123,20 @@ public sealed record NativeMagicClassInput(JsonObject Character, CharacterOrdina
             var methodGrants = ReadEarnedGrants(saved, accepted, earned ?? [], MethodGrantDecision);
             var additionalGrants = ReadEarnedGrants(saved, accepted, earned ?? [], AcquisitionGrantDecision);
             if (methodGrants is null || additionalGrants is null) return null;
+            // External opportunity receipts must match the independently
+            // earned grant, not merely a spell choice or class name. The
+            // grant must predate the acquisition event.
+            foreach (var receipt in history.Where(r => r.GrantOccurrenceId is not null))
+            {
+                if (!additionalGrants.Any(g => g.GrantOccurrenceId == receipt.GrantOccurrenceId &&
+                    g.SourceId == receipt.GrantSourceId && g.TargetClassId == receipt.ClassId &&
+                    g.TargetOccurrenceId == receipt.OccurrenceId.ToString("D") &&
+                    g.GrantedAtClassLevel == receipt.ClassLevel) ||
+                    !(earned ?? []).Any(r => r.OccurrenceId == receipt.OccurrenceId &&
+                        r.ClassId == receipt.ClassId && r.ClassLevel == receipt.ClassLevel &&
+                        r.ExpectedRevision < receipt.ExpectedRevision))
+                    return null;
+            }
             return JsonSerializer.SerializeToNode(new {
                 acquired = active.Select(x => new { acquisitionEventId = x.EventId, classId = x.ClassId,
                     occurrenceId = x.OccurrenceId.ToString("D"), spellId = x.SpellId, opportunityId = x.OpportunityId }),

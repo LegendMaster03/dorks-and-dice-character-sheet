@@ -95,6 +95,25 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
         return (input, spellState, available);
     }
 
+    // Ordinary and external opportunities share the same acquisition window.
+    // Additional grants must be present in verified receipt-derived state.
+    private static bool HasEarnedOpportunity(JsonObject opportunity, Guid occurrence,
+        JsonObject state, IReadOnlyList<CharacterEarnedClassLevelReceipt> earned)
+    {
+        var classId = opportunity["classId"]?.GetValue<string>();
+        var level = opportunity["classLevel"]?.GetValue<int>();
+        if (!earned.Any(e => e.OccurrenceId == occurrence && e.ClassId == classId && e.ClassLevel == level))
+            return false;
+        var grantId = opportunity["grantOccurrenceId"]?.GetValue<string>();
+        if (grantId is null) return true;
+        return state["additionalGrants"] is JsonArray grants && grants.OfType<JsonObject>().Any(g =>
+            g["grantOccurrenceId"]?.GetValue<string>() == grantId &&
+            g["sourceId"]?.GetValue<string>() == opportunity["grantSourceId"]?.GetValue<string>() &&
+            g["targetClassId"]?.GetValue<string>() == classId &&
+            g["targetOccurrenceId"]?.GetValue<string>() == occurrence.ToString("D") &&
+            g["grantedAtClassLevel"]?.GetValue<int>() == level);
+    }
+
     private static JsonElement Context(NativeMagicOwnerCapabilities owner, CharacterStateView saved,
         NativeMagicClassInput input, JsonObject state) => Element(new {
             ownerId = owner.OwnerId, characterId = saved.CharacterId.ToString("D"),
@@ -179,8 +198,7 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
                 opportunity["operation"]?.GetValue<int>() is not int op ||
                 opportunity["category"]?.GetValue<int>() is not int category ||
                 opportunity["maximumAccessLevel"]?.GetValue<int>() is not int max ||
-                opportunity["grantOccurrenceId"] is not null ||
-                !data.Earned.Any(e => e.OccurrenceId == occurrence && e.ClassId == classId && e.ClassLevel == classLevel)) continue;
+                !HasEarnedOpportunity(opportunity, occurrence, data.State, data.Earned)) continue;
             var repertoire = repertoires.OfType<JsonObject>().SingleOrDefault(x => x["occurrenceId"]?.GetValue<string>() == occurrence.ToString("D"));
             var candidates = opportunity["candidates"] as JsonArray;
             if (candidates is null && repertoire?["status"]?.GetValue<string>() == "resolved")
@@ -229,8 +247,7 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
         var matches = opportunities.OfType<JsonObject>().Where(x => x["id"]?.GetValue<string>() == intent.OpportunityId &&
             x["occurrenceId"]?.GetValue<string>() == intent.OccurrenceId.ToString("D") &&
             x["operation"]?.GetValue<int>() == (intent.PriorAcquisitionEventId is null ? 0 : intent.SpellId is null ? 2 : 1) &&
-            x["grantOccurrenceId"] is null && data.Earned.Any(e => e.OccurrenceId == intent.OccurrenceId &&
-                e.ClassId == x["classId"]?.GetValue<string>() && e.ClassLevel == x["classLevel"]?.GetValue<int>())).Take(2).ToArray();
+            HasEarnedOpportunity(x, intent.OccurrenceId, data.State, data.Earned)).Take(2).ToArray();
         if (matches.Length != 1) return null;
         var command = Element(new { eventId = intent.EventId, expectedRevision = saved.MutationRevision,
             opportunityId = intent.OpportunityId, occurrenceId = intent.OccurrenceId.ToString("D"),

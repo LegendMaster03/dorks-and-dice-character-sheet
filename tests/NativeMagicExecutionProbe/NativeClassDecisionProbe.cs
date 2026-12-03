@@ -25,7 +25,12 @@ internal static class NativeClassDecisionProbe
         const long now = 10000;
         var abilities = new Dictionary<string, int> { ["strength"] = 10, ["dexterity"] = 14,
             ["constitution"] = 14, ["intelligence"] = 12, ["wisdom"] = 12, ["charisma"] = 16 };
-        foreach (var expression in new[] { "cooking", "painting", "singing" })
+        foreach (var (expression, specialization) in new[] {
+            ("cooking", "slow-cooking"), ("cooking", "fast-food"), ("cooking", "patisserie"),
+            ("painting", "quadratura"), ("painting", "cubism"), ("painting", "futurism"),
+            ("painting", "thinner"), ("singing", "chanting"), ("singing", "throat-singing"),
+            ("singing", "a-cappella") })
+
         {
             var character = Guid.NewGuid();
             var occurrence = Guid.NewGuid();
@@ -78,7 +83,8 @@ internal static class NativeClassDecisionProbe
                         JsonSerializer.SerializeToNode(new[] { group }, Wire)!.AsArray(), selections);
                     var option = choices.Single().Options.First(c => c.EligibilityStatus == "eligible" &&
                         !selections.Values.Contains(c.Value) &&
-                        (group.Key != "expression" || c.Value == "artistic-expression.bard." + expression));
+                        (group.Key != "expression" || c.Value == "artistic-expression.bard." + expression) &&
+                        (group.Key != "specialization" || c.Value == "artistic-specialization.bard." + specialization));
                     selections[group.Key] = option.Value;
                     result = Plan(context);
                 }
@@ -103,12 +109,32 @@ internal static class NativeClassDecisionProbe
                     Selections = new Dictionary<string, string>(), Operation = "project" });
                 Check(restored.Status == "resolved" && restored.Projection!.FeatureIds.Contains("artistic-expression.bard." + expression),
                     expression + " failed receipt restoration at level " + level);
+                var specializationId = "artistic-specialization.bard." + specialization;
+                var expressionId = "artistic-expression.bard." + expression;
+                var specializationGrant = restored.Projection!.GrantedFeatures!.SingleOrDefault(f => f.Id == specializationId);
+                Check((specializationGrant is not null) == (level >= 3), "specialization acquisition milestone");
+                if (specializationGrant is not null)
+                    Check(specializationGrant.ParentFeatureId == expressionId &&
+                        specializationGrant.ClassOccurrenceId == track && specializationGrant.AcquisitionLevel == 3,
+                        "specialization hierarchy and occurrence");
+                var improvements = restored.Projection.GrantedFeatures!.Where(f => f.ParentFeatureId == specializationId).ToArray();
+                Check((improvements.Length > 0) == (level >= 6), "specialization automatic improvement milestone");
+                Check(improvements.All(f => f.AcquisitionLevel <= level && f.DecisionAcquisitionLevel == 3),
+                    "automatic improvement acquisition provenance");
+                if (level >= 3 && specialization is "slow-cooking" or "fast-food")
+                {
+                    var qualification = specialization == "slow-cooking" ? "equipment.group.armor.heavy" : "equipment.group.weapon.martial";
+                    Check(restored.Projection.EarnedClassEquipment?.Qualifications.Any(q => q.QualificationId == qualification &&
+                        q.Provenance.Any(p => p.SourceId == specializationId)) == true, "earned equipment qualification");
+                }
                 var magicInput = new NativeMagicClassInput(JsonSerializer.SerializeToNode(primary, Wire)!.AsObject(), null, null);
                 var spellState = magicInput.VerifiedSpellState(saved with { MutationRevision = revision + 1 }, [], accepted, false, receipts);
                 Check(spellState is not null, "verified method state");
                 var methodState = spellState!.Deserialize<NativeVerifiedSpellState>(Wire)!;
                 Check(methodState.MethodGrants is { Count: 1 } && methodState.MethodGrants[0].SourceId ==
                     "artistic-expression.bard." + expression, "wrong method source");
+                Check((methodState.AdditionalGrants?.Count ?? 0) ==
+                    (specialization == "patisserie" && level >= 3 ? 1 : 0), "additional spell grant receipt replay");
                 var magic = new NativeMagicEvidencePayload(SignedNativeMagicAuthority.Purpose, actor, character,
                     revision + 1, catalog.RulesetId, catalog.Fingerprint, "read:" + level, "access", now, now + 120,
                     Acquisition: new NativeSpellAcquisitionContext(actor.ToString("D"), revision + 1,
@@ -123,10 +149,13 @@ internal static class NativeClassDecisionProbe
                 var access = SignedNativeMagicAuthority.Resolve(catalog, magicVerified!) as NativeVerifiedSpellAccessResult;
                 Check(access?.Status == "resolved" && access.ClassRepertoires?.SingleOrDefault(r =>
                     r.OccurrenceId == track)?.Status == "resolved", expression + " spell access at " + level + ": " + access?.Reason);
+                if (specialization == "patisserie" && level == 3)
+                    Check(access!.Opportunities.Count(o => o.GrantSourceId == specializationId) == 2,
+                        "Patisserie bonus opportunities");
                 Check(NativeCharacterOrdinaryCasting.Project(catalog, primary, NativeOrdinaryCastingProfile.SpellPoints)
                     .EffectiveLevel == (level + 1) / 2, "ordinary casting progression");
             }
-            Console.WriteLine("PASS " + expression + " signed acquisition, receipt reload and verified spell access levels 1-20");
+            Console.WriteLine("PASS " + expression + "/" + specialization + " signed acquisition, receipt reload and verified spell access levels 1-20");
         }
     }
 }
