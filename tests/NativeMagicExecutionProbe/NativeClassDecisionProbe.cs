@@ -38,15 +38,26 @@ internal static class NativeClassDecisionProbe
             var classId = "class.bard";
             var receipts = new List<CharacterEarnedClassLevelReceipt>();
             var accepted = new List<string>();
+            var spells = new List<CharacterSpellAcquisitionReceipt>();
+            var savedInputs = new List<CharacterRulesInputStateView>();
+            CharacterInventoryItemOccurrenceView[] inventoryItems = [
+                new(Guid.NewGuid(), "baseitem.chain-mail", DateTimeOffset.UnixEpoch),
+                new(Guid.NewGuid(), "baseitem.longsword", DateTimeOffset.UnixEpoch, IsEquipped: true, IsCarried: true)
+            ];
             for (var level = 1; level <= 20; level++)
             {
-                var revision = 100L + level;
+                var revision = 100L + level * 10;
                 var primary = new NativeCharacterRequest(catalog.RulesetId, catalog.Fingerprint, abilities,
                     [new(classId, level, track)], Skills: new Dictionary<string, NativeSkillTraining>
                     {
                         ["skill.arcana"] = new(Proficient: true), ["skill.appraise"] = new(Proficient: true),
                         ["skill.history"] = new(Proficient: true), ["skill.listen"] = new(Proficient: true)
-                    }, Competencies: new Dictionary<string, NativeSkillTraining>());
+                    }, Competencies: new Dictionary<string, NativeSkillTraining>(),
+                    InventoryOccurrences: inventoryItems.Select(item => new NativeInventoryOccurrenceInput(
+                        item.Id.ToString("D"), item.RuleConceptKey, item.Quantity, item.IsCarried,
+                        item.IsEquipped, item.IsAttuned)).ToArray(),
+                    LearnedSpellSelections: CharacterSpellAcquisitionReceipt.Replay(spells)
+                        .Select(r => new NativeLearnedSpellSelection(track, r.SpellId!)).ToArray());
                 var input = JsonSerializer.SerializeToElement(primary, Wire);
                 var selections = new Dictionary<string, string>();
                 var context = new NativeClassDecisionContext(character, revision, 1, catalog.RulesetId,
@@ -100,7 +111,7 @@ internal static class NativeClassDecisionProbe
                 var envelope = JsonSerializer.SerializeToNode(new { contractVersion = 1, catalog.RulesetId,
                     catalog.Fingerprint, characterId = character, committed = false, result }, Wire)!;
                 var saved = new CharacterStateView(character, false, 8, new(0, 0), [], [], [],
-                    RulesInputs: [], MutationRevision: revision);
+                    RulesInputs: savedInputs.ToArray(), MutationRevision: revision);
                 var review = new CharacterAdvancementPlanView("advance-class", level == 1 ? Guid.Empty : occurrence,
                     classId, "Bard", true, level - 1, level, level - 1, level, true, 5,
                     "ready", true, [], [], [], [], NativeFingerprint: catalog.Fingerprint,
@@ -135,8 +146,26 @@ internal static class NativeClassDecisionProbe
                     Check(restored.Projection.EarnedClassEquipment?.Qualifications.Any(q => q.QualificationId == qualification &&
                         q.Provenance.Any(p => p.SourceId == specializationId)) == true, "earned equipment qualification");
                 }
+                var inventoryView = NativeInventoryPresentation.Read(
+                    JsonSerializer.SerializeToNode(restored.Projection.Inventory, Wire), inventoryItems);
+                Check(inventoryView is not null, "real native inventory consumer");
+                if (level >= 3 && specialization is "slow-cooking" or "fast-food")
+                {
+                    var item = inventoryItems[specialization == "slow-cooking" ? 0 : 1];
+                    Check(inventoryView!.ItemOccurrences!.Single(i => i.OccurrenceId == item.Id).Facts!
+                        .Any(f => f.Key == "equipment-proficiency" && f.Value == "Proficient"),
+                        "earned qualification reaches actual item presentation");
+                }
+                var featureViews = restored.Projection.GrantedFeatures!.Select(f =>
+                    new CharacterFeaturePresentationView(f.Id, f.Name, f.Kind, "established",
+                        f.SourceId, "Class progression", f.AcquisitionLevel)).ToArray();
+                var actionView = NativeActionPresentation.Read(
+                    JsonSerializer.SerializeToNode(restored.Projection.ActionProjection, Wire), featureViews, inventoryView);
+                Check(actionView is not null, "all real specialization actions must be consumable");
+                Check(actionView!.Actions.Count == restored.Projection.ActionProjection!.Actions.Count,
+                    "no authored earned action lost");
                 var magicInput = new NativeMagicClassInput(JsonSerializer.SerializeToNode(primary, Wire)!.AsObject(), null, null);
-                var spellState = magicInput.VerifiedSpellState(saved with { MutationRevision = revision + 1 }, [], accepted, false, receipts);
+                var spellState = magicInput.VerifiedSpellState(saved with { MutationRevision = revision + 1 }, spells, accepted, false, receipts);
                 Check(spellState is not null, "verified method state");
                 var methodState = spellState!.Deserialize<NativeVerifiedSpellState>(Wire)!;
                 Check(methodState.MethodGrants is { Count: 1 } && methodState.MethodGrants[0].SourceId ==
@@ -147,19 +176,72 @@ internal static class NativeClassDecisionProbe
                     revision + 1, catalog.RulesetId, catalog.Fingerprint, "read:" + level, "access", now, now + 120,
                     Acquisition: new NativeSpellAcquisitionContext(actor.ToString("D"), revision + 1,
                         primary, methodState, character.ToString("D")));
-                var magicBytes = JsonSerializer.SerializeToUtf8Bytes(magic, Wire);
-                var magicRequest = new NativeMagicPlanRequest(character, revision + 1, catalog.RulesetId,
-                    catalog.Fingerprint, magic.EventId, magic.Operation,
-                    new(Convert.ToBase64String(magicBytes), Convert.ToHexString(HMACSHA256.HashData(signingKey, magicBytes))));
-                var magicVerified = SignedNativeMagicAuthority.VerifyEvidence(actor, magicRequest, catalog.RulesetId,
-                    catalog.Fingerprint, signingKey, now);
-                Check(magicVerified is not null, "verified casting access evidence");
-                var access = SignedNativeMagicAuthority.Resolve(catalog, magicVerified!) as NativeVerifiedSpellAccessResult;
+                T ResolveMagic<T>(NativeMagicEvidencePayload evidence) where T : class
+                {
+                    var bytes = JsonSerializer.SerializeToUtf8Bytes(evidence, Wire);
+                    var request = new NativeMagicPlanRequest(character, evidence.CharacterRevision, catalog.RulesetId,
+                        catalog.Fingerprint, evidence.EventId, evidence.Operation,
+                        new(Convert.ToBase64String(bytes), Convert.ToHexString(HMACSHA256.HashData(signingKey, bytes))));
+                    var verified = SignedNativeMagicAuthority.VerifyEvidence(actor, request, catalog.RulesetId,
+                        catalog.Fingerprint, signingKey, now);
+                    Check(verified is not null, "verified magic evidence");
+                    return SignedNativeMagicAuthority.Resolve(catalog, verified!) as T
+                        ?? throw new InvalidOperationException("Unexpected magic response");
+                }
+                var access = ResolveMagic<NativeVerifiedSpellAccessResult>(magic);
                 Check(access?.Status == "resolved" && access.ClassRepertoires?.SingleOrDefault(r =>
                     r.OccurrenceId == track)?.Status == "resolved", expression + " spell access at " + level + ": " + access?.Reason);
                 if (specialization == "patisserie" && level == 3)
-                    Check(access!.Opportunities.Count(o => o.GrantSourceId == specializationId) == 2,
-                        "Patisserie bonus opportunities");
+                {
+                    var opportunities = access.Opportunities.Where(o => o.GrantSourceId == specializationId).ToArray();
+                    Check(opportunities.Length == 2, "Patisserie bonus opportunities");
+                    var candidates = access.ClassRepertoires!.Single(r => r.OccurrenceId == track)
+                        .EligibleCandidates.Where(spell => spell.Facts!.Level == 1).Take(2).ToArray();
+                    Check(candidates.Length == 2, "two distinct eligible spells");
+                    var acquisition = magic.Acquisition!;
+                    var persisted = saved with { MutationRevision = revision + 1 };
+                    for (var index = 0; index < opportunities.Length; index++)
+                    {
+                        var opportunity = opportunities[index];
+                        var eventId = "patisserie-spell:" + index;
+                        var command = new NativeSpellAcquisitionCommand(eventId, acquisition.Revision,
+                            opportunity.Id, track, NativeSpellAcquisitionOperation.Acquire, candidates[index].SpellId);
+                        var evidence = magic with { CharacterRevision = acquisition.Revision, EventId = eventId,
+                            Operation = "acquisition", Acquisition = acquisition, AcquisitionCommand = command };
+                        var acquired = ResolveMagic<NativeSpellAcquisitionResult>(evidence);
+                        Check(acquired.Status == "resolved", "Patisserie acquisition: " + acquired.Reason);
+                        var spellReceipt = new CharacterSpellAcquisitionReceipt(eventId, acquisition.Revision,
+                            catalog.Fingerprint, classId, occurrence, opportunity.Id, 3, candidates[index].SpellId,
+                            GrantSourceId: opportunity.GrantSourceId, GrantOccurrenceId: opportunity.GrantOccurrenceId);
+                        var batch = NativeSpellAcquisitionPlanTranslator.Translate(persisted, actor.ToString("D"),
+                            spellReceipt, spells, accepted, JsonSerializer.SerializeToNode(acquired, Wire)!);
+                        Check(batch?.SpellAcquisition?.Receipt == spellReceipt, "external receipt translation");
+                        spells.Add(CharacterSpellAcquisitionReceipt.Decode(spellReceipt.Encode()));
+                        accepted.Add(eventId);
+                        savedInputs.Add(new(Guid.NewGuid(), CharacterRulesInputKinds.KnownSpell,
+                            CharacterNativeMagicKeys.Learned(occurrence, spellReceipt.SpellId!), null, null,
+                            null, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
+                        persisted = persisted with { MutationRevision = acquisition.Revision + 1, RulesInputs = savedInputs.ToArray() };
+                        acquisition = acquisition with { Revision = acquisition.Revision + 1,
+                            Character = acquisition.Character with { LearnedSpellSelections = acquired.NextDecisions },
+                            State = acquired.Next! };
+                        var reload = new NativeMagicClassInput(JsonSerializer.SerializeToNode(acquisition.Character, Wire)!.AsObject(), null, null);
+                        var replay = reload.VerifiedSpellState(persisted, spells, accepted, false, receipts);
+                        Check(replay is not null, "external acquisition receipt reload");
+                        Check(reload.VerifiedSpellState(persisted, spells, accepted, false,
+                            receipts.Where(r => r.ClassLevel != 3).ToArray()) is null,
+                            "external spell without its originating grant must fail closed");
+                        acquisition = acquisition with { State = replay!.Deserialize<NativeVerifiedSpellState>(Wire)! };
+                    }
+                    var after = ResolveMagic<NativeVerifiedSpellAccessResult>(magic with {
+                        CharacterRevision = acquisition.Revision, EventId = "patisserie-after", Acquisition = acquisition });
+                    Check(after.Status == "resolved" && after.Entitlements.Count(e => e.AcquisitionEventId is not null) == 2 &&
+                        !after.Opportunities.Any(o => o.GrantSourceId == specializationId), "extra opportunities consumed exactly once");
+                }
+                if (specialization == "patisserie" && level > 3)
+                    Check(access.Entitlements.Count(e => e.AcquisitionOpportunity?.GrantSourceId == specializationId) == 2 &&
+                        !access.Opportunities.Any(o => o.GrantSourceId == specializationId),
+                        "additional spell entitlement survives later advancement");
                 Check(NativeCharacterOrdinaryCasting.Project(catalog, primary, NativeOrdinaryCastingProfile.SpellPoints)
                     .EffectiveLevel == (level + 1) / 2, "ordinary casting progression");
             }
