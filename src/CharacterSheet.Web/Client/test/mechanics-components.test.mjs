@@ -14,6 +14,7 @@ import {
     renderRecoveryControls,
     renderSavingThrowsCard
 } from "../.test-dist/ui/mechanics-components.js";
+import { renderArmorClassCombatCard } from "../.test-dist/features/defense/defense.js";
 import { prepareFloatingCard, bindFloatingCard, showFloatingCard, restoreFloatingCard } from "../.test-dist/ui/floating-card.js";
 import { ordinaryCheckTargets } from "../.test-dist/features/checks/ordinary-checks.js";
 import { renderChecksAndProceduresPresentation, renderProcedure } from "../.test-dist/ui/procedure-components.js";
@@ -99,7 +100,7 @@ test("saving throw breakdown is progressive disclosure with arbitrary contributi
     assert.match(visibleText(card), /Resistance item/);
 });
 
-test("Armor Class quick card promotes primary AC and keeps touch and flat-footed as subordinate variants", () => {
+test("Armor Class quick card uses the integrated shield with unresolved profiles", () => {
     const rendered = renderArmorClassQuickCard({
         defenses: {
             primaryKey: "defense.ac",
@@ -112,7 +113,10 @@ test("Armor Class quick card promotes primary AC and keeps touch and flat-footed
         }
     });
     assert.equal(rendered.getAttribute("data-armor-class-card"), "true");
-    assert.equal(byClass(rendered, "dd-split-stat").length, 1);
+    assert.equal(byClass(rendered, "dd-ac-shield").length, 1);
+    assert.equal(byClass(rendered, "dd-ac-shield__region").length, 5);
+    assert.equal(byAttribute(rendered, "data-sheet-scaffold-key", "base-armor-class").length, 1);
+    assert.equal(byAttribute(rendered, "data-sheet-scaffold-key", "touch-flat-footed-armor-class").length, 1);
     assert.equal(byAttribute(rendered, "data-mechanic-key", "defense.ac").length, 1);
     assert.equal(byAttribute(rendered, "data-mechanic-key", "defense.ac.touch").length, 1);
     assert.equal(byAttribute(rendered, "data-mechanic-key", "defense.ac.flat-footed").length, 1);
@@ -122,6 +126,58 @@ test("Armor Class quick card promotes primary AC and keeps touch and flat-footed
     assert.match(visibleText(rendered), /18/);
     assert.match(visibleText(rendered), /13/);
     assert.match(visibleText(rendered), /15/);
+});
+
+test("both shield surfaces preserve independent AC values, region placement, details and extra profiles", () => {
+    const mechanics = { defenses: { primaryKey: "ac.normal", values: [
+        mechanical("ac.normal", "Armor Class", "24"),
+        mechanical("ac.touch", "Touch AC", "16"),
+        mechanical("ac.flat-footed", "Flat-Footed AC", "20"),
+        mechanical("ac.touch-flat-footed", "Touch Flat-Footed AC", "12"),
+        mechanical("ac.base", "Base AC", "11", {
+            breakdown: [mechanical("size", "Size adjustment", "+1")]
+        }),
+        mechanical("ac.helpless", "Helpless AC", "8"),
+        mechanical("defense.damage-reduction", "Damage Reduction", "5")
+    ] } };
+    for (const render of [renderArmorClassQuickCard, renderArmorClassCombatCard]) {
+        const card = render(mechanics);
+        const expected = [
+            ["top", "ac.normal", "Full AC 24"],
+            ["left", "ac.touch", "Touch AC 16"],
+            ["right", "ac.flat-footed", "Flat-Footed AC 20"],
+            ["bottom", "ac.touch-flat-footed", "Exposed Touch AC 12"],
+            ["center", "ac.base", "Base AC 11"]
+        ];
+        for (const [position, key, display] of expected) {
+            const region = byClass(card, "dd-ac-shield__region--" + position)[0];
+            assert.equal(region.getAttribute("data-mechanic-key"), key);
+            assert.equal(visibleText(region), display);
+        }
+        assert.match(visibleText(card), /Additional AC profiles/);
+        assert.equal(byAttribute(card, "data-mechanic-key", "ac.helpless").length, 1);
+        assert.doesNotMatch(visibleText(card), /Damage Reduction/);
+        const center = byClass(card, "dd-ac-shield__region--center")[0];
+        byTag(center, "button")[0].dispatchEvent({ type: "click" });
+        assert.equal(byTag(card, "details")[0].open, true);
+        const details = byAttribute(card, "data-ac-detail-key", "ac.base")[0];
+        assert.equal(details.hidden, false);
+        assert.match(visibleText(details), /Size adjustment/);
+        assert.equal(byAttribute(card, "data-ac-detail-key", "ac.normal")[0].hidden, true);
+    }
+    const other = renderDefenseMechanicsCard(mechanics);
+    assert.equal(byAttribute(other, "data-mechanic-key", "ac.base").length, 0);
+    assert.equal(byAttribute(other, "data-mechanic-key", "ac.helpless").length, 0);
+});
+
+test("missing Base AC remains unresolved and cannot consume another AC value", () => {
+    const card = renderArmorClassQuickCard({ defenses: { primaryKey: "ac.touch", values: [
+        mechanical("ac.touch", "Touch AC", "16"),
+        mechanical("ac.touch-flat-footed", "Exposed Touch AC", "12")
+    ] } });
+    assert.equal(visibleText(byClass(card, "dd-ac-shield__region--center")[0]), "Base AC —");
+    assert.equal(visibleText(byClass(card, "dd-ac-shield__region--top")[0]), "Full AC —");
+    assert.equal(visibleText(byClass(card, "dd-ac-shield__region--left")[0]), "Touch AC 16");
 });
 
 test("Defense card excludes the promoted AC trio while retaining other defensive mechanics", () => {
