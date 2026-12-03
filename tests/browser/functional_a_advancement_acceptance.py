@@ -62,7 +62,7 @@ def run_browser():
         step("class")
         page.locator('[data-builder-choice="startingClass"]').get_by_role("button", name="Choose", exact=True).click()
         page.locator('[data-rule-chooser="startingClass"]').get_by_role("button", name="Warlock", exact=True).click()
-        configure = page.get_by_role("button", name="Configure Patron, Pact, and Invocations", exact=True)
+        configure = page.get_by_role("button", name="Configure Class Choices", exact=True)
         expect(configure).to_be_enabled()
         expect(page.get_by_text("Complete the mandatory class configuration.", exact=False)).to_be_visible()
         expect(class_nav).to_have_attribute("data-guided-builder-status", "incomplete")
