@@ -182,8 +182,8 @@ public sealed record NativeMagicClassInput(JsonObject Character, CharacterOrdina
     private static bool ValidGrants(IReadOnlyList<ClassGrant> grants, string decisionId) =>
         grants.Count <= (decisionId == MethodGrantDecision ? 128 : 4096) &&
         grants.Select(g => g.GrantOccurrenceId).Distinct(StringComparer.Ordinal).Count() == grants.Count &&
-        grants.Select(g => (g.SourceId, g.TargetOccurrenceId,
-            decisionId == MethodGrantDecision ? 0 : g.GrantedAtClassLevel)).Distinct().Count() == grants.Count;
+        (decisionId != MethodGrantDecision ||
+         grants.Select(g => (g.SourceId, g.TargetOccurrenceId)).Distinct().Count() == grants.Count);
 
     private static bool AppendGrants(List<ClassGrant> grants, CharacterEarnedClassDecisions decisions,
         string decisionId, string classId, Guid occurrence, int level, JsonArray tracks)

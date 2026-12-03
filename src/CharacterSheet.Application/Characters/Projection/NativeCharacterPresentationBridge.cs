@@ -674,6 +674,7 @@ public static class NativeCharacterPresentationBridge
         // verified response. An absent or rejected authority keeps the
         // unresolved placeholder rather than promoting saved choice strings.
         JsonNode? resourceChange = null;
+        string? classHistoryReview = null;
         if (classDecisionAuthority is not null && decisionPrimary is { } primary &&
             projection["classDecisionTracks"] is JsonArray { Count: 1 } decisionTracks &&
             decisionTracks[0] is JsonObject track &&
@@ -686,6 +687,9 @@ public static class NativeCharacterPresentationBridge
                 primary.CharacterRevision, primary.OriginRevision, primary.RulesetId, primary.Fingerprint,
                 decisionClass, decisionOccurrence, decisionOccurrence, decisionLevel, primary.Primary,
                 new Dictionary<string, string>(), "project", resourceAction), cancellationToken);
+            if (ReadText(envelope?["result"], "status") is { } decisionStatus &&
+                decisionStatus.EndsWith("-history-review-required", StringComparison.Ordinal))
+                classHistoryReview = decisionStatus;
             if (ReadText(envelope?["result"], "status") == "resolved" &&
                 envelope?["result"]?["projection"] is JsonObject restored &&
                 ReadText(restored, "rulesetId") == rulesetId &&
@@ -1159,6 +1163,14 @@ public static class NativeCharacterPresentationBridge
         // Native class configuration is independent of unrelated partial mechanics.
         // Forward the evaluator's requirements, not the presence of a class ID.
         var configuration = ReadNativeClassConfiguration(projection, nativeChoices.HasUnmappedChoices);
+        if (classHistoryReview is not null)
+            configuration = configuration with
+            {
+                Status = "unavailable",
+                Issues = configuration.Issues.Concat(new[] {
+                    "Historical class decisions require review. Existing advancement receipts are unchanged. (" +
+                    classHistoryReview + ")" }).ToArray()
+            };
         if (configuration.Status is "resolved" or "incomplete")
         {
             // The projection alone does not check every option prerequisite.
@@ -1269,6 +1281,7 @@ public static class NativeCharacterPresentationBridge
             NativeClassConfiguration: configuration,
             UnavailableChecks: unavailableChecks);
         var diagnosticCodes = new List<string>();
+        if (classHistoryReview is not null) diagnosticCodes.Add("class:" + classHistoryReview);
         if (spellPreviewIssue is not null) diagnosticCodes.Add("spellcasting:" + spellPreviewIssue);
         if (originCatalogChanged) diagnosticCodes.Add("ruleset-fingerprint-mismatch:origin");
         if (hasCommittedOrigin && coverage is null) diagnosticCodes.Add("unverified-authority:origin-coverage");
