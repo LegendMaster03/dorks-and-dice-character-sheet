@@ -44,6 +44,27 @@ public sealed class NativeActionPresentationTests
         Assert.Null(NativeActionPresentation.Read(node, grants, null));
     }
 
+    [Theory]
+    [InlineData("artistic-specialization")]
+    [InlineData("artistic-specialization-feature")]
+    [InlineData("future-class-feature")]
+    public void EarnedFeatureActionsAreNotRestrictedByCategory(string kind)
+    {
+        var node = JsonNode.Parse("""
+            {"status":"partial","actions":[
+            {"actionKey":"feature:feature.future:use","displayName":"Use","kind":"activity",
+            "state":"partial","sourceConceptKey":"feature.future","limitedUse":false,"unresolvedReason":"Manual"},
+            {"actionKey":"feature:feature.rite","displayName":"Rite","kind":"activity",
+            "state":"partial","sourceConceptKey":"feature.rite","limitedUse":true,"unresolvedReason":"Ledger unavailable"}]}
+            """);
+        CharacterFeaturePresentationView[] grants = [
+            new("feature.future", "Future", kind, "established"),
+            new("feature.rite", "Rite", "classFeature", "established")];
+        Assert.Equal(2, NativeActionPresentation.Read(node, grants, null)!.Actions.Count);
+        Assert.Null(NativeActionPresentation.Read(node, [grants[1]], null));
+        Assert.Null(NativeActionPresentation.Read(node, [grants[0] with { State = "unresolved" }, grants[1]], null));
+    }
+
     [Fact]
     public void WeaponCandidatesMustMatchSavedOccurrenceAndVerifiedClassification()
     {

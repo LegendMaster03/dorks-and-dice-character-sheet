@@ -69,7 +69,6 @@ public static class NativeActionPresentation
                     key[(featureKey.Length + 1)..].All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '.');
                 if ((!single && !multi) || grants?[source].Any(feature =>
                     feature.State == "established" &&
-                    feature.Kind is ("classFeature" or "subclassFeature" or "artistic-expression" or "artistic-technique") &&
                     (!single || feature.Label == name)) != true)
                     return null;
                 sourceLabel = "Native Class feature";

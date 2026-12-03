@@ -1,6 +1,6 @@
 # Generic native class projection consumer
 
-Core candidate: `a2d49e3423ef8222a0e6ec645e8faf2f38612899`. The exact-pin cross-repository workflow exercises the native contract, signed class decisions, and magic execution probes on this branch.
+Core candidate: `795e25b37eaedbe9d194796b6a969c63babe67e8`. The exact-pin cross-repository workflow exercises the native contract, signed class decisions, and magic execution probes on this branch.
 
 The existing feature presentation reads authoritative earned feature identities without a kind allowlist. Optional class occurrence, parent feature, decision ID and decision acquisition level metadata remain attached to the presentation; the client orders earned features by ancestry without knowing Bard specialization IDs. Parent identity is occurrence-scoped and cycles/dangling parent relationships are not accepted. Advancement review reads the final authoritative class decision projection when available.
 
@@ -14,3 +14,10 @@ Spell state replays `spell-acquisition-grants` and `casting-method-grant` from v
 - The expanded signed probe enumerates all ten Specializations over levels 1–20. It is not database/browser acceptance. Independent persistence, advancement preview, equipment, Warlock and future-class fixture acceptance remain required.
 
 No change to class balance, progression milestones, main branches, or deployment.
+
+
+## Equipment and action integration increment
+
+Core now projects per-item binary equipment coverage from the verified earned-feature set. A positive weapon/armor/shield result is valid even with incomplete source composition; missing coverage is unresolved, never nonproficient. Tool replacement remains dependent on whole-character composition. The independently authorized training endpoint can attach complete equipment coverage to its inventory result. The ordinary Sheet reads the per-item result and provenance without calculating group membership or attack/defense modifiers. A remaining gap is establishing complete independent sources in the ordinary owner-held path.
+
+The native action presenter and Sheet no longer depend on a feature-category allowlist; a candidate must still be authored and earned, and a partial candidate is never execution authorization.
