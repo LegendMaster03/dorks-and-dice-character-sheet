@@ -598,10 +598,12 @@ public sealed class CharacterAdvancementService(
                     var status = Text(outcome, "status");
                     if (advancing && target && outcome?["choices"] is JsonArray offered)
                         displayChoices.AddRange(NativeClassDecisionPlanning.ReadChoices(decisionClass, offered, chosen));
-                    if (status == "resolved" && (advancing ? outcome?["plan"] is JsonObject
-                        : outcome?["projection"] is JsonObject restored &&
-                            restored["requiredChoices"] is JsonArray remaining &&
-                            decisionKeys.All(k => !remaining.Any(r => r?.GetValue<string>() == k?.GetValue<string>()))))
+                    if (status == "resolved" && (!advancing || outcome?["plan"] is JsonObject) &&
+                        outcome?["projection"] is JsonObject restored &&
+                        Text(restored, "rulesetId") == rulesetId && Text(restored, "fingerprint") == fingerprint &&
+                        ReadInt(restored, "contractVersion") == 1 &&
+                        restored["requiredChoices"] is JsonArray remaining &&
+                        decisionKeys.All(k => !remaining.Any(r => r?.GetValue<string>() == k?.GetValue<string>())))
                     {
                         foreach (var key in decisionKeys)
                             if (key?.GetValue<string>() is { Length: > 0 } name) resolvedDecisionKeys.Add(name);
