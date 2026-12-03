@@ -125,7 +125,8 @@ def run_browser():
 
             access = verify_level(1)
             # Acquire a genuine offered spell and verify the persisted decision.
-            offered = next((o for o in access.get("opportunities", []) if o["operation"] == 0 and o["candidates"]), None)
+            offered = next((o for o in access.get("opportunities", []) if o["operation"] == 0 and o["candidates"]
+                            and (expression or o["category"] != 0)), None)
             assert offered is not None, (label, access)
             spell = offered["candidates"][0]["spellId"]
             request(page, label + "-acquire-first-spell", api + "/state/magic/acquisition", "POST",
@@ -136,6 +137,11 @@ def run_browser():
             access = request(page, label + "-spell-reload", api + "/state/magic/access")
             event(label + "-spell-persisted", any(e["spellId"] == spell and e["acquisitionEventId"]
                   for e in access.get("entitlements", [])))
+            if expression is None:
+                event("warlock-independent-pact-payment-route", any(
+                    e["spellId"] == spell and e["paymentRoute"] == "pact-magic"
+                    for e in access.get("entitlements", [])), access.get("entitlements"))
+
             for level in range(2, 21):
                 body = {"classAdvancementEntryId": entry, "expectedClassLevel": level - 1,
                         "hitDieValue": 5, "selectedOptions": {}}
