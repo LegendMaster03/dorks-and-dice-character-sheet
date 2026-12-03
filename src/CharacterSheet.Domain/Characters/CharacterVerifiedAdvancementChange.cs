@@ -7,7 +7,8 @@ public sealed record CharacterVerifiedAdvancementChange(string EventId, Guid Occ
     string ClassId, int PreviousLevel, int NextLevel, int HitDieValue,
     IReadOnlyDictionary<string, string> SelectedOptions,
     CharacterOrdinaryCastingState? ExpectedOrdinary, string? Fingerprint = null,
-    CharacterEarnedClassDecisions? Decisions = null)
+    CharacterEarnedClassDecisions? Decisions = null,
+    bool FinalizeStartingLevel = false)
 {
     public CharacterEarnedClassLevelReceipt Receipt(long revision) =>
         new(EventId, revision, Fingerprint ?? throw new InvalidOperationException("Earned level catalog is unavailable."),
@@ -30,6 +31,9 @@ public sealed record CharacterVerifiedAdvancementChange(string EventId, Guid Occ
                 string.IsNullOrWhiteSpace(p.Value) || p.Value.Length > 160 ||
                 p.Value != p.Value.Trim() || p.Value.Any(char.IsControl)))
             throw new ArgumentException("Invalid verified class advancement change.");
+        if (FinalizeStartingLevel && (PreviousLevel != 0 || NextLevel != 1 ||
+            Fingerprint is null || ExpectedOrdinary is not null))
+            throw new ArgumentException("Starting class finalization requires an exact first-level receipt.");
         ExpectedOrdinary?.Encode();
         if (Decisions is not null && Fingerprint is null)
             throw new ArgumentException("Resolved class decisions require earned level catalog evidence.");

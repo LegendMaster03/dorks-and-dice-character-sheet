@@ -108,6 +108,28 @@ public static class NativeClassDecisionPlanning
         return saved;
     }
 
+    public static CharacterStateView WithOrdinaryOptions(CharacterStateView state,
+        IReadOnlyDictionary<string, string> options)
+    {
+        var inputs = (state.RulesInputs ?? []).Where(row => row.Kind != CharacterRulesInputKinds.Choice ||
+            !options.ContainsKey(row.Key)).ToList();
+        inputs.AddRange(options.Select(pair => new CharacterRulesInputStateView(Guid.Empty,
+            CharacterRulesInputKinds.Choice, pair.Key, null, null, pair.Value, default, default)));
+        return state with { RulesInputs = inputs };
+    }
+
+    public static bool InitialTrainingReady(NativeClassDecisionPrimarySnapshot primary)
+    {
+        var projection = primary.TrainingProjection;
+        return primary.OriginRevision > 0 && primary.TrainingSourcesComplete &&
+            projection?["classSkillChoices"] is JsonArray classes &&
+            projection["skillDuplicateChoices"] is JsonArray duplicates &&
+            classes.Concat(duplicates).All(choice => choice?["status"]?.GetValue<string>() == "resolved") &&
+            projection["issues"] is JsonArray issues &&
+            !issues.Any(issue => issue?["code"]?.GetValue<string>() is "hit-point-history-incomplete" or
+                "hit-point-input-required" or "class-derived-results-withheld");
+    }
+
     public static Guid ProposedOccurrence(CharacterBuildView build, string classId)
     {
         // Request-local stable identity for review/apply of a new track, not

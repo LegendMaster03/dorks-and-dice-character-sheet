@@ -87,7 +87,9 @@ public sealed class CharacterAdvancementService(
     TimeProvider timeProvider,
     INativeMagicAdvancementAuthority? magicAdvancement = null,
     INativeClassDecisionAuthority? classDecisionAuthority = null,
-    CharacterPresentationService? presentation = null)
+    CharacterPresentationService? presentation = null,
+    INativeMagicEstablishmentVerifier? initialMagic = null,
+    ICharacterStateStore? receiptStore = null)
 {
     public async Task<CharacterAdvancementPreviewResult> PreviewAsync(
         Guid characterId,
@@ -148,6 +150,66 @@ public sealed class CharacterAdvancementService(
             if (saved.View is not { ReadOnly: false } state)
                 return new(CharacterAdvancementAccessStatus.ProjectionUnavailable, preview.Plan);
             var managed = (state.RulesInputs ?? []).Any(r => CharacterNativeMagicKeys.IsManaged(r.Key));
+            if (request.ConfigureCurrentLevel && preview.Plan.StartingClass && preview.Plan.CurrentClassLevel == 1 &&
+                !managed && initialMagic is { IsConfigured: true } && receiptStore is not null && presentation is not null)
+            {
+                var build = await buildService.GetAsync(characterId, cancellationToken);
+                var root = await buildStore.GetAsync(characterId, cancellationToken);
+                var earned = await receiptStore.GetEarnedClassLevelReceiptsAsync(characterId, cancellationToken);
+                if (root?.CreationCandidate == true && root.MutationRevision == state.MutationRevision &&
+                    build.View is { ReadOnly: false } current && current.MutationRevision == state.MutationRevision &&
+                    current.ProgressionEntries.Count == 1 && earned.Count == 0)
+                {
+                    var exact = await BuildPlanAsync(current, state, request, cancellationToken);
+                    if (!exact.CanApply)
+                        return new(CharacterAdvancementAccessStatus.InvalidRequest, exact,
+                            Message: "Native starting class review changed.");
+                    var primary = (await presentation.GetAsync(characterId, cancellationToken)).DecisionPrimary;
+                    if (primary is not null && primary.CharacterRevision == state.MutationRevision &&
+                        primary.Fingerprint == exact.NativeFingerprint &&
+                        NativeClassDecisionPlanning.InitialTrainingReady(primary) &&
+                        state.HitPointGains is { Count: 1 } gains &&
+                        gains[0].AdvancementOccurrenceId == exact.ClassAdvancementEntryId &&
+                        gains[0].ClassLevel == 1 && gains[0].HitDieValue > 0)
+                    {
+                        var ordinary = NativeClassDecisionPlanning.OrdinaryOptions(request.SelectedOptions);
+                        var proposed = NativeClassDecisionPlanning.WithOrdinaryOptions(state, ordinary);
+                        var decisions = exact.ClassDecisionResponse is { } response
+                            ? NativeMagicAdvancementTranslator.ReadClassDecisions(response, state,
+                                exact with { CurrentClassLevel = 0 }, exact.ClassAdvancementEntryId, primary.Fingerprint)
+                            : null;
+                        if (exact.RequiresResolvedDecisions && decisions is null)
+                            return new(CharacterAdvancementAccessStatus.InvalidRequest, exact,
+                                Message: "Starting class decision plan is unresolved.");
+                        var initialRequest = new CharacterEstablishmentRequest(Guid.NewGuid(),
+                            primary.CharacterRevision, primary.OriginRevision, null, primary.RulesetId, primary.Fingerprint);
+                        var initial = await initialMagic.PlanInitialWithDecisionsAsync(characterId,
+                            initialRequest, proposed, decisions, cancellationToken);
+                        if (initial is null || !initial.Matches(characterId, initialRequest) ||
+                            initial.EarnedLevel.OccurrenceId != exact.ClassAdvancementEntryId ||
+                            initial.EarnedLevel.ClassId != exact.ClassConceptKey ||
+                            initial.EarnedLevel.Decisions?.ExpectedOriginRevision != decisions?.ExpectedOriginRevision)
+                            return new(CharacterAdvancementAccessStatus.ProjectionUnavailable, exact,
+                                Message: "Verified starting class entitlement is unavailable.");
+                        var change = new CharacterVerifiedAdvancementChange(initial.EarnedLevel.EventId,
+                            initial.EarnedLevel.OccurrenceId, initial.EarnedLevel.ClassId, 0, 1,
+                            gains[0].HitDieValue, ordinary, null, primary.Fingerprint, decisions,
+                            FinalizeStartingLevel: true);
+                        var batch = new CharacterVerifiedIntegerBatch(primary.CharacterRevision,
+                            [change.EventId], [], ExpectedOriginRevision: primary.OriginRevision,
+                            OrdinaryCasting: initial.InitialOrdinary is { } casting ? new(null, casting) : null,
+                            Advancement: change);
+                        var committed = await stateService.CommitVerifiedIntegerBatchAsync(characterId, batch, cancellationToken);
+                        if (committed.Status != CharacterStateAccessStatus.Ready)
+                            return new(MapStateAccess(committed.Status) ?? CharacterAdvancementAccessStatus.ProjectionUnavailable, exact);
+                        var updated = await buildService.GetAsync(characterId, cancellationToken);
+                        return updated.Status == CharacterBuildAccessStatus.Ready && updated.View is not null
+                            ? new(CharacterAdvancementAccessStatus.Ready,
+                                exact with { Status = "applied", CanApply = false }, updated.View)
+                            : new(MapBuildAccess(updated.Status) ?? CharacterAdvancementAccessStatus.ProjectionUnavailable, exact);
+                    }
+                }
+            }
             if (magicAdvancement is { IsConfigured: true } && !request.ConfigureCurrentLevel)
             {
                 var build = await buildService.GetAsync(characterId, cancellationToken);
@@ -500,7 +562,9 @@ public sealed class CharacterAdvancementService(
                     var root = target && request.ConfigureCurrentLevel
                         ? await buildStore.GetAsync(build.CharacterId, cancellationToken) : null;
                     var draft = target && request.ConfigureCurrentLevel && currentLevel == 1 &&
-                        root?.CreationCandidate == true && root.MutationRevision == build.MutationRevision;
+                        root?.CreationCandidate == true && root.MutationRevision == build.MutationRevision &&
+                        (receiptStore is null || !(await receiptStore.GetEarnedClassLevelReceiptsAsync(
+                            build.CharacterId, cancellationToken)).Any(r => r.OccurrenceId == currentTrack?.Id));
                     var advancing = target && (!request.ConfigureCurrentLevel || draft);
                     var id = currentTrack?.Id ?? NativeClassDecisionPlanning.ProposedOccurrence(build, decisionClass);
                     if (target)

@@ -392,7 +392,7 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
                 (await dbContext.CharacterRulesInputs.AsNoTracking().AnyAsync(r =>
                     r.CharacterId == characterId && r.Key.StartsWith("native-magic."), cancellationToken) ||
                  (await dbContext.Database.SqlQuery<int>(
-                    $"""SELECT 1 AS "Value" FROM character_verified_state_events WHERE "CharacterId" = {characterId} AND "SpellAcquisition" IS NOT NULL LIMIT 1""")
+                    $"""SELECT 1 AS "Value" FROM character_verified_state_events WHERE "CharacterId" = {characterId} AND ("SpellAcquisition" IS NOT NULL OR "EarnedClassLevel" IS NOT NULL) LIMIT 1""")
                     .ToArrayAsync(cancellationToken)).Length > 0))
                 throw new InvalidOperationException("Managed spellcasting requires a verified progression transition.");
             return transaction;
