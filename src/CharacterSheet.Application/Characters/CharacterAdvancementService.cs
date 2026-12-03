@@ -154,9 +154,9 @@ public sealed class CharacterAdvancementService(
                 !managed && initialMagic is { IsConfigured: true } && receiptStore is not null && presentation is not null)
             {
                 var build = await buildService.GetAsync(characterId, cancellationToken);
-                var root = await buildStore.GetAsync(characterId, cancellationToken);
+                var startingRoot = await buildStore.GetAsync(characterId, cancellationToken);
                 var earned = await receiptStore.GetEarnedClassLevelReceiptsAsync(characterId, cancellationToken);
-                if (root?.CreationCandidate == true && root.MutationRevision == state.MutationRevision &&
+                if (startingRoot?.CreationCandidate == true && startingRoot.MutationRevision == state.MutationRevision &&
                     build.View is { ReadOnly: false } current && current.MutationRevision == state.MutationRevision &&
                     current.ProgressionEntries.Count == 1 && earned.Count == 0)
                 {
@@ -748,6 +748,17 @@ public sealed class CharacterAdvancementService(
             }
         }
 
+        // Newly created starting tracks must earn their first level before
+        // verified advancement. Historical characters and deployments without
+        // the configured native authority retain their existing path.
+        if (!request.ConfigureCurrentLevel && classes.Length == 1 && classes[0].Level == 1 &&
+            initialMagic is { IsConfigured: true } && receiptStore is not null &&
+            (await buildStore.GetAsync(build.CharacterId, cancellationToken))?.CreationCandidate == true &&
+            (await receiptStore.GetEarnedClassLevelReceiptsAsync(build.CharacterId, cancellationToken)).Count == 0)
+            blockers.Add(new RulesCoreCharacterProjectionConflictView(
+                "starting-class-not-earned", "native-choice",
+                "Complete Origin, starting training, and the level-one Hit Die, then save the starting Class choices.", [],
+                [classes[0].RuleConceptKey]));
         if (!request.ConfigureCurrentLevel && request.HitDieValue is null)
             blockers.Add(new RulesCoreCharacterProjectionConflictView(
                 "hit-point-gain", "character-input",
