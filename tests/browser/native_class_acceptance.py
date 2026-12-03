@@ -138,6 +138,19 @@ def run_browser():
             event(label + "-spell-persisted", any(e["spellId"] == spell and e["acquisitionEventId"]
                   for e in access.get("entitlements", [])))
             if expression is None:
+                event("warlock-fixed-eldritch-blast", any(
+                    e["spellId"] == "spell.eldritch-blast" and e["paymentRoute"] == "at-will"
+                    and e["acquisitionEventId"] is None for e in access.get("entitlements", [])))
+                # Exercise the existing table-adjudicated independent resource
+                # transition; this is not an automated cast or effect.
+                request(page, "warlock-pact-current", api + "/state/rules-inputs", "PUT",
+                        {"kind": "resource", "key": "resource.pact-magic", "integerValue": 1})
+                spent = request(page, "warlock-pact-spend", api + "/state/resources/resolve", "POST",
+                                {"resourceId": "resource.pact-magic", "spend": 1})
+                event("warlock-pact-spent", spent["resolution"]["current"] == 0)
+                recovered = request(page, "warlock-pact-recover", api + "/state/resources/resolve", "POST",
+                                    {"resourceId": "resource.pact-magic", "rest": "short-rest"})
+                event("warlock-pact-recovered", recovered["resolution"]["current"] == 1)
                 event("warlock-independent-pact-payment-route", any(
                     e["spellId"] == spell and e["paymentRoute"] == "pact-magic"
                     for e in access.get("entitlements", [])), access.get("entitlements"))
