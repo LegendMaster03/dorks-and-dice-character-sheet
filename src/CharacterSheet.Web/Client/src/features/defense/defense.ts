@@ -19,11 +19,11 @@ import {
 } from "../../core/mechanics/mechanic-value.js";
 
 export const ARMOR_CLASS_SCAFFOLD: readonly MechanicalScaffoldSlot[] = [
-    { id: "armor-class", label: "Armor Class", keys: ["ac.normal", "ac.full", "defense.ac", "defense.ac.total"], labels: ["Armor Class", "AC"] },
+    { id: "armor-class", label: "Armor Class", keys: ["ac.normal", "defense.ac", "defense.ac.total"], labels: ["Armor Class", "AC", "Full AC"] },
     { id: "touch-armor-class", label: "Touch Armor Class", keys: ["ac.touch", "defense.ac.touch"], labels: ["Touch", "Touch AC"] },
     { id: "flat-footed-armor-class", label: "Flat-Footed Armor Class", keys: ["ac.flat-footed", "defense.ac.flat-footed"], labels: ["Flat-Footed", "Flat-Footed AC"] },
     { id: "touch-flat-footed-armor-class", label: "Exposed Touch AC",
-        keys: ["ac.touch-flat-footed", "ac.exposed-touch", "defense.ac.touch-flat-footed"], labels: ["Touch Flat-Footed AC", "Touch Flat-Footed Armor Class"] },
+        keys: ["ac.touch-flat-footed", "defense.ac.touch-flat-footed"], labels: ["Touch Flat-Footed AC", "Touch Flat-Footed Armor Class"] },
     { id: "base-armor-class", label: "Base AC", keys: ["ac.base", "defense.ac.base"], labels: ["Base Armor Class"] }
 ];
 
@@ -50,24 +50,16 @@ export function renderArmorClassCombatCard(
 }
 
 // Geometry is separate from the accessible HTML controls and authoritative values.
-function renderShieldOutline(): SVGSVGElement {
-    const ns = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("viewBox", "0 0 300 250");
-    svg.setAttribute("class", "dd-ac-shield__outline");
-    svg.setAttribute("aria-hidden", "true");
-    const path = (geometry: string, className: string): SVGPathElement => {
-        const node = document.createElementNS(ns, "path");
-        node.setAttribute("d", geometry);
-        node.setAttribute("class", className);
-        return node;
-    };
-    svg.append(
-        path("M150 5 L294 40 L294 83 Q294 172 150 245 Q6 172 6 83 L6 40 Z", "dd-ac-shield__outer"),
-        path("M22 36 L112 108 M278 36 L188 108 M112 149 L48 184 M188 149 L252 184", "dd-ac-shield__division"),
-        path("M150 87 L195 104 L195 134 Q195 160 150 182 Q105 160 105 134 L105 104 Z", "dd-ac-shield__center")
-    );
-    return svg;
+function renderShieldOutline(): HTMLElement {
+    const outline = createElement("div", "dd-ac-shield__outline");
+    outline.setAttribute("aria-hidden", "true");
+    // Static geometry only; no user data is interpolated into this markup.
+    outline.innerHTML = `<svg viewBox="0 0 300 250" width="100%" height="100%" focusable="false" aria-hidden="true">
+        <path class="dd-ac-shield__outer" d="M150 5 L294 40 L294 83 Q294 172 150 245 Q6 172 6 83 L6 40 Z"/>
+        <path class="dd-ac-shield__division" d="M22 36 L112 108 M278 36 L188 108 M112 149 L48 184 M188 149 L252 184"/>
+        <path class="dd-ac-shield__center" d="M150 87 L195 104 L195 134 Q195 160 150 182 Q105 160 105 134 L105 104 Z"/>
+    </svg>`;
+    return outline;
 }
 
 const SHIELD_REGIONS = [
@@ -92,7 +84,7 @@ function renderArmorClassCard(
     const shield = createElement("div", "dd-ac-shield");
     shield.append(renderShieldOutline());
     const disclosure = createElement("details", "dd-combat-ac__details");
-    disclosure.append(createElement("summary", "dd-combat-ac__details-toggle", "AC details"));
+    disclosure.append(createElement("summary", "dd-combat-ac__details-toggle", "AC Details"));
     const body = createElement("div", "dd-combat-ac__details-body");
     const sections: HTMLElement[] = [];
 
