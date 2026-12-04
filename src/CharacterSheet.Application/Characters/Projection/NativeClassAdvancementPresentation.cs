@@ -4,7 +4,7 @@ namespace CharacterSheet.Application.Characters;
 
 /// <summary>Presentation-only summary of the final Core projection. A newly
 /// acquired grant is not itself a committed inventory, spell or resource change.</summary>
-internal static class NativeClassAdvancementPresentation
+public static class NativeClassAdvancementPresentation
 {
     public static IReadOnlyList<CharacterAdvancementChangeView> ReadChanges(JsonNode projection,
         string classId, string occurrenceId, int level)

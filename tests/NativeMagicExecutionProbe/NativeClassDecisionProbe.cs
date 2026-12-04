@@ -168,6 +168,20 @@ internal static class NativeClassDecisionProbe
                     Check(restored.Projection.EarnedClassEquipment?.Qualifications.Any(q => q.QualificationId == qualification &&
                         q.Provenance.Any(p => p.SourceId == specializationId)) == true, "earned equipment qualification");
                 }
+                var preview = NativeClassAdvancementPresentation.ReadChanges(
+                    JsonSerializer.SerializeToNode(result.Projection, Wire)!, classId, track, level);
+                if (level == 3)
+                {
+                    Check(preview.Any(change => change.Kind == "resulting-feature" &&
+                        change.Label == specializationGrant!.Name), "authoritative specialization advancement preview");
+                    Check(preview.Any(change => change.Kind == "resulting-equipment-proficiency") ==
+                        (specialization is "slow-cooking" or "fast-food"), "authoritative equipment grant advancement preview");
+                    Check(preview.Any(change => change.Kind == "resulting-spell-acquisition") ==
+                        (specialization == "patisserie"), "authoritative spell grant advancement preview");
+                }
+                if (level == 6)
+                    Check(improvements.All(f => preview.Any(change => change.Kind == "resulting-feature" &&
+                        change.Label == f.Name)), "authoritative improvement advancement preview");
                 var inventoryView = NativeInventoryPresentation.Read(
                     JsonSerializer.SerializeToNode(restored.Projection.Inventory, Wire), inventoryItems);
                 Check(inventoryView is not null, "real native inventory consumer");

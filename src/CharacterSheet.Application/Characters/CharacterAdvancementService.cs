@@ -629,8 +629,11 @@ public sealed class CharacterAdvancementService(
             }
             // These are resulting native grants and capacities, not a second
             // mechanical calculation or a mutation of the current resource balance.
+            var previewOccurrence = selected?.Id.ToString("D") ??
+                (ReferenceEquals(effectiveProjection, projected) ? "prospective-class" :
+                    (proposedOccurrence ?? NativeClassDecisionPlanning.ProposedOccurrence(build, classId)).ToString("D"));
             changes.AddRange(NativeClassAdvancementPresentation.ReadChanges(effectiveProjection,
-                classId, (proposedOccurrence ?? selected?.Id)?.ToString("D") ?? "prospective-class", targetLevel));
+                classId, previewOccurrence, targetLevel));
             if (suppliedDecisions.Count > 0 && (!requiresResolvedDecisions ||
                 request.ConfigureCurrentLevel && !draftDecisionConfiguration))
                 blockers.Add(new RulesCoreCharacterProjectionConflictView(
