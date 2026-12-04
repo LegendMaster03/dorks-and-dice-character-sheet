@@ -1944,7 +1944,7 @@ button.dd-inspiration__indicator[aria-pressed="true"] {
 .dd-ac-shield__rim,
 .dd-ac-shield__center-rim {
     fill: none;
-    stroke: color-mix(in srgb, var(--dd-sheet-accent) 60%, #7de7ff);
+    stroke: color-mix(in srgb, var(--dd-sheet-accent) 60%, var(--dd-sheet-accent-border));
     stroke-width: 1.4;
     stroke-linejoin: round;
 }
