@@ -52,6 +52,7 @@ class FakeElement {
         return [];
     }
     hidePopover() { this.popoverOpen = false; }
+    focus() { this.focused = true; }
     addEventListener(type, callback) {
         this.listeners.set(type, [...(this.listeners.get(type) ?? []), callback]);
     }
@@ -235,6 +236,50 @@ test("shield details are independently accessible, close and restore all profile
     disclosure.dispatchEvent({ type: "toggle" });
     assert.equal(button.getAttribute("aria-expanded"), "true");
     assert.ok(regions.every(region => byTag(region, "button")[0].getAttribute("aria-expanded") === "true"));
+    const shield = byClass(card, "dd-ac-shield")[0];
+    assert.equal(shield.getAttribute("data-ac-selected"), "none");
+    assert.ok(regions.every(region => byTag(region, "button")[0].getAttribute("aria-pressed") === "false"));
+    const touch = byClass(card, "dd-ac-shield__region--left")[0];
+    const touchButton = byTag(touch, "button")[0];
+    touchButton.dispatchEvent({ type: "click" });
+    assert.equal(shield.getAttribute("data-ac-selected"), "left");
+    assert.equal(touchButton.getAttribute("aria-pressed"), "true");
+    assert.equal(button.getAttribute("aria-pressed"), "false");
+    button.dispatchEvent({ type: "click" });
+    assert.equal(shield.getAttribute("data-ac-selected"), "center");
+    assert.equal(button.getAttribute("aria-pressed"), "true");
+    assert.equal(touchButton.getAttribute("aria-pressed"), "false");
+    byTag(disclosure, "summary")[0].dispatchEvent({ type: "click" });
+    disclosure.open = false;
+    disclosure.dispatchEvent({ type: "toggle" });
+    assert.equal(shield.getAttribute("data-ac-selected"), "none");
+    assert.ok(regions.every(region => byTag(region, "button")[0].getAttribute("aria-pressed") === "false"));
+});
+
+test("each shield segment is an independent SVG hit area for the same accessible control", () => {
+    for (const render of [renderArmorClassQuickCard, renderArmorClassCombatCard]) {
+        const card = render(null);
+        const shield = byClass(card, "dd-ac-shield")[0];
+        const outline = byClass(card, "dd-ac-shield__outline")[0];
+        const disclosure = byTag(card, "details")[0];
+        const positions = ["top", "left", "right", "bottom", "center"];
+        assert.deepEqual([...outline.innerHTML.matchAll(/data-ac-segment="([^"]+)"/g)].map(match => match[1]), positions);
+        for (const position of positions) {
+            const path = new FakeElement("path");
+            path.setAttribute("data-ac-segment", position);
+            outline.dispatchEvent({ type: "click", target: path });
+            assert.equal(shield.getAttribute("data-ac-selected"), position);
+            assert.equal(disclosure.open, true);
+            const selected = byTag(byClass(card, "dd-ac-shield__region--" + position)[0], "button")[0];
+            assert.equal(selected.focused, true);
+            assert.deepEqual(byAttribute(shield, "aria-pressed", "true"), [selected]);
+        }
+        const path = new FakeElement("path");
+        path.setAttribute("data-ac-segment", "center");
+        outline.dispatchEvent({ type: "click", target: path });
+        assert.equal(disclosure.open, false);
+        assert.equal(shield.getAttribute("data-ac-selected"), "none");
+    }
 });
 
 test("Defense card excludes the promoted AC trio while retaining other defensive mechanics", () => {
