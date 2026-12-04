@@ -73,3 +73,8 @@ The existing ordinary equipment choice path now handles counted qualifications g
 The execution-dependency/provenance-only pair (Core 9d4ac35 / Sheet 0dd3602) passed exact Core validation and the complete native-contract job in run 47296495630. The next feature-choice iteration exposed a local identifier shadowing compile defect in the resolver, corrected in Core c21164b. Feature-owned choices now use the same already validated earned feature descriptors as action presentation, rather than raw projected feature rows. Final exact-pair CI remains required.
 
 Core main advanced to e548918 with reference-only Pact summaries and class reference response metadata; integrated into the Core feature branch at 92b0c1e, preserving the implementation and both histories. Revalidation is pinned to that merged feature revision.
+
+
+### Authenticated spell grant presentation and browser coverage
+
+Verified access now exposes an additional acquisition opportunity's source and occurrence, and the active learned spell's acquisition receipt provenance separately from casting entitlement identity. The same generic fields drive the UI; no specialization-specific presentation is needed. The isolated native class browser fixture exercises an explicit specialization for each expression, level-3 and level-6 milestones, two Patisserie acquisitions and persisted provenance to level 20, and existing Warlock progression. The integrated workflow pins this branch to the current Core candidate rather than the older general-purpose pin. These new browser assertions require CI validation; the earlier passing browser runs were against their own older Core pins.
