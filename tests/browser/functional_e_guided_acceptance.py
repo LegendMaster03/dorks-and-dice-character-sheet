@@ -384,6 +384,45 @@ def run_browser():
         page.locator('.dd-sheet-header__name').click()
         expect(skill).not_to_have_attribute("open", "")
         event("compact-advancement-and-exclusive-training-disclosures", True)
+        # The V3 combat band is measured on the rendered sheet, not the viewport
+        # alone. Verify desktop density, preserved hit areas and narrow reflow.
+        original_viewport = page.viewport_size
+        page.set_viewport_size({"width": 1800, "height": 1000})
+        band = page.locator(".dd-combat-band")
+        expect(band).to_be_visible()
+        desktop = band.evaluate("""el => {
+            const rect = node => {
+                const r = node.getBoundingClientRect();
+                return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right };
+            };
+            const shield = el.querySelector('.dd-ac-shield');
+            return { band: rect(el), cards: Array.from(el.children, rect),
+                shield: rect(shield), rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
+                segments: shield.querySelectorAll('[data-ac-segment]').length,
+                controls: shield.querySelectorAll('.dd-ac-shield__control').length };
+        }""")
+        assert desktop["band"]["width"] >= 28 * desktop["rem"], desktop
+        assert len(desktop["cards"]) == 4, desktop
+        assert max(c["y"] for c in desktop["cards"]) - min(c["y"] for c in desktop["cards"]) <= 1, desktop
+        assert all(a["right"] <= b["x"] + 1 for a, b in zip(desktop["cards"], desktop["cards"][1:])), desktop
+        assert desktop["shield"]["width"] <= 7.5 * desktop["rem"] + 1, desktop
+        assert desktop["segments"] == desktop["controls"] == 5, desktop
+        snapshot("functional-e-compact-combat-desktop")
+        page.set_viewport_size({"width": 420, "height": 900})
+        narrow = band.evaluate("""el => {
+            const r = el.getBoundingClientRect();
+            const cards = Array.from(el.children, c => c.getBoundingClientRect());
+            return { width: r.width, left: r.left, right: r.right,
+                cards: cards.map(c => ({ x: c.x, y: c.y, right: c.right })),
+                rem: parseFloat(getComputedStyle(document.documentElement).fontSize) };
+        }""")
+        assert narrow["width"] < 28 * narrow["rem"], narrow
+        assert max(c["y"] for c in narrow["cards"]) > min(c["y"] for c in narrow["cards"]), narrow
+        assert all(c["x"] >= narrow["left"] - 1 and c["right"] <= narrow["right"] + 1 for c in narrow["cards"]), narrow
+        snapshot("functional-e-compact-combat-narrow")
+        if original_viewport is not None:
+            page.set_viewport_size(original_viewport)
+        event("compact-combat-band-v3-responsive", True)
         if shared_cards:
             page.set_viewport_size({"width": 420, "height": 900})
             skill.locator("summary").first.click()
