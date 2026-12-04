@@ -14,6 +14,8 @@ import {
     renderRecoveryControls,
     renderSavingThrowsCard
 } from "../.test-dist/ui/mechanics-components.js";
+import { attachRulesCoreContext } from "../.test-dist/rules-core-context.js";
+import { decorateContextualRulesHelp } from "../.test-dist/ui/contextual-help.js";
 import { renderArmorClassCombatCard } from "../.test-dist/features/defense/defense.js";
 import { prepareFloatingCard, bindFloatingCard, showFloatingCard, restoreFloatingCard } from "../.test-dist/ui/floating-card.js";
 import { ordinaryCheckTargets } from "../.test-dist/features/checks/ordinary-checks.js";
@@ -178,6 +180,59 @@ test("missing Base AC remains unresolved and cannot consume another AC value", (
     assert.equal(visibleText(byClass(card, "dd-ac-shield__region--center")[0]), "Base AC —");
     assert.equal(visibleText(byClass(card, "dd-ac-shield__region--top")[0]), "Full AC —");
     assert.equal(visibleText(byClass(card, "dd-ac-shield__region--left")[0]), "Touch AC 16");
+});
+
+test("shield matches known keys before legacy labels and never aliases Base AC", () => {
+    const card = renderArmorClassQuickCard({ defenses: { primaryKey: "ac.touch", values: [
+        mechanical("ac.touch", "Armor Class", "16"),
+        mechanical("defense.ac", "Armor Class", "99"),
+        mechanical("ac.normal", "Armor Class", "24"),
+        mechanical("ac.helpless", "Base AC", "8"),
+        mechanical("legacy.base", "Base AC", "7")
+    ] } });
+    const region = position => byClass(card, "dd-ac-shield__region--" + position)[0];
+    assert.equal(visibleText(region("top")), "Full AC 24");
+    assert.equal(visibleText(region("left")), "Touch AC 16");
+    assert.equal(visibleText(region("center")), "Base AC —");
+    assert.equal(byAttribute(card, "data-mechanic-key", "defense.ac").length, 0);
+    assert.equal(byAttribute(card, "data-mechanic-key", "ac.helpless").length, 1);
+});
+
+test("shield details are independently accessible, close and restore all profiles", () => {
+    const mechanics = { defenses: { values: [
+        mechanical("ac.touch", "Touch AC", "16"),
+        mechanical("ac.base", "Base AC", "11")
+    ] } };
+    attachRulesCoreContext(mechanics, { helpTopics: [
+        { topicKey: "ac.touch", displayName: "Touch AC", shortText: "Projected touch defense.", prominence: "prominent" },
+        { topicKey: "ac.base", displayName: "Base AC", shortText: "Starting defense.", prominence: "standard" }
+    ] });
+    const card = renderArmorClassQuickCard(mechanics);
+    decorateContextualRulesHelp(card, mechanics);
+    decorateContextualRulesHelp(card, mechanics);
+    const regions = byClass(card, "dd-ac-shield__region");
+    assert.equal(regions.length, 5);
+    assert.equal(regions.flatMap(region => byTag(region, "button")).length, 5);
+    assert.equal(byAttribute(card, "data-help-topic", "ac.touch").length, 1);
+    assert.equal(byAttribute(card, "data-help-topic", "ac.base").length, 1);
+    const center = byClass(card, "dd-ac-shield__region--center")[0];
+    const button = byTag(center, "button")[0];
+    const disclosure = byTag(card, "details")[0];
+    const detail = byAttribute(card, "data-ac-detail-key", "ac.base")[0];
+    assert.equal(button.getAttribute("aria-controls"), detail.id);
+    assert.equal(button.getAttribute("aria-expanded"), "false");
+    button.dispatchEvent({ type: "click" });
+    assert.equal(button.getAttribute("aria-expanded"), "true");
+    assert.match(visibleText(detail), /Starting defense/);
+    assert.equal(byAttribute(card, "data-ac-detail-key", "ac.touch")[0].hidden, true);
+    button.dispatchEvent({ type: "click" });
+    assert.equal(disclosure.open, false);
+    assert.equal(button.getAttribute("aria-expanded"), "false");
+    assert.equal(byAttribute(card, "data-ac-detail-key", "ac.touch")[0].hidden, false);
+    disclosure.open = true;
+    disclosure.dispatchEvent({ type: "toggle" });
+    assert.equal(button.getAttribute("aria-expanded"), "true");
+    assert.ok(regions.every(region => byTag(region, "button")[0].getAttribute("aria-expanded") === "true"));
 });
 
 test("Defense card excludes the promoted AC trio while retaining other defensive mechanics", () => {
