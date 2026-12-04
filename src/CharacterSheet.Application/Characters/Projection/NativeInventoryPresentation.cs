@@ -62,7 +62,7 @@ public static class NativeInventoryPresentation
             // taxonomy or infer nonproficiency from an absent source.
             if (facts.Any(fact => fact.Key == "equipment-type") &&
                 item["equipmentCoverage"] is JsonObject coverage &&
-                Text(coverage, "scope") is "composed" or "earned-class-features" &&
+                Text(coverage, "scope") is "composed" or "earned-class-features" or "known-sources" &&
                 coverage["provenance"] is JsonArray provenance &&
                 ReadCoverage(coverage, provenance, Text(item, "equipmentCategory")!) is { } verified)
             {

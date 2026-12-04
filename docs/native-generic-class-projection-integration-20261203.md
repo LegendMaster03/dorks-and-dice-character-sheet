@@ -38,3 +38,8 @@ Core distinguishes absent previously required additional spell grant receipts fr
 ### Advancement preview
 
 The same validated earned-feature hierarchy used for normal presentation now drives resulting feature, equipment-proficiency and additional-spell-grant preview entries, alongside projected resource capacities. When a single verified decision-bearing class is not the advancement target, its full-character restoration still supplies the authoritative prospective projection. Multiple simultaneous decision-bearing class histories require Core-side composition before advancement; the Sheet explicitly blocks rather than independently merging numerical and resource projections.
+
+
+### Ordinary equipment qualification composition
+
+The owner-held saved Life Experience proposal and selection identities travel with the existing native primary request, after the existing saved-source revision and catalog checks. The consumer supplies no qualification assertions. Class-entry equipment choices use ordinary persisted choice inputs and generic Core-provided candidates. Core independently derives entry-mode sources, verified feature grants and supported saved Life Experience qualifications, and composes them through the shared equipment duplicate reducer. Per-item positive weapon/armor/shield coverage includes all established sources; a partial source list never certifies lack of proficiency or effective tool qualification. Complete equipment coverage still requires the independently authenticated complete source provider. No action/defense penalty or Mastery implementation is inferred from a qualification.

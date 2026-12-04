@@ -93,7 +93,17 @@ public sealed class CharacterLifeExperienceDraftService(
             response["result"] is not JsonObject result ||
             result["resolvedTrainingGrants"] is not JsonArray)
             return null;
-        return (JsonObject)response.DeepClone();
+        // Preserve the exact owner-held input, not a detached grant list, for
+        // the common native equipment projection. This object is internal to
+        // the owning presentation service and remains revision/fingerprint bound.
+        var verified = (JsonObject)response.DeepClone();
+        verified["ownerSavedLifeExperiences"] = JsonSerializer.SerializeToNode(new
+        {
+            proposal = draft.Proposal with { UpbringingId = draft.Proposal.UpbringingId ?? "",
+                BackgroundId = draft.Proposal.BackgroundId ?? "" },
+            draft.UpbringingSelectionId, draft.BackgroundSelectionId
+        }, JsonOptions);
+        return verified;
     }
 
     public async Task<LifeExperienceDraftResult> SaveAsync(Guid characterId, long expectedRevision,

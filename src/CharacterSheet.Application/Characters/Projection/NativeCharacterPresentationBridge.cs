@@ -598,6 +598,9 @@ public static class NativeCharacterPresentationBridge
             rulesetId,
             fingerprint,
             inventoryOccurrences = inventoryInput,
+            classEquipmentSelections = NativeEquipmentChoicePresentation.ReadSelections(state),
+            savedLifeExperiences = savedSourceResult is null ? null :
+                savedLifeTraining?["ownerSavedLifeExperiences"],
             abilityScores = effectiveScores ?? abilities,
             abilityScoresAreBaseInputs = effectiveScores is null,
             includeProvisionalAbilityValues = true,
@@ -1202,7 +1205,10 @@ public static class NativeCharacterPresentationBridge
             }
         }
         var abilityChoices = ReadAbilityImprovementChoices(projection, improvementPrefix);
-        var ruleChoices = abilityChoices.Concat(classSkillChoices).Concat(duplicateSkillChoices).ToArray();
+        var equipmentChoices = NativeEquipmentChoicePresentation.ReadChoices(projection,
+            classEntries.Select(entry => (entry.RuleConceptKey, entry.Id.ToString("D"))), state);
+        var ruleChoices = abilityChoices.Concat(classSkillChoices).Concat(duplicateSkillChoices)
+            .Concat(equipmentChoices).ToArray();
         // Preserve Core's reason for each unavailable numeric target. Missing
         // values are never turned into executable zero modifiers.
         var unavailableChecks = new List<UnavailableCheckPresentationView>();
@@ -1291,6 +1297,11 @@ public static class NativeCharacterPresentationBridge
         if (manualEquipment) diagnosticCodes.Add("manual-adjudication:equipment");
         if (inventoryInput is not null && inventory is null)
             diagnosticCodes.Add("native-inventory:projection-unavailable");
+        if (projection["effectiveEquipment"] is JsonObject equipmentProjection &&
+            ReadText(equipmentProjection, "coverageScope") != "composed")
+            diagnosticCodes.Add("equipment:source-coverage-partial");
+        if (equipmentChoices.Any(choice => choice.State != "resolved"))
+            diagnosticCodes.Add("equipment:class-choices-pending");
         if (manualConditions) diagnosticCodes.Add("manual-adjudication:conditions");
         if (manualRulesInputs) diagnosticCodes.Add("manual-adjudication:unmapped-rules-inputs");
         if (nativeChoices.HasUnmappedChoices) diagnosticCodes.Add("native-option:invalid-saved-choice");
