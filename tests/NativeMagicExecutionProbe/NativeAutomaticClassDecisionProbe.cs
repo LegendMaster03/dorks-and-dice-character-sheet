@@ -41,6 +41,15 @@ internal static class NativeAutomaticClassDecisionProbe
                       {"level":3,"proficiencyBonus":2,"featureGrants":["feature.automatic.improvement"],"spellSlotsBySpellLevel":[4,2],
                        "maximumSpellAccessLevel":2,"ordinaryCantripsKnown":1,"ordinarySpellsKnown":1}
                     ]}},
+                  {"id":"class.automatic-unknown-grant","name":"Unknown grant","kind":"class","definition":{
+                    "verifiedFeatureAcquisition":"automatic-progression-v1",
+                    "progression":[{"level":1,"proficiencyBonus":2,"featureGrants":["feature.does-not-exist"]}]}},
+                  {"id":"class.automatic-malformed-grant","name":"Malformed grant","kind":"class","definition":{
+                    "verifiedFeatureAcquisition":"automatic-progression-v1",
+                    "progression":[{"level":1,"proficiencyBonus":2,"featureGrants":[42]}]}},
+                  {"id":"class.automatic-unknown-policy","name":"Unknown policy","kind":"class","definition":{
+                    "verifiedFeatureAcquisition":"future-version",
+                    "progression":[{"level":1,"proficiencyBonus":2,"featureGrants":[]}]}},
                   {"id":"feature.automatic.foundation","name":"Foundation","kind":"future-foundation",
                     "parentClass":"class.automatic-fixture","classLevel":1},
                   {"id":"feature.automatic.bonus","name":"Additional repertoire","kind":"future-grant",
@@ -63,6 +72,29 @@ internal static class NativeAutomaticClassDecisionProbe
             const string grantSource = "feature.automatic.bonus";
             var signingKey = RandomNumberGenerator.GetBytes(32);
             const long now = 10000;
+            foreach (var badClass in new[] { "class.automatic-unknown-grant", "class.automatic-malformed-grant",
+                "class.automatic-unknown-policy" })
+            {
+                var invalidPrimary = new NativeCharacterRequest(catalog.RulesetId, catalog.Fingerprint,
+                    new Dictionary<string, int> { ["charisma"] = 16 }, [new(badClass, 1, track)]);
+                var evidence = new NativeClassDecisionEvidence(SignedNativeClassDecisionAuthority.Purpose,
+                    actor, character, 100, 1, catalog.RulesetId, catalog.Fingerprint,
+                    badClass, null, occurrence, 1, new Dictionary<string, string>(), invalidPrimary, [], now, now + 120);
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(evidence, Wire);
+                var request = new NativeClassDecisionRequest(character, 100, 1, catalog.RulesetId,
+                    catalog.Fingerprint, badClass, null, occurrence, 1, new Dictionary<string, string>(),
+                    new(Convert.ToBase64String(bytes), Convert.ToHexString(HMACSHA256.HashData(signingKey, bytes))));
+                var verified = SignedNativeClassDecisionAuthority.VerifyEvidence(actor, request, catalog.RulesetId,
+                    catalog.Fingerprint, signingKey, now);
+                Check(verified is not null, "valid signature for invalid authored class");
+                var rejected = SignedNativeClassDecisionAuthority.Resolve(catalog, verified!, default);
+                Check(rejected.Status != "resolved" && rejected.Plan is null,
+                    "must not issue receipt for " + badClass);
+                if (badClass != "class.automatic-unknown-grant")
+                    Check(new NativeCharacterProjector(catalog).Project(invalidPrimary)
+                        .Values.GetValueOrDefault("advancement.total-level")?.Status != "resolved",
+                        "unsupported authored policy or malformed grants must withhold progression");
+            }
             var receipts = new List<CharacterEarnedClassLevelReceipt>();
             var accepted = new List<string>();
             var spells = new List<CharacterSpellAcquisitionReceipt>();

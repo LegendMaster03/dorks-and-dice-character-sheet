@@ -1,6 +1,6 @@
 # Generic native class projection consumer
 
-Core candidate: `b356f5ac03428385ae215db4f983898d85fd2ea1`. The exact-pin cross-repository workflow exercises the native contract, signed class decisions, and magic execution probes on this branch.
+Core candidate: `e248235c4abd1ee8e6d07c2ffa458d9159ec6d5d`. The exact-pin cross-repository workflow exercises the native contract, signed class decisions, and magic execution probes on this branch.
 
 The existing feature presentation reads authoritative earned feature identities without a kind allowlist. Optional class occurrence, parent feature, decision ID and decision acquisition level metadata remain attached to the presentation; the client orders earned features by ancestry without knowing Bard specialization IDs. Parent identity is occurrence-scoped and cycles/dangling parent relationships are not accepted. Advancement review reads the final authoritative class decision projection when available.
 
@@ -95,3 +95,5 @@ The current branch's isolated browser job now fans out by Cooking, Painting, Sin
 ### Self-review remediation
 
 The previous exact pair (Core 8ec65bb / Sheet 5127413) passed all applicable workflows, including all ten Specializations and Warlock through level 20 in the authenticated browser matrix; 4,273 suite tests passed. Review identified additional defects: invalid or obsolete saved choices discarded unrelated established equipment qualifications; invalid recomposition could retain stale class-only inventory coverage; automatic class planning could accept a missing feature definition; verified source-training could forward automatic acquisition previews as spell evidence; and the Sheet could accept duplicate or malformed feature provenance and classify an arbitrary authored class feature by its kind rather than granting source. Corrections preserve the strict complete equipment resolver, reject ambiguous provenance, prioritize explicit class source metadata, and keep ordinary source-training separate from verified automatic class receipts. Added targeted regression tests and repinned validation. The existing explicit limitations remain unchanged.
+
+The automatic-progression negative fixture now uses valid signed evidence for classes with a missing authored feature, malformed attained feature grant list, and unsupported policy. Such input must never yield a permanent advancement receipt. The source-training additional grant projection is scoped by the actual verified binding's class and occurrence, not a hardcoded class identifier. Revalidation is pinned to the corrected Core revision.
