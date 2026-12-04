@@ -183,19 +183,21 @@ test("missing Base AC remains unresolved and cannot consume another AC value", (
 });
 
 test("shield matches known keys before legacy labels and never aliases Base AC", () => {
-    const card = renderArmorClassQuickCard({ defenses: { primaryKey: "ac.touch", values: [
+    const mechanics = { defenses: { primaryKey: "ac.touch", values: [
         mechanical("ac.touch", "Armor Class", "16"),
         mechanical("defense.ac", "Armor Class", "99"),
         mechanical("ac.normal", "Armor Class", "24"),
         mechanical("ac.helpless", "Base AC", "8"),
         mechanical("legacy.base", "Base AC", "7")
-    ] } });
+    ] } };
+    const card = renderArmorClassQuickCard(mechanics);
     const region = position => byClass(card, "dd-ac-shield__region--" + position)[0];
     assert.equal(visibleText(region("top")), "Full AC 24");
     assert.equal(visibleText(region("left")), "Touch AC 16");
     assert.equal(visibleText(region("center")), "Base AC —");
     assert.equal(byAttribute(card, "data-mechanic-key", "defense.ac").length, 0);
     assert.equal(byAttribute(card, "data-mechanic-key", "ac.helpless").length, 1);
+    assert.equal(byAttribute(renderDefenseMechanicsCard(mechanics), "data-mechanic-key", "defense.ac").length, 0);
 });
 
 test("shield details are independently accessible, close and restore all profiles", () => {
