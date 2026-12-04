@@ -1,6 +1,6 @@
 # Generic native class projection consumer
 
-Core candidate: `8ec65bb36d284dbfc382439167d6776e6a0ff59f`. The exact-pin cross-repository workflow exercises the native contract, signed class decisions, and magic execution probes on this branch.
+Core candidate: `b356f5ac03428385ae215db4f983898d85fd2ea1`. The exact-pin cross-repository workflow exercises the native contract, signed class decisions, and magic execution probes on this branch.
 
 The existing feature presentation reads authoritative earned feature identities without a kind allowlist. Optional class occurrence, parent feature, decision ID and decision acquisition level metadata remain attached to the presentation; the client orders earned features by ancestry without knowing Bard specialization IDs. Parent identity is occurrence-scoped and cycles/dangling parent relationships are not accepted. Advancement review reads the final authoritative class decision projection when available.
 
@@ -90,3 +90,8 @@ The new automatic class probe exposed `acquisition-opportunity-definition-invali
 ### Complete authenticated Specialization matrix
 
 The current branch's isolated browser job now fans out by Cooking, Painting, Singing and Warlock. Each disposable three-service/PostgreSQL job uses the exact Core and Sheet candidates. Every selectable Specialization is explicitly earned from level 1 through 20, including cross-Expression preview rejection, resulting-grant previews, parent/decision provenance, automatic level-6 improvement and actual Features UI hierarchy after reload. Slow Cooking and Fast Food use real owner-added inventory occurrences before and after the qualification milestone. Patisserie continues to commit and restore two extra spells. The ordinary fallback workflow for other branches retains the default representative selection. Results must be read from the actual matrix run, not inferred from the earlier signed probe.
+
+
+### Self-review remediation
+
+The previous exact pair (Core 8ec65bb / Sheet 5127413) passed all applicable workflows, including all ten Specializations and Warlock through level 20 in the authenticated browser matrix; 4,273 suite tests passed. Review identified additional defects: invalid or obsolete saved choices discarded unrelated established equipment qualifications; invalid recomposition could retain stale class-only inventory coverage; automatic class planning could accept a missing feature definition; verified source-training could forward automatic acquisition previews as spell evidence; and the Sheet could accept duplicate or malformed feature provenance and classify an arbitrary authored class feature by its kind rather than granting source. Corrections preserve the strict complete equipment resolver, reject ambiguous provenance, prioritize explicit class source metadata, and keep ordinary source-training separate from verified automatic class receipts. Added targeted regression tests and repinned validation. The existing explicit limitations remain unchanged.

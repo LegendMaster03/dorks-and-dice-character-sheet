@@ -30,6 +30,10 @@ const categories: readonly { key: Category; label: string; filter: string }[] = 
 ];
 
 export function featureCategory(feature: CharacterFeatureView): Category {
+    // Explicit granting-source provenance takes priority over an open-ended
+    // native classification. A class can author a feature of any kind.
+    const source = feature.grantingSourceKind?.toLowerCase().replace(/[-_ ]/g, "");
+    if (source === "class" || source === "subclass" || source === "classprogression") return "class";
     const kind = feature.kind.toLowerCase().replace(/[-_ ]/g, "");
     switch (kind) {
         case "classfeature":

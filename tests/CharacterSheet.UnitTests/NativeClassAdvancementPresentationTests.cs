@@ -6,6 +6,24 @@ namespace CharacterSheet.UnitTests;
 public sealed class NativeClassAdvancementPresentationTests
 {
     [Fact]
+    public void ConflictingOrMalformedFeatureProvenanceDoesNotAppearInAdvancementPreview()
+    {
+        var projection = JsonNode.Parse("""
+            {"featureIds":["feature.parent","feature.child","feature.foreign","feature.malformed","feature.legacy"],
+             "grantedFeatures":[
+               {"id":"feature.parent","name":"Parent","kind":"future","sourceId":"class.fixture","acquisitionLevel":1,"classOccurrenceId":"occ"},
+               {"id":"feature.parent","name":"Conflicting parent","kind":"future","sourceId":"class.other","acquisitionLevel":1,"classOccurrenceId":"other"},
+               {"id":"feature.child","name":"Child","kind":"future","sourceId":"class.fixture","acquisitionLevel":3,"classOccurrenceId":"occ","parentFeatureId":"feature.parent"},
+               {"id":"feature.foreign","name":"Foreign","kind":"classFeature","sourceId":"class.other","acquisitionLevel":3},
+               {"id":"feature.malformed","name":"Malformed","kind":"classFeature","sourceId":"class.fixture","acquisitionLevel":3,"classOccurrenceId":42},
+               {"id":"feature.legacy","name":"Legacy","kind":"classFeature","sourceId":"class.fixture","acquisitionLevel":3}
+             ]}
+            """)!;
+        var changes = NativeClassAdvancementPresentation.ReadChanges(projection, "class.fixture", "occ", 3);
+        Assert.Equal("Legacy", Assert.Single(changes).Label);
+    }
+
+    [Fact]
     public void FinalProjectionShowsNewFeatureAndScopedAssociatedGrantsWithoutRecalculatingThem()
     {
         var projection = JsonNode.Parse("""

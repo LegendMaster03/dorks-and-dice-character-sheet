@@ -1617,10 +1617,14 @@ public static class NativeCharacterPresentationBridge
             .Where(value => value.TryGetValue<string>(out _))
             .Select(value => value.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
         var result = new List<CharacterFeaturePresentationView>();
+        var classTracks = tracks.ToArray();
+        var ambiguousIds = features.OfType<JsonObject>().Select(f => ReadText(f, "id"))
+            .OfType<string>().GroupBy(id => id, StringComparer.Ordinal)
+            .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
         foreach (var feature in features.OfType<JsonObject>())
         {
             if (ReadText(feature, "id") is not { Length: > 0 } id ||
-                !grantedIds.Contains(id) ||
+                !grantedIds.Contains(id) || ambiguousIds.Contains(id) ||
                 ReadText(feature, "name") is not { Length: > 0 } name ||
                 ReadText(feature, "kind") is not { Length: > 0 } kind)
                 continue;
@@ -1630,10 +1634,18 @@ public static class NativeCharacterPresentationBridge
             var parent = ReadText(feature, "parentFeatureId");
             var decision = ReadText(feature, "acquisitionDecisionId");
             var decisionLevel = ReadInt(feature, "decisionAcquisitionLevel");
-            // New occurrence-scoped grants must belong to an actual class and
-            // attained level. Older ordinary projections omit this metadata.
-            if (occurrence is not null && !tracks.Any(t => t.ClassId == source &&
-                t.OccurrenceId == occurrence && (level is null || level >= 1 && level <= t.Level)) ||
+            // A legacy descriptor without occurrence metadata must still
+            // identify a uniquely owned class. An explicitly malformed modern
+            // field must not be interpreted as an omitted legacy field.
+            if (source is not { Length: > 0 } ||
+                feature["classOccurrenceId"] is not null && string.IsNullOrWhiteSpace(occurrence) ||
+                feature["acquisitionLevel"] is not null && level is null ||
+                feature["parentFeatureId"] is not null && string.IsNullOrWhiteSpace(parent) ||
+                feature["acquisitionDecisionId"] is not null && string.IsNullOrWhiteSpace(decision) ||
+                feature["decisionAcquisitionLevel"] is not null && decisionLevel is null ||
+                classTracks.Count(t => t.ClassId == source &&
+                    (occurrence is null || t.OccurrenceId == occurrence) &&
+                    (level is null ? occurrence is null : level >= 1 && level <= t.Level)) != 1 ||
                 parent is not null && occurrence is null ||
                 (decision is null) != (decisionLevel is null) ||
                 decision is not null && (occurrence is null || level is null ||
