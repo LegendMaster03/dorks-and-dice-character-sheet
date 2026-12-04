@@ -282,6 +282,14 @@ test("UI shell responds to the embedded Character Sheet width instead of only th
     assert.match(css, /@container character-sheet \(max-width: 45rem\)[\s\S]*?repeat\(2,/s);
 });
 
+test("compact combat band uses four tracks until the stage itself becomes narrow", () => {
+    assert.match(css, /\.dd-combat-band\s*\{[^}]*grid-template-columns:\s*minmax\(4\.25rem,\s*0\.6fr\)\s+minmax\(7\.5rem,\s*1fr\)\s+minmax\(7\.5rem,\s*1\.1fr\)\s+minmax\(7\.25rem,\s*1\.15fr\)/s);
+    assert.match(css, /@container character-stage \(width < 28rem\)\s*\{\s*\.dd-combat-band\s*\{[^}]*minmax\(0, 1fr\) minmax\(0, 1fr\)/s);
+    assert.match(css, /@container character-stage \(width < 17rem\)\s*\{\s*\.dd-combat-band\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);/s);
+    assert.match(css, /\.dd-combat-band__ac \.dd-ac-shield\s*\{[^}]*max-width:\s*7\.5rem;/s);
+    assert.match(css, /\.dd-combat-band__conditions:has\(\.dd-condition-chooser, \.dd-condition__editor:not\(\[hidden\]\)\)\s*\{[^}]*grid-column:\s*1 \/ -1;/s);
+});
+
 test("desktop sheet uses the available viewport and content-aware top-stat columns", () => {
     assert.match(css, /\.dd-sheet-screen\s*\{[^}]*width:\s*100%;[^}]*max-width:\s*none;/s);
     assert.match(css, /\.dd-core-stats\s*\{[^}]*repeat\(6,\s*minmax\(5\.35rem,\s*1fr\)\)[^}]*minmax\(16rem,\s*2\.45fr\)/s);
