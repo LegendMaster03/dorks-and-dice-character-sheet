@@ -1,6 +1,6 @@
 # Generic native class projection consumer
 
-Core candidate: `9d4ac35a0b76717d61ce1b0e5808eea2985653f1`. The exact-pin cross-repository workflow exercises the native contract, signed class decisions, and magic execution probes on this branch.
+Core candidate: `66acf82fade0cf4a9c5f3e69929c01ae3fd69740`. The exact-pin cross-repository workflow exercises the native contract, signed class decisions, and magic execution probes on this branch.
 
 The existing feature presentation reads authoritative earned feature identities without a kind allowlist. Optional class occurrence, parent feature, decision ID and decision acquisition level metadata remain attached to the presentation; the client orders earned features by ancestry without knowing Bard specialization IDs. Parent identity is occurrence-scoped and cycles/dangling parent relationships are not accepted. Advancement review reads the final authoritative class decision projection when available.
 
@@ -63,3 +63,8 @@ Current Core main's intervening class-reference updates were integrated into the
 Feature details render Core-authored unresolved execution dependencies as separate facts from the established grant. No class-specific consumer rules or automatic execution flags. All ten level-6 Bard improvements have explicit shared gameplay dependencies, including passive Fast Food's Attack action integration. Generic action candidates carry earned class occurrence, acquisition level and decision identity/level separately from inventory occurrence identity. Sheet validates the evidence against the established feature; legacy action payloads without this optional field still use the verified feature's provenance. The exact future-class and signed Bard probes exercise these additions.
 
 Previous exact pair Core 42dad4d / Sheet 0e6b53a passed full Core build/C#/Python/catalog validation, exact native contract and magic probes, full Sheet validation including PostgreSQL, and applicable isolated browser and integrated functional workflows. The new candidate changes catalog presentation metadata and therefore requires fresh exact-pair validation.
+
+
+### Selectable class-feature equipment
+
+The existing ordinary equipment choice path now handles counted qualifications granted by verified earned feature occurrences, not only class entries. Core supplies the authoritative choice status and selected IDs; the Sheet checks the choice's source/occurrence against established progression and persists the same existing choice keys. Missing feature selections do not award a qualification or erase independent fixed grants; invalid selections and stale choices remain reviewable. A future-class fixture tests an actual fixed and selectable equipment grant at its earned milestone, the incomplete state, the selected qualification and the rejected ineligible selection.

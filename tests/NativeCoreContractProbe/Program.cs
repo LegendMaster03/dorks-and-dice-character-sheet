@@ -242,12 +242,15 @@ try
           {"id":"feature.future.parent","name":"Parent","kind":"future-base","parentClass":"class.future","classLevel":1},
           {"id":"feature.future.child","name":"Child","kind":"future-choice","parentClass":"class.future","classLevel":3,"parentFeatureId":"feature.future.parent"},
           {"id":"feature.future.grandchild","name":"Improvement","kind":"future-improvement","parentClass":"class.future","classLevel":3,"parentFeatureId":"feature.future.child",
-           "definition":{"equipmentProficiencyGrants":{"fixed":[{"id":"weapon","targetId":"equipment.weapon.future"}]},
+           "definition":{"equipmentProficiencyGrants":{"fixed":[{"id":"weapon","targetId":"equipment.weapon.future"}],
+            "choices":[{"id":"choice","count":1,"fromCategory":"weapon","fromTypeIds":["equipment.weapon.choice"]}]},
             "mechanics":{"spellAcquisition":{"target":"selected-class-repertoire","targetClassId":"class.future","acquisitionClassLevel":3,"grantOccurrenceKey":"future-bonus","opportunities":{"acquireSpells":1}}},
             "actionPresentation":{"kind":"activity","limitedUse":false,"unresolvedReason":"Manual"},
             "executionDependencies":[{"key":"shared-fixture","reason":"Verified fixture execution required."}] }},
           {"id":"equipment.weapon.future","name":"Future weapon","kind":"equipment-type","equipmentCategory":"weapon","groupIds":[]},
-          {"id":"item.future","name":"Future weapon","kind":"item","equipmentTypeId":"equipment.weapon.future","inventoryCategory":"weapon","weight":3,"weightUnit":"lb","requiresAttunement":false}
+          {"id":"item.future","name":"Future weapon","kind":"item","equipmentTypeId":"equipment.weapon.future","inventoryCategory":"weapon","weight":3,"weightUnit":"lb","requiresAttunement":false},
+          {"id":"equipment.weapon.choice","name":"Choice weapon","kind":"equipment-type","equipmentCategory":"weapon","groupIds":[]},
+          {"id":"item.choice","name":"Choice weapon","kind":"item","equipmentTypeId":"equipment.weapon.choice","inventoryCategory":"weapon","weight":3,"weightUnit":"lb","requiresAttunement":false}
         ]
         """);
     var futureCatalog = NativeCatalogLoader.Load(NativeRulesetLayout.Resolve(futureRoot, "first-party-001"));
@@ -276,6 +279,33 @@ try
     Ensure(futureFeatures!.Single(f => f.Key == "feature.future.grandchild").Effects?.Any(e =>
         e.Key == "execution-dependency.shared-fixture" && e.Value == "Verified fixture execution required.") == true,
         "Future execution dependency was discarded");
+    var featureChoiceKey = futureOccurrence.ToString("D") + ":feature.future.grandchild:3/choice";
+    var savedChoiceKey = NativeEquipmentChoicePresentation.Prefix + featureChoiceKey + "/1";
+    Ensure(later.Mechanics?.RuleChoices?.Any(c => c.ChoiceKey == savedChoiceKey &&
+        c.State == "incomplete") == true, "Earned feature equipment choice not exposed");
+    var chosenItem = Guid.NewGuid();
+    var chosenState = futureState with {
+        RulesInputs = [new CharacterRulesInputStateView(Guid.NewGuid(), CharacterRulesInputKinds.Choice,
+            savedChoiceKey, null, null, "equipment.weapon.choice", now, now)],
+        InventoryItemOccurrences = [new(chosenItem, "item.choice", now, IsEquipped: true, IsCarried: true)]
+    };
+    var laterBuild = futureBuild with { ProgressionEntries = [futureBuild.ProgressionEntries[0] with { Level = 3 }] };
+    var chosen = await NativeCharacterPresentationBridge.ProjectAsync(futureGateway, laterBuild,
+        chosenState, CancellationToken.None);
+    Ensure(chosen.Mechanics?.RuleChoices?.Any(c => c.ChoiceKey == savedChoiceKey &&
+        c.State == "resolved") == true &&
+        chosen.Mechanics?.Inventory?.ItemOccurrences?.Single().Facts?.Any(f =>
+            f.Key == "equipment-proficiency" && f.Value == "Proficient") == true,
+        "Selected feature equipment choice was not resolved");
+    var invalidState = chosenState with { RulesInputs = [chosenState.RulesInputs![0] with {
+        TextValue = "equipment.weapon.future" }] };
+    var invalid = await NativeCharacterPresentationBridge.ProjectAsync(futureGateway, laterBuild,
+        invalidState, CancellationToken.None);
+    Ensure(invalid.Mechanics?.RuleChoices?.Any(c => c.ChoiceKey == savedChoiceKey &&
+        c.State == "invalid") == true &&
+        invalid.Mechanics?.Inventory?.ItemOccurrences?.Single().Facts?.Any(f =>
+            f.Key == "equipment-proficiency" && f.Value == "Proficient") != true,
+        "Invalid feature choice established proficiency");
     var futureProjection = new NativeCharacterProjector(futureCatalog).Project(new(futureCatalog.RulesetId,
         futureCatalog.Fingerprint, abilities, [new("class.future", 3, futureOccurrence.ToString("D"))]));
     Ensure(futureProjection.EarnedSpellAcquisitionGrants?.Single().SourceId == "feature.future.grandchild",

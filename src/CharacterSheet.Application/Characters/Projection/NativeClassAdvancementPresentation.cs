@@ -21,7 +21,7 @@ public static class NativeClassAdvancementPresentation
         foreach (var feature in acquired.Values)
             changes.Add(new("resulting-feature", feature.Label));
         if (projection["earnedClassEquipment"] is JsonObject equipment &&
-            Text(equipment, "status") == "resolved" &&
+            Text(equipment, "status") is "resolved" or "partial" &&
             Text(equipment, "rulesetId") == Text(projection, "rulesetId") &&
             Text(equipment, "fingerprint") == Text(projection, "fingerprint") &&
             equipment["qualifications"] is JsonArray qualifications)

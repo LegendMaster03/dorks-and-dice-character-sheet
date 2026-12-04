@@ -26,6 +26,7 @@ public static class NativeEquipmentChoicePresentation
             var key = row.Key[Prefix.Length..];
             var last = key.LastIndexOf('/');
             if (last <= 0 || !int.TryParse(key[(last + 1)..], out var slot) || slot is < 1 or > 32 ||
+                slot.ToString(System.Globalization.CultureInfo.InvariantCulture) != key[(last + 1)..] ||
                 row.TextValue is not { Length: > 0 and <= 160 } value)
                 continue;
             var choice = key[..last];
@@ -55,19 +56,52 @@ public static class NativeEquipmentChoicePresentation
             var separator = key?.IndexOf('/') ?? -1;
             if (key is not { Length: > 0 and <= 250 } ||
                 !seen.Add(key) || separator <= 0 ||
-                !sourceTracks.TryGetValue(key[..separator], out var source) ||
                 choice["count"] is not JsonValue countValue || !countValue.TryGetValue<int>(out var count) ||
                 count is < 1 or > 32 || choice["eligibleQualificationIds"] is not JsonArray candidates) continue;
+            var occurrence = key[..separator];
+            var sourceId = Text(choice, "sourceId");
+            var sourceOccurrence = Text(choice, "sourceOccurrenceId");
+            var sourceStatus = Text(choice, "status");
+            var modern = sourceId is not null || sourceOccurrence is not null || sourceStatus is not null;
+            if (modern && (sourceId is null || sourceOccurrence != occurrence ||
+                sourceStatus is not ("resolved" or "incomplete" or "invalid" or "source-unavailable"))) continue;
+            string source;
+            if (sourceTracks.TryGetValue(occurrence, out var classId))
+            {
+                if (modern && sourceId != classId) continue;
+                source = classId;
+            }
+            else
+            {
+                // A feature-owned choice must be attached to an actual earned
+                // feature and its class occurrence, not just a catalog ID.
+                if (!modern || projection["grantedFeatures"] is not JsonArray features ||
+                    projection["featureIds"] is not JsonArray ids ||
+                    !ids.OfType<JsonValue>().Any(id => id.TryGetValue<string>(out var value) && value == sourceId))
+                    continue;
+                var matches = features.OfType<JsonObject>().Where(f => Text(f, "id") == sourceId).ToArray();
+                if (matches.Length != 1 || Text(matches[0], "classOccurrenceId") is not { } track ||
+                    !sourceTracks.TryGetValue(track, out var owner) || Text(matches[0], "sourceId") != owner ||
+                    matches[0]["acquisitionLevel"] is not JsonValue n || !n.TryGetValue<int>(out var level) ||
+                    level is < 1 or > 20 || occurrence != track + ":" + sourceId + ":" + level) continue;
+                source = owner;
+            }
             var eligible = candidates.OfType<JsonValue>().Select(v => v.TryGetValue<string>(out var id) ? id : null)
                 .OfType<string>().Where(id => id.Length is > 0 and <= 160).Distinct(StringComparer.Ordinal).ToArray();
             var selections = Enumerable.Range(1, count).Select(slot => saved.GetValueOrDefault(Prefix + key + "/" + slot)).ToArray();
+            var accepted = choice["selectedQualificationIds"] is JsonArray selected &&
+                selected.Count == count && selected.OfType<JsonValue>().Select(v => v.TryGetValue<string>(out var id) ? id : null)
+                    .SequenceEqual(selections) && selections.All(id => id is not null && eligible.Contains(id, StringComparer.Ordinal));
             for (var slot = 1; slot <= count; slot++)
             {
                 var value = selections[slot - 1];
                 var others = selections.Where((_, i) => i != slot - 1).OfType<string>().ToHashSet(StringComparer.Ordinal);
                 var status = value is null ? "incomplete" :
                     !eligible.Contains(value, StringComparer.Ordinal) || others.Contains(value) ? "invalid" :
-                    "resolved";
+                    !modern ? "resolved" :
+                    sourceStatus == "resolved" && accepted ? "resolved" :
+                    sourceStatus == "invalid" || sourceStatus == "resolved" ? "invalid" :
+                    sourceStatus == "source-unavailable" ? "source-unavailable" : "incomplete";
                 var label = string.Join(" ", key[(separator + 1)..].Split('-').Where(s => s.Length > 0)
                     .Select(s => char.ToUpperInvariant(s[0]) + s[1..]));
                 result.Add(new(Prefix + key + "/" + slot, Prefix + key,
