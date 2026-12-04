@@ -177,9 +177,6 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
-    .dd-combat-band {
-        grid-template-columns: minmax(6rem, 0.55fr) minmax(12rem, 1fr);
-    }
 }
 
 @media (max-width: 720px) {
@@ -271,9 +268,6 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
-    .dd-combat-band {
-        grid-template-columns: 1fr;
-    }
 
     .dd-condition-chooser__search,
     .dd-condition__editor,
@@ -600,15 +594,22 @@
     }
 }
 
-@container character-stage (max-width: 70rem) {
+/* Reflow only when the actual combat stage can no longer accommodate V3. */
+@container character-stage (width < 28rem) {
     .dd-combat-band {
-        grid-template-columns: minmax(7rem, 0.7fr) minmax(13rem, 1fr);
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+    .dd-combat-band__ac .dd-ac-shield {
+        max-width: 7.5rem;
+    }
+    .dd-combat-band .dd-condition-chooser__search {
+        grid-template-columns: minmax(0, 1fr);
     }
 }
 
-@container character-stage (max-width: 36rem) {
+@container character-stage (width < 17rem) {
     .dd-combat-band {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
 }
 
