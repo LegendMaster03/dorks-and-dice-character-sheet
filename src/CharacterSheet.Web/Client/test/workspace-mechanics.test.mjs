@@ -890,6 +890,13 @@ test("Defense and combat fundamentals stay above the tabs instead of trailing Sk
     assert.equal(byClass(rendered, "dd-mechanics-summary-grid").length, 0);
     assert.equal(byClass(rendered, "dd-defense-card").length, 0);
     assert.equal(byClass(rendered, "dd-combat-fundamentals-card").length, 0);
+    assert.deepEqual(band.children.map(child => child.className.split(" ")[0]), [
+        "dd-combat-band__initiative", "dd-combat-band__ac",
+        "dd-combat-band__defenses", "dd-combat-band__conditions"
+    ]);
+    const labels = byClass(band, "dd-combat-initiative__secondary-label");
+    assert.deepEqual(labels.map(label => label.children[0].textContent), ["BAB", "Grapple"]);
+    assert.deepEqual(labels.map(label => label.children[1].textContent), ["Base Attack Bonus", "Grapple Modifier"]);
     assert.match(visibleText(band), /Base Attack Bonus/);
     assert.match(visibleText(band), /Grapple Modifier/);
     assert.match(visibleText(band), /Damage Reduction/);
