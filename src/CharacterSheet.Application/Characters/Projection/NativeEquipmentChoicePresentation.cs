@@ -122,7 +122,7 @@ public static class NativeEquipmentChoicePresentation
         foreach (var choice in (equipment["duplicateChoiceOptions"] as JsonArray ?? new JsonArray()).OfType<JsonObject>())
         {
             if (Text(choice, "choiceKey") is not { Length: 64 } key ||
-                !key.All(char.IsAsciiHexDigitLower) || !duplicateKeys.Add(key) ||
+                !key.All(char.IsAsciiHexDigitLower) || duplicateKeys.Contains(key) ||
                 Text(choice, "originalQualificationId") is not { Length: > 0 } original ||
                 choice["provenance"] is not JsonObject provenance ||
                 Text(provenance, "sourceId") is not { Length: > 0 } source ||
@@ -135,9 +135,25 @@ public static class NativeEquipmentChoicePresentation
                 Text(row, "replacementQualificationId") == selected &&
                 row["provenance"] is JsonObject p && Text(p, "sourceId") == source &&
                 Text(p, "sourceOccurrenceId") == occurrence && Text(p, "grantId") == grant);
-            var classFeature = (projection["grantedFeatures"] as JsonArray)?.OfType<JsonObject>()
-                .SingleOrDefault(f => Text(f, "id") == source);
-            var owner = classFeature is null ? source : Text(classFeature, "sourceId") ?? source;
+            // Use the same validated earned descriptors as feature-owned
+            // choices above. An ambiguous raw descriptor must not throw or
+            // make an unverified class feature appear to own a replacement.
+            var owner = source;
+            var declaredFeature = (projection["grantedFeatures"] as JsonArray)?.OfType<JsonObject>()
+                .Any(f => Text(f, "id") == source) == true;
+            if (declaredFeature)
+            {
+                var matches = earnedFeatures?.Where(f => f.Key == source && f.State == "established").Take(2).ToArray();
+                if (matches is not { Length: 1 } ||
+                    matches[0].ClassOccurrenceId is not { } track ||
+                    !sourceTracks.TryGetValue(track, out var classOwner) ||
+                    matches[0].SourceConceptKey != classOwner ||
+                    matches[0].AcquisitionLevel is not int level ||
+                    level is < 1 or > 20 || occurrence != track + ":" + source + ":" + level)
+                    continue;
+                owner = classOwner;
+            }
+            duplicateKeys.Add(key);
             result.Add(new(DuplicatePrefix + key, DuplicatePrefix + key, "Replacement for duplicate " + Label(original),
                 "equipment-duplicate-replacement", selected is null ? "incomplete" : accepted ? "resolved" : "invalid",
                 eligible.OfType<JsonValue>().Select(v => v.TryGetValue<string>(out var id) ? id : null)

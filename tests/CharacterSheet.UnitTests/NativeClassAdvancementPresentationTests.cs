@@ -24,6 +24,45 @@ public sealed class NativeClassAdvancementPresentationTests
     }
 
     [Fact]
+    public void EquipmentReplacementRejectsAmbiguousFeatureProvenanceWithoutHidingOtherSources()
+    {
+        var projection = JsonNode.Parse("""
+            {
+              "featureIds":["feature.ambiguous","feature.valid"],
+              "grantedFeatures":[
+                {"id":"feature.ambiguous","sourceId":"class.fixture"},
+                {"id":"feature.ambiguous","sourceId":"class.other"},
+                {"id":"feature.valid","sourceId":"class.fixture"}
+              ],
+              "effectiveEquipment":{"duplicateChoiceOptions":[]}
+            }
+            """)!;
+        var options = projection["effectiveEquipment"]!["duplicateChoiceOptions"]!.AsArray();
+        void Add(char key, string source, string occurrence) => options.Add(new JsonObject
+        {
+            ["choiceKey"] = new string(key, 64),
+            ["originalQualificationId"] = "equipment.tool.example",
+            ["provenance"] = new JsonObject
+            {
+                ["sourceId"] = source, ["sourceOccurrenceId"] = occurrence, ["grantId"] = "grant"
+            },
+            ["eligibleQualificationIds"] = new JsonArray(JsonValue.Create("equipment.tool.alternate"))
+        });
+        Add('a', "feature.ambiguous", "occ:feature.ambiguous:3");
+        Add('b', "feature.valid", "occ:feature.valid:3");
+        Add('c', "background.fixture", "life:fixture");
+        Add('d', "feature.valid", "foreign:feature.valid:3");
+        var choices = NativeEquipmentChoicePresentation.ReadChoices(projection,
+            [("class.fixture", "occ")], null,
+            [new CharacterFeaturePresentationView("feature.valid", "Valid", "classFeature", "established",
+                SourceConceptKey: "class.fixture", AcquisitionLevel: 3, ClassOccurrenceId: "occ")]);
+        Assert.Equal(new[] { NativeEquipmentChoicePresentation.DuplicatePrefix + new string('b', 64),
+            NativeEquipmentChoicePresentation.DuplicatePrefix + new string('c', 64) },
+            choices.Select(c => c.ChoiceKey));
+        Assert.Equal(new[] { "class.fixture", "background.fixture" }, choices.Select(c => c.SourceConceptKey));
+    }
+
+    [Fact]
     public void FinalProjectionShowsNewFeatureAndScopedAssociatedGrantsWithoutRecalculatingThem()
     {
         var projection = JsonNode.Parse("""
