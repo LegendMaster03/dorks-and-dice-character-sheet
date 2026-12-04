@@ -140,6 +140,10 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
             return null;
         var reviewedDefinitions = authority.Casting ? await ReviewedDefinitionsAsync(authority.Fingerprint, token) : [];
         var entitlements = new List<NativeMagicEntitlementView>();
+        // LoadAsync already validates receipt history. Preserve acquisition provenance
+        // separately from the source of the resulting casting entitlement.
+        var acquisitions = CharacterSpellAcquisitionReceipt.Replay(history)
+            .ToDictionary(receipt => receipt.EventId, StringComparer.Ordinal);
         foreach (var grant in grants.OfType<JsonObject>())
         {
             if (grant["access"] is not JsonObject access || access["facts"] is not JsonObject facts ||
@@ -156,10 +160,17 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
                 facts["material"]?.GetValue<bool>() == false &&
                 data.Earned.Any(e => e.OccurrenceId.ToString("D") == occurrence)
                 ? reviewedDefinitions.SingleOrDefault(d => d.SpellId == spell) : null;
+            var acquisitionEventId = grant["acquisitionEventId"]?.GetValue<string>();
+            CharacterSpellAcquisitionReceipt? acquisition = null;
+            if (acquisitionEventId is not null &&
+                (!acquisitions.TryGetValue(acquisitionEventId, out acquisition) ||
+                 acquisition.OccurrenceId.ToString("D") != occurrence || acquisition.SpellId != spell))
+                return null;
             entitlements.Add(new(spell, grantId, sourceId, occurrence, ability, level, methods, payment,
-                grant["acquisitionEventId"]?.GetValue<string>(), facts["verbal"]?.GetValue<bool>() == true,
+                acquisitionEventId, facts["verbal"]?.GetValue<bool>() == true,
                 facts["somatic"]?.GetValue<bool>() == true, facts["material"]?.GetValue<bool>() == true,
-                definition?.MinimumActualTier, definition?.MaximumActualTier));
+                definition?.MinimumActualTier, definition?.MaximumActualTier,
+                acquisition?.GrantSourceId, acquisition?.GrantOccurrenceId));
         }
         // Prefer the exact repertoire from the already verified Core access
         // response. A separate public preview cannot reconstruct earned
@@ -213,7 +224,8 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
                 .Select(c => new NativeMagicCandidateView(c["spellId"]!.GetValue<string>(),
                     c["facts"]!["level"]!.GetValue<int>())).ToArray();
             available.Add(new(id, classId, occurrence, classLevel, op, max, category,
-                eligible, scoped.Where(e => (e.Level == 0) == (category == 0)).ToArray()));
+                eligible, scoped.Where(e => (e.Level == 0) == (category == 0)).ToArray(),
+                opportunity["grantSourceId"]?.GetValue<string>(), opportunity["grantOccurrenceId"]?.GetValue<string>()));
         }
         // Read-only results must not be published at a newer root revision.
         var pending = authority.Casting ? await states.GetPendingTableCastsAsync(saved.CharacterId, token) : [];

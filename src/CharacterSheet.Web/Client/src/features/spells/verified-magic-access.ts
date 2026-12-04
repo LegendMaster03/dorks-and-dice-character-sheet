@@ -58,6 +58,11 @@ export function renderVerifiedMagicAccess(handlers: KnownSpellCharacterHandlers,
                         [grant.verbal ? "V" : "", grant.somatic ? "S" : "", grant.material ? "M" : ""].filter(Boolean).join(", "),
                         name(grant.paymentRoute)
                     ].filter(Boolean).join(" · ")));
+                if (grant.acquisitionGrantSourceId && grant.acquisitionGrantOccurrenceId) {
+                    row.dataset.acquisitionGrantSource = grant.acquisitionGrantSourceId;
+                    row.dataset.acquisitionGrantOccurrence = grant.acquisitionGrantOccurrenceId;
+                    row.append(createElement("p", "dd-routine-meta", "Acquired through " + name(grant.acquisitionGrantSourceId)));
+                }
                 card.append(row);
             }
             if (editable && result.tablePaymentAvailable && handlers.recordTableSpellPayment) {
@@ -98,6 +103,11 @@ export function renderVerifiedMagicAccess(handlers: KnownSpellCharacterHandlers,
                             : "Mystic Arcanum · Same spell level"
                         : (opportunity.category === 0 ? "Cantrip" : "Leveled spell") +
                             " · maximum access " + opportunity.maximumAccessLevel)));
+                if (opportunity.grantSourceId && opportunity.grantOccurrenceId) {
+                    row.dataset.opportunityGrantSource = opportunity.grantSourceId;
+                    row.dataset.opportunityGrantOccurrence = opportunity.grantOccurrenceId;
+                    row.append(createElement("p", "dd-routine-meta", "Additional acquisition grant · " + name(opportunity.grantSourceId)));
+                }
                 if (!editable || !handlers.acquireVerified) { card.append(row); continue; }
                 const prior = createElement("select", "dd-sheet-screen__input");
                 prior.setAttribute("aria-label", "Previously acquired spell");

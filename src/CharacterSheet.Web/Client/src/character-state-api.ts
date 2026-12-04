@@ -701,12 +701,14 @@ export interface NativeMagicEntitlementResponse {
     paymentRoute: string; acquisitionEventId: string | null;
     verbal: boolean; somatic: boolean; material: boolean;
     reviewedMinimumTier?: number | null; reviewedMaximumTier?: number | null;
+    acquisitionGrantSourceId?: string | null; acquisitionGrantOccurrenceId?: string | null;
 }
 export interface NativeMagicOpportunityResponse {
     id: string; classId: string; occurrenceId: string; classLevel: number; operation: number;
     maximumAccessLevel: number; category: number;
     candidates: { spellId: string; level: number }[];
     priorSelections: NativeMagicEntitlementResponse[];
+    grantSourceId?: string | null; grantOccurrenceId?: string | null;
 }
 export interface NativeMagicAccessResponse {
     status: string; revision?: number; entitlements?: NativeMagicEntitlementResponse[];
