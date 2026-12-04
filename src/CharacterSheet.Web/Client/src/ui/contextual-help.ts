@@ -91,6 +91,21 @@ function decorateMechanic(
     index: ContextualHelpIndex
 ): void {
     if (node.getAttribute("data-contextual-help-decorated") === "true") return;
+    // AC regions are buttons, not tooltip containers. Put supplied help in the detail panel.
+    if (node.className && typeof node.className === "string" && node.className.split(/\s+/).includes("dd-ac-shield__region")) return;
+    const acHelpKey = node.getAttribute("data-ac-help-key");
+    if (acHelpKey !== null) {
+        const help = index.helpByTopic.get(acHelpKey);
+        if (help === undefined) return;
+        const block = createElement("div", "dd-ac-shield__help");
+        block.setAttribute("data-help-topic", help.topicKey);
+        block.append(createElement("p", "", help.shortText));
+        if (help.fullText && help.fullText.trim() !== help.shortText.trim())
+            block.append(createElement("p", "", help.fullText));
+        node.append(block);
+        node.setAttribute("data-contextual-help-decorated", "true");
+        return;
+    }
     const topicKey = node.getAttribute("data-mechanic-key")
         ?? node.getAttribute("data-health-track-key");
     if (topicKey === null) return;
@@ -277,7 +292,6 @@ function findLabelAnchor(root: HTMLElement): HTMLElement | undefined {
     const labelClasses = new Set([
         "dd-mechanic-value__label",
         "dd-split-stat__secondary-label",
-        "dd-combat-ac__secondary-label",
         "dd-health-card__label",
         "dd-skill-row__name",
         "dd-competency-row__name"
