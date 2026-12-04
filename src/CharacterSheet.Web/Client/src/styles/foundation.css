@@ -240,7 +240,7 @@
     height: 100%;
 }
 
-.dd-core-stats__quick > .dd-stat:not(.dd-stat--health):not(.dd-stat--movement) {
+.dd-core-stats__quick > .dd-stat:not(.dd-stat--health):not(.dd-stat--movement):not(.dd-stat--armor-class) {
     display: grid;
     place-content: center;
 }
@@ -439,8 +439,7 @@ button.dd-inspiration__indicator[aria-pressed="true"] {
     text-transform: uppercase;
 }
 
-.dd-stat--ability,
-.dd-stat--armor-class {
+.dd-stat--ability {
     padding: 0;
     overflow: hidden;
 }
