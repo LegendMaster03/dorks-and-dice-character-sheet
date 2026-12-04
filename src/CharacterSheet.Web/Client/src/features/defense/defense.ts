@@ -57,7 +57,7 @@ function renderShieldOutline(): HTMLElement {
     outline.innerHTML = `<svg viewBox="0 0 300 310" width="100%" height="100%" focusable="false" aria-hidden="true">
         <path class="dd-ac-shield__outer" d="M150 5 L294 46 C308 162 265 232 150 305 C35 232 -8 162 6 46 Z"/>
         <path class="dd-ac-shield__rim" d="M150 5 L294 46 C308 162 265 232 150 305 C35 232 -8 162 6 46 Z"/>
-        <path class="dd-ac-shield__division" d="M28 40 L108 112 M272 40 L192 112 M114 169 L55 222 M186 169 L245 222"/>
+        <path class="dd-ac-shield__division" d="M28 40 L108 112 M272 40 L192 112 M114 169 L51 222 M186 169 L249 222"/>
         <path class="dd-ac-shield__center" d="M150 99 L194 115 L194 141 Q194 174 150 196 Q106 174 106 141 L106 115 Z"/>
         <path class="dd-ac-shield__center-rim" d="M150 99 L194 115 L194 141 Q194 174 150 196 Q106 174 106 141 L106 115 Z"/>
     </svg>`;
@@ -104,7 +104,7 @@ function renderArmorClassCard(
         const value = profiles[index];
         const label = qualifiedLabel(region.label, value);
         const raw = value === undefined ? "—" : formatMechanicalValue(value);
-        const formatted = raw === "-" || raw.trim() === "" ? "—" : raw;
+        const formatted = raw.trim() === "-" || raw.trim() === "" ? "—" : raw;
         const displayValue = formatted.replace(/ \(baseline\)$/i, "");
         const wrapper = createElement("div", "dd-ac-shield__region dd-ac-shield__region--" + region.position);
         for (const [name, attribute] of Object.entries(metricAttributes(value, ARMOR_CLASS_SCAFFOLD[index]))) {
@@ -170,7 +170,8 @@ function renderArmorClassCard(
 }
 
 function isArmorClassProfile(value: CalculatedMechanicalValueView): boolean {
-    return value.key.startsWith("ac.") || value.key.startsWith("defense.ac.");
+    return value.key === "ac" || value.key === "defense.ac"
+        || value.key.startsWith("ac.") || value.key.startsWith("defense.ac.");
 }
 
 export function renderDefenseMechanicsCard(
