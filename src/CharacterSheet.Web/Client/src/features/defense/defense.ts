@@ -204,7 +204,7 @@ export function promotedArmorClassKeys(
     mechanics: CharacterMechanicsView | null
 ): ReadonlySet<string> {
     const values = orderedDefenses(mechanics);
-    const resolved = resolveArmorClassValues(mechanics, values);
+    const resolved = resolveArmorClassValues(values);
     return new Set(values.filter(value => isArmorClassProfile(value)
         || resolved.some(profile => profile?.key === value.key)).map(value => value.key));
 }
