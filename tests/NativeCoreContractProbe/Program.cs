@@ -244,7 +244,8 @@ try
           {"id":"feature.future.grandchild","name":"Improvement","kind":"future-improvement","parentClass":"class.future","classLevel":3,"parentFeatureId":"feature.future.child",
            "definition":{"equipmentProficiencyGrants":{"fixed":[{"id":"weapon","targetId":"equipment.weapon.future"}]},
             "mechanics":{"spellAcquisition":{"target":"selected-class-repertoire","targetClassId":"class.future","acquisitionClassLevel":3,"grantOccurrenceKey":"future-bonus","opportunities":{"acquireSpells":1}}},
-            "actionPresentation":{"kind":"activity","limitedUse":false,"unresolvedReason":"Manual"}}},
+            "actionPresentation":{"kind":"activity","limitedUse":false,"unresolvedReason":"Manual"},
+            "executionDependencies":[{"key":"shared-fixture","reason":"Verified fixture execution required."}] }},
           {"id":"equipment.weapon.future","name":"Future weapon","kind":"equipment-type","equipmentCategory":"weapon","groupIds":[]},
           {"id":"item.future","name":"Future weapon","kind":"item","equipmentTypeId":"equipment.weapon.future","inventoryCategory":"weapon","weight":3,"weightUnit":"lb","requiresAttunement":false}
         ]
@@ -269,8 +270,12 @@ try
         "feature.future.child", "Future nested hierarchy was discarded");
     Ensure(later.Mechanics?.Inventory?.ItemOccurrences?.Single().Facts?.Any(f =>
         f.Key == "equipment-proficiency" && f.Value == "Proficient") == true, "Future equipment qualification was discarded");
-    Ensure(later.Mechanics?.Actions?.Any(a => a.Key == "feature:feature.future.grandchild") == true,
-        "Future authored action was discarded");
+    Ensure(later.Mechanics?.Actions?.Any(a => a.Key == "feature:feature.future.grandchild" &&
+        a.FeatureGrant?.ClassOccurrenceId == futureOccurrence.ToString("D") &&
+        a.FeatureGrant.AcquisitionLevel == 3) == true, "Future authored action or provenance was discarded");
+    Ensure(futureFeatures!.Single(f => f.Key == "feature.future.grandchild").Effects?.Any(e =>
+        e.Key == "execution-dependency.shared-fixture" && e.Value == "Verified fixture execution required.") == true,
+        "Future execution dependency was discarded");
     var futureProjection = new NativeCharacterProjector(futureCatalog).Project(new(futureCatalog.RulesetId,
         futureCatalog.Fingerprint, abilities, [new("class.future", 3, futureOccurrence.ToString("D"))]));
     Ensure(futureProjection.EarnedSpellAcquisitionGrants?.Single().SourceId == "feature.future.grandchild",

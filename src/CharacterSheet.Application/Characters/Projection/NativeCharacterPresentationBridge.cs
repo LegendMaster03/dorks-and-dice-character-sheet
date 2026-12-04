@@ -1639,11 +1639,33 @@ public static class NativeCharacterPresentationBridge
                     decisionLevel is not >= 1 || decisionLevel > level))
                 continue;
             grantedIds.Remove(id);
+            var effects = new List<DisplayFieldPresentationView>();
+            if (ReadText(feature, "description") is { Length: > 0 } description)
+                effects.Add(new("description", "Rules", description));
+            if (feature["executionDependencies"] is JsonNode dependencies)
+            {
+                var parsed = new List<DisplayFieldPresentationView>();
+                var keys = new HashSet<string>(StringComparer.Ordinal);
+                if (dependencies is JsonArray { Count: > 0 and <= 32 } rows)
+                    foreach (var row in rows.OfType<JsonObject>())
+                    {
+                        if (ReadText(row, "key") is not { Length: > 0 and <= 80 } key ||
+                            key.Any(c => !char.IsAsciiLetterLower(c) && !char.IsAsciiDigit(c) && c != '-') ||
+                            !keys.Add(key) || ReadText(row, "reason") is not { Length: > 0 and <= 500 } reason ||
+                            string.IsNullOrWhiteSpace(reason) || reason != reason.Trim() || reason.Any(char.IsControl))
+                            continue;
+                        parsed.Add(new("execution-dependency." + key, "Execution pending", reason));
+                    }
+                if (dependencies is JsonArray { Count: > 0 } all && parsed.Count == all.Count)
+                    effects.AddRange(parsed);
+                else
+                    effects.Add(new("execution-dependency.unavailable", "Execution pending",
+                        "Native execution dependency metadata could not be resolved."));
+            }
             result.Add(new(id, name, kind, "established",
                 SourceConceptKey: source, GrantingSourceKind: "Class progression",
                 AcquisitionLevel: level,
-                Effects: ReadText(feature, "description") is { Length: > 0 } description
-                    ? [new("description", "Rules", description)] : null,
+                Effects: effects.Count == 0 ? null : effects.ToArray(),
                 ParentFeatureId: parent, ClassOccurrenceId: occurrence,
                 AcquisitionDecisionId: decision, DecisionAcquisitionLevel: decisionLevel));
         }

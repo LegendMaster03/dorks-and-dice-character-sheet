@@ -38,13 +38,15 @@ public static class NativeActionPresentation
                 return null;
             var occurrence = Text(action, "sourceOccurrenceId");
             string sourceLabel;
+            ClassActionGrantPresentationView? featureGrant = null;
             if (occurrence is not null)
             {
                 // Preserve the occurrence boundary. An item definition alone
                 // is not proof of ownership or effective equipped state.
                 if (!Guid.TryParseExact(occurrence, "D", out var id) ||
                     occurrence != id.ToString("D") || key != "weapon:" + occurrence ||
-                    Text(action, "kind") != "attack" || limited || owned is null || factsByOccurrence is null)
+                    Text(action, "kind") != "attack" || limited || action["featureGrant"] is not null ||
+                    owned is null || factsByOccurrence is null)
                     return null;
                 var snapshots = owned[id].ToArray();
                 var occurrences = factsByOccurrence[id].ToArray();
@@ -67,20 +69,39 @@ public static class NativeActionPresentation
                 var multi = key.StartsWith(featureKey + ":", StringComparison.Ordinal) &&
                     key.Length - featureKey.Length is >= 2 and <= 101 &&
                     key[(featureKey.Length + 1)..].All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '.');
-                if ((!single && !multi) || grants?[source].Any(feature =>
-                    feature.State == "established" &&
-                    (!single || feature.Label == name)) != true)
+                var matches = grants?[source].Where(feature => feature.State == "established" &&
+                    (!single || feature.Label == name)).ToArray();
+                if ((!single && !multi) || matches is not { Length: 1 })
+                    return null;
+                var earned = matches[0];
+                if (earned.SourceConceptKey is { Length: > 0 } classId &&
+                    earned.ClassOccurrenceId is { Length: > 0 } classOccurrence &&
+                    earned.AcquisitionLevel is int level)
+                    featureGrant = new(classId, classOccurrence, level,
+                        earned.AcquisitionDecisionId, earned.DecisionAcquisitionLevel);
+                if (action["featureGrant"] is JsonNode supplied &&
+                    (supplied is not JsonObject grant || featureGrant is null ||
+                     Text(grant, "classId") != featureGrant.ClassId ||
+                     Text(grant, "classOccurrenceId") != featureGrant.ClassOccurrenceId ||
+                     Number(grant, "acquisitionLevel") != featureGrant.AcquisitionLevel ||
+                     Text(grant, "acquisitionDecisionId") != featureGrant.AcquisitionDecisionId ||
+                     Number(grant, "decisionAcquisitionLevel") != featureGrant.DecisionAcquisitionLevel))
                     return null;
                 sourceLabel = "Native Class feature";
             }
             result.Add(new(key, name, ActionType: Text(action, "actionType"),
-                SourceAttributions: [new("native-action:" + key, sourceLabel, Detail: source)],
+                SourceAttributions: [new("native-action:" + key, sourceLabel, Detail: featureGrant is null ? source :
+                    source + " · Class level " + featureGrant.AcquisitionLevel +
+                    (featureGrant.DecisionAcquisitionLevel is int decisionLevel ? " · Decision level " + decisionLevel : ""))],
                 ActionKind: Text(action, "kind"), ActionStatus: "partial", LimitedUse: limited,
                 Description: Text(action, "description"), UnresolvedReason: reason,
-                SourceOccurrenceId: occurrence));
+                SourceOccurrenceId: occurrence, FeatureGrant: featureGrant));
         }
         return new("partial", result.ToArray());
     }
+
+    private static int? Number(JsonObject node, string key) =>
+        node[key] is JsonValue value && value.TryGetValue<int>(out var number) ? number : null;
 
     private static string? Text(JsonObject node, string key) =>
         node[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;

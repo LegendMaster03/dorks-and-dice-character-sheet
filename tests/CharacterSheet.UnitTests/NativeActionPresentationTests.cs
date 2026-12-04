@@ -66,6 +66,31 @@ public sealed class NativeActionPresentationTests
     }
 
     [Fact]
+    public void FeatureActionProvenanceMustMatchTheEarnedDecisionAndOccurrence()
+    {
+        var node = JsonNode.Parse("""
+            {"status":"partial","actions":[
+            {"actionKey":"feature:feature.fixture:use","displayName":"Use","kind":"activity",
+            "state":"partial","sourceConceptKey":"feature.fixture","limitedUse":false,"unresolvedReason":"Pending",
+            "featureGrant":{"classId":"class.fixture","classOccurrenceId":"occ","acquisitionLevel":6,
+            "acquisitionDecisionId":"choice","decisionAcquisitionLevel":3}}]}
+            """)!;
+        CharacterFeaturePresentationView[] earned = [new("feature.fixture", "Feature", "future", "established",
+            "class.fixture", AcquisitionLevel: 6, ClassOccurrenceId: "occ",
+            AcquisitionDecisionId: "choice", DecisionAcquisitionLevel: 3)];
+        var result = NativeActionPresentation.Read(node, earned, null);
+        var action = Assert.Single(result!.Actions);
+        Assert.Equal(new ClassActionGrantPresentationView("class.fixture", "occ", 6, "choice", 3),
+            action.FeatureGrant);
+        Assert.Null(action.SourceOccurrenceId);
+        node["actions"]![0]!["featureGrant"]!["decisionAcquisitionLevel"] = 6;
+        Assert.Null(NativeActionPresentation.Read(node, earned, null));
+        node["actions"]![0]!["featureGrant"]!["decisionAcquisitionLevel"] = 3;
+        node["actions"]![0]!["featureGrant"]!["classOccurrenceId"] = "other";
+        Assert.Null(NativeActionPresentation.Read(node, earned, null));
+    }
+
+    [Fact]
     public void WeaponCandidatesMustMatchSavedOccurrenceAndVerifiedClassification()
     {
         var id = Guid.NewGuid();

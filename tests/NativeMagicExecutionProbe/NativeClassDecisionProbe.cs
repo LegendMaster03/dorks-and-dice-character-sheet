@@ -220,12 +220,26 @@ internal static class NativeClassDecisionProbe
                 }
                 var featureViews = restored.Projection.GrantedFeatures!.Select(f =>
                     new CharacterFeaturePresentationView(f.Id, f.Name, f.Kind, "established",
-                        f.SourceId, "Class progression", f.AcquisitionLevel)).ToArray();
+                        f.SourceId, "Class progression", f.AcquisitionLevel,
+                        ClassOccurrenceId: f.ClassOccurrenceId, AcquisitionDecisionId: f.AcquisitionDecisionId,
+                        DecisionAcquisitionLevel: f.DecisionAcquisitionLevel)).ToArray();
                 var actionView = NativeActionPresentation.Read(
                     JsonSerializer.SerializeToNode(restored.Projection.ActionProjection, Wire), featureViews, inventoryView);
                 Check(actionView is not null, "all real specialization actions must be consumable");
                 Check(actionView!.Actions.Count == restored.Projection.ActionProjection!.Actions.Count,
                     "no authored earned action lost");
+                foreach (var candidate in restored.Projection.ActionProjection.Actions.Where(a => a.FeatureGrant is not null))
+                {
+                    var displayed = actionView.Actions.Single(a => a.Key == candidate.ActionKey);
+                    Check(displayed.FeatureGrant?.ClassOccurrenceId == candidate.FeatureGrant!.ClassOccurrenceId &&
+                        displayed.FeatureGrant.AcquisitionLevel == candidate.FeatureGrant.AcquisitionLevel &&
+                        displayed.FeatureGrant.AcquisitionDecisionId == candidate.FeatureGrant.AcquisitionDecisionId &&
+                        displayed.FeatureGrant.DecisionAcquisitionLevel == candidate.FeatureGrant.DecisionAcquisitionLevel,
+                        "action provenance survives actual native consumer");
+                }
+                if (level >= 6)
+                    Check(improvements.All(f => f.ExecutionDependencies is { Count: > 0 }),
+                        "automatic improvement explicitly identifies unresolved gameplay execution");
                 var magicInput = new NativeMagicClassInput(JsonSerializer.SerializeToNode(primary, Wire)!.AsObject(), null, null);
                 var spellState = magicInput.VerifiedSpellState(saved with { MutationRevision = revision + 1 }, spells, accepted, false, receipts);
                 Check(spellState is not null, "verified method state");

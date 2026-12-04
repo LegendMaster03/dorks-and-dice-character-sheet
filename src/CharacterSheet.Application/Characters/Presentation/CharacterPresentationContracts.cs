@@ -336,7 +336,12 @@ public sealed record ActionAttackPresentationView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? UnresolvedReason = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? SourceOccurrenceId = null);
+    string? SourceOccurrenceId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    ClassActionGrantPresentationView? FeatureGrant = null);
+
+public sealed record ClassActionGrantPresentationView(string ClassId, string ClassOccurrenceId,
+    int AcquisitionLevel, string? AcquisitionDecisionId, int? DecisionAcquisitionLevel);
 
 public sealed record ItemOccurrenceMechanicsPresentationView(
     Guid OccurrenceId,

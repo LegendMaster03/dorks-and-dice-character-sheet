@@ -1,6 +1,6 @@
 # Generic native class projection consumer
 
-Core candidate: `42dad4da284f8edeb9ca10cfaf817c2ed5cbe5e6`. The exact-pin cross-repository workflow exercises the native contract, signed class decisions, and magic execution probes on this branch.
+Core candidate: `9d4ac35a0b76717d61ce1b0e5808eea2985653f1`. The exact-pin cross-repository workflow exercises the native contract, signed class decisions, and magic execution probes on this branch.
 
 The existing feature presentation reads authoritative earned feature identities without a kind allowlist. Optional class occurrence, parent feature, decision ID and decision acquisition level metadata remain attached to the presentation; the client orders earned features by ancestry without knowing Bard specialization IDs. Parent identity is occurrence-scoped and cycles/dangling parent relationships are not accepted. Advancement review reads the final authoritative class decision projection when available.
 
@@ -56,3 +56,10 @@ Saved cross-source duplicate replacement selections use Core-issued opaque keys,
 - Historical repair is a separate explicitly authorized operation. More than one simultaneously decision-bearing class requires shared authoritative composition. Complete shared action/rest/attack/armor mechanics and a final live UI acceptance are not implied by this implementation.
 
 Current Core main's intervening class-reference updates were integrated into the Core feature branch only. No main updates, deployment, or balance changes. The prior exact pair (Core ff9659e / Sheet 95c5431) passed applicable workflows, including all ten signed Bard progressions. Core 155f500 passed the full exact Core validation job in Sheet workflow 47294518611; its cross-repository probe exposed the unmapped greatsword fixture. Fresh exact-pair validation is required for the current candidates.
+
+
+### Execution dependency and action provenance
+
+Feature details render Core-authored unresolved execution dependencies as separate facts from the established grant. No class-specific consumer rules or automatic execution flags. All ten level-6 Bard improvements have explicit shared gameplay dependencies, including passive Fast Food's Attack action integration. Generic action candidates carry earned class occurrence, acquisition level and decision identity/level separately from inventory occurrence identity. Sheet validates the evidence against the established feature; legacy action payloads without this optional field still use the verified feature's provenance. The exact future-class and signed Bard probes exercise these additions.
+
+Previous exact pair Core 42dad4d / Sheet 0e6b53a passed full Core build/C#/Python/catalog validation, exact native contract and magic probes, full Sheet validation including PostgreSQL, and applicable isolated browser and integrated functional workflows. The new candidate changes catalog presentation metadata and therefore requires fresh exact-pair validation.
