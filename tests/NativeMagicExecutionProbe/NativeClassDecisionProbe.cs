@@ -42,8 +42,11 @@ internal static class NativeClassDecisionProbe
             var savedInputs = new List<CharacterRulesInputStateView>();
             CharacterInventoryItemOccurrenceView[] inventoryItems = [
                 new(Guid.NewGuid(), "baseitem.chain-mail", DateTimeOffset.UnixEpoch),
-                new(Guid.NewGuid(), "baseitem.longsword", DateTimeOffset.UnixEpoch, IsEquipped: true, IsCarried: true)
+                new(Guid.NewGuid(), "baseitem.greatsword", DateTimeOffset.UnixEpoch, IsEquipped: true, IsCarried: true),
+                new(Guid.NewGuid(), "baseitem.longbow", DateTimeOffset.UnixEpoch),
+                new(Guid.NewGuid(), "baseitem.longsword", DateTimeOffset.UnixEpoch)
             ];
+            var upbringing = Guid.NewGuid();
             for (var level = 1; level <= 20; level++)
             {
                 var revision = 100L + level * 10;
@@ -56,6 +59,9 @@ internal static class NativeClassDecisionProbe
                     InventoryOccurrences: inventoryItems.Select(item => new NativeInventoryOccurrenceInput(
                         item.Id.ToString("D"), item.RuleConceptKey, item.Quantity, item.IsCarried,
                         item.IsEquipped, item.IsAttuned)).ToArray(),
+                    ClassEquipmentSelections: new Dictionary<string, IReadOnlyList<string>> {
+                        [track + "/one-martial-weapon"] = ["equipment.weapon.battleaxe"] },
+                    SavedLifeExperiences: new(new("upbringing.elf.wood", ""), upbringing, null),
                     LearnedSpellSelections: CharacterSpellAcquisitionReceipt.Replay(spells)
                         .Select(r => new NativeLearnedSpellSelection(track, r.SpellId!)).ToArray());
                 var input = JsonSerializer.SerializeToElement(primary, Wire);
@@ -185,6 +191,26 @@ internal static class NativeClassDecisionProbe
                 var inventoryView = NativeInventoryPresentation.Read(
                     JsonSerializer.SerializeToNode(restored.Projection.Inventory, Wire), inventoryItems);
                 Check(inventoryView is not null, "real native inventory consumer");
+                var items = restored.Projection.Inventory!.Items;
+                Check(items[0].EquipmentCoverage?.Proficient == (level >= 3 && specialization == "slow-cooking" ? true : (bool?)null),
+                    "heavy armor requires an actually earned qualification");
+                Check(items[1].EquipmentCoverage?.Proficient == (level >= 3 && specialization == "fast-food" ? true : (bool?)null),
+                    "martial weapon outside starting choices requires earned Fast Food");
+                Check(items[2].EquipmentCoverage?.Proficient == true &&
+                    items[2].EquipmentCoverage!.Provenance.Any(p => p.SourceId == "upbringing.elf.wood"),
+                    "actual saved Life Experience grant composed");
+                Check(items[3].EquipmentCoverage?.Proficient == true &&
+                    items[3].EquipmentCoverage!.Provenance.Any(p => p.SourceId == classId),
+                    "ordinary starting class grant composed");
+                Check(restored.Projection.EffectiveEquipment is { CoverageScope: "known-sources", Equipment: null,
+                    EstablishedEquipment.Status: "partial" }, "partial source coverage cannot certify complete proficiency");
+                if (specialization == "fast-food" && level >= 3)
+                    Check(items[2].EquipmentCoverage!.Provenance.Any(p => p.SourceId == specializationId) &&
+                        items[3].EquipmentCoverage!.Provenance.Any(p => p.SourceId == specializationId),
+                        "overlapping class, life and feature provenance preserved");
+                Check(restored.Projection.EffectiveEquipment!.EstablishedEquipment!.Qualifications.Any(q =>
+                    q.QualificationId == "equipment.weapon.battleaxe" && q.Provenance.Any(p => p.SourceId == classId)),
+                    "selected class entry equipment qualification");
                 if (level >= 3 && specialization is "slow-cooking" or "fast-food")
                 {
                     var item = inventoryItems[specialization == "slow-cooking" ? 0 : 1];

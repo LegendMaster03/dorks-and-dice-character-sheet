@@ -452,6 +452,7 @@ function outstandingCharacterSelections(mechanics: CharacterMechanicsView | null
         (choice.kind === "class-skill-proficiency" ||
             choice.kind === "skill-duplicate-replacement" ||
             choice.kind === "class-equipment-proficiency" ||
+            choice.kind === "equipment-duplicate-replacement" ||
             (choice.kind === "ability-score" && choice.choiceKey.startsWith("native-asi."))));
 }
 

@@ -599,6 +599,7 @@ public static class NativeCharacterPresentationBridge
             fingerprint,
             inventoryOccurrences = inventoryInput,
             classEquipmentSelections = NativeEquipmentChoicePresentation.ReadSelections(state),
+            equipmentDuplicateSelections = NativeEquipmentChoicePresentation.ReadDuplicateSelections(state),
             savedLifeExperiences = savedSourceResult is null ? null :
                 savedLifeTraining?["ownerSavedLifeExperiences"],
             abilityScores = effectiveScores ?? abilities,
