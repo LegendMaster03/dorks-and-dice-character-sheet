@@ -2002,11 +2002,11 @@ button.dd-inspiration__indicator[aria-pressed="true"] {
     outline: none;
 }
 .dd-ac-shield__segment:hover,
-.dd-ac-shield:has(.dd-ac-shield__region--top .dd-ac-shield__control:hover) [data-ac-segment="top"],
-.dd-ac-shield:has(.dd-ac-shield__region--left .dd-ac-shield__control:hover) [data-ac-segment="left"],
-.dd-ac-shield:has(.dd-ac-shield__region--right .dd-ac-shield__control:hover) [data-ac-segment="right"],
-.dd-ac-shield:has(.dd-ac-shield__region--bottom .dd-ac-shield__control:hover) [data-ac-segment="bottom"],
-.dd-ac-shield:has(.dd-ac-shield__region--center .dd-ac-shield__control:hover) [data-ac-segment="center"] {
+.dd-ac-shield:has(:where(.dd-ac-shield__region--top .dd-ac-shield__control:hover)) [data-ac-segment="top"],
+.dd-ac-shield:has(:where(.dd-ac-shield__region--left .dd-ac-shield__control:hover)) [data-ac-segment="left"],
+.dd-ac-shield:has(:where(.dd-ac-shield__region--right .dd-ac-shield__control:hover)) [data-ac-segment="right"],
+.dd-ac-shield:has(:where(.dd-ac-shield__region--bottom .dd-ac-shield__control:hover)) [data-ac-segment="bottom"],
+.dd-ac-shield:has(:where(.dd-ac-shield__region--center .dd-ac-shield__control:hover)) [data-ac-segment="center"] {
     fill: color-mix(in srgb, var(--dd-sheet-accent) 17%, var(--dd-ac-segment-base));
 }
 .dd-ac-shield[data-ac-selected="top"] [data-ac-segment="top"],
