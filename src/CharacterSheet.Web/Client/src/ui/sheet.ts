@@ -1202,7 +1202,7 @@ function renderRulesChoices(
                     pending));
             }
             card.append(controls);
-        } else if (!sourceUnavailable && choice.selectedValue !== undefined) {
+        } else if (choice.selectedValue !== undefined) {
             card.append(createButton(
                 "Clear",
                 "dd-button dd-button--ghost",

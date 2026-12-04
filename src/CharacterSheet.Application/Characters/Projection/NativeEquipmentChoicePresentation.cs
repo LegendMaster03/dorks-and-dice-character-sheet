@@ -40,7 +40,8 @@ public static class NativeEquipmentChoicePresentation
     }
 
     public static IReadOnlyList<CharacterRuleChoicePresentationView> ReadChoices(JsonNode projection,
-        IEnumerable<(string ClassId, string OccurrenceId)> tracks, CharacterStateView? state)
+        IEnumerable<(string ClassId, string OccurrenceId)> tracks, CharacterStateView? state,
+        IReadOnlyList<CharacterFeaturePresentationView>? earnedFeatures = null)
     {
         if (projection["effectiveEquipment"] is not JsonObject equipment) return [];
         var choices = equipment["sourceChoices"] as JsonArray ?? new JsonArray();
@@ -75,14 +76,11 @@ public static class NativeEquipmentChoicePresentation
             {
                 // A feature-owned choice must be attached to an actual earned
                 // feature and its class occurrence, not just a catalog ID.
-                if (!modern || projection["grantedFeatures"] is not JsonArray features ||
-                    projection["featureIds"] is not JsonArray ids ||
-                    !ids.OfType<JsonValue>().Any(id => id.TryGetValue<string>(out var value) && value == sourceId))
-                    continue;
-                var matches = features.OfType<JsonObject>().Where(f => Text(f, "id") == sourceId).ToArray();
-                if (matches.Length != 1 || Text(matches[0], "classOccurrenceId") is not { } track ||
-                    !sourceTracks.TryGetValue(track, out var owner) || Text(matches[0], "sourceId") != owner ||
-                    matches[0]["acquisitionLevel"] is not JsonValue n || !n.TryGetValue<int>(out var level) ||
+                if (!modern || earnedFeatures is null) continue;
+                var matches = earnedFeatures.Where(f => f.Key == sourceId && f.State == "established").ToArray();
+                if (matches.Length != 1 || matches[0].ClassOccurrenceId is not { } track ||
+                    !sourceTracks.TryGetValue(track, out var owner) || matches[0].SourceConceptKey != owner ||
+                    matches[0].AcquisitionLevel is not int level ||
                     level is < 1 or > 20 || occurrence != track + ":" + sourceId + ":" + level) continue;
                 source = owner;
             }

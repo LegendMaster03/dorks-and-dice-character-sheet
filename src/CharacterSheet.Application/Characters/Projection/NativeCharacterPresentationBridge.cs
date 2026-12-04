@@ -1206,8 +1206,11 @@ public static class NativeCharacterPresentationBridge
             }
         }
         var abilityChoices = ReadAbilityImprovementChoices(projection, improvementPrefix);
+        var classFeatures = ReadGrantedFeatures(projection, classEntries
+            .Where(entry => entry.Level.HasValue)
+            .Select(entry => (entry.RuleConceptKey, entry.Id.ToString("D"), entry.Level!.Value)));
         var equipmentChoices = NativeEquipmentChoicePresentation.ReadChoices(projection,
-            classEntries.Select(entry => (entry.RuleConceptKey, entry.Id.ToString("D"))), state);
+            classEntries.Select(entry => (entry.RuleConceptKey, entry.Id.ToString("D"))), state, classFeatures);
         var ruleChoices = abilityChoices.Concat(classSkillChoices).Concat(duplicateSkillChoices)
             .Concat(equipmentChoices).ToArray();
         // Preserve Core's reason for each unavailable numeric target. Missing
@@ -1245,9 +1248,6 @@ public static class NativeCharacterPresentationBridge
                 TrainingDependency(item) ?? (item.ComponentIds is { Count: > 0 }
                     ? "Review the required component Skills; native composite proficiency may be unavailable."
                     : "Review this native Skill's training profile and governing ability."), item.GoverningAbility);
-        var classFeatures = ReadGrantedFeatures(projection, classEntries
-            .Where(entry => entry.Level.HasValue)
-            .Select(entry => (entry.RuleConceptKey, entry.Id.ToString("D"), entry.Level!.Value)));
         var lifeFeatures = ReadLifeFeatures(savedSourceResult);
         var establishedFeatures = classFeatures is null && lifeFeatures is null
             ? null : (classFeatures ?? []).Concat(lifeFeatures ?? []).ToArray();

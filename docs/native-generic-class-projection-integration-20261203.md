@@ -1,6 +1,6 @@
 # Generic native class projection consumer
 
-Core candidate: `66acf82fade0cf4a9c5f3e69929c01ae3fd69740`. The exact-pin cross-repository workflow exercises the native contract, signed class decisions, and magic execution probes on this branch.
+Core candidate: `c21164b30e0dacbf47b2fa232a2c07e530c66a23`. The exact-pin cross-repository workflow exercises the native contract, signed class decisions, and magic execution probes on this branch.
 
 The existing feature presentation reads authoritative earned feature identities without a kind allowlist. Optional class occurrence, parent feature, decision ID and decision acquisition level metadata remain attached to the presentation; the client orders earned features by ancestry without knowing Bard specialization IDs. Parent identity is occurrence-scoped and cycles/dangling parent relationships are not accepted. Advancement review reads the final authoritative class decision projection when available.
 
@@ -68,3 +68,6 @@ Previous exact pair Core 42dad4d / Sheet 0e6b53a passed full Core build/C#/Pytho
 ### Selectable class-feature equipment
 
 The existing ordinary equipment choice path now handles counted qualifications granted by verified earned feature occurrences, not only class entries. Core supplies the authoritative choice status and selected IDs; the Sheet checks the choice's source/occurrence against established progression and persists the same existing choice keys. Missing feature selections do not award a qualification or erase independent fixed grants; invalid selections and stale choices remain reviewable. A future-class fixture tests an actual fixed and selectable equipment grant at its earned milestone, the incomplete state, the selected qualification and the rejected ineligible selection.
+
+
+The execution-dependency/provenance-only pair (Core 9d4ac35 / Sheet 0dd3602) passed exact Core validation and the complete native-contract job in run 47296495630. The next feature-choice iteration exposed a local identifier shadowing compile defect in the resolver, corrected in Core c21164b. Feature-owned choices now use the same already validated earned feature descriptors as action presentation, rather than raw projected feature rows. Final exact-pair CI remains required.
