@@ -1,6 +1,6 @@
 # Generic native class projection consumer
 
-Core candidate: `92b0c1eae99303c6f66a1555d18e9c196813f218`. The exact-pin cross-repository workflow exercises the native contract, signed class decisions, and magic execution probes on this branch.
+Core candidate: `cc4aa768a4f555fecce22a77920df6f1c3005a01`. The exact-pin cross-repository workflow exercises the native contract, signed class decisions, and magic execution probes on this branch.
 
 The existing feature presentation reads authoritative earned feature identities without a kind allowlist. Optional class occurrence, parent feature, decision ID and decision acquisition level metadata remain attached to the presentation; the client orders earned features by ancestry without knowing Bard specialization IDs. Parent identity is occurrence-scoped and cycles/dangling parent relationships are not accepted. Advancement review reads the final authoritative class decision projection when available.
 
@@ -78,3 +78,8 @@ Core main advanced to e548918 with reference-only Pact summaries and class refer
 ### Authenticated spell grant presentation and browser coverage
 
 Verified access now exposes an additional acquisition opportunity's source and occurrence, and the active learned spell's acquisition receipt provenance separately from casting entitlement identity. The same generic fields drive the UI; no specialization-specific presentation is needed. The isolated native class browser fixture exercises an explicit specialization for each expression, level-3 and level-6 milestones, two Patisserie acquisitions and persisted provenance to level 20, and existing Warlock progression. The integrated workflow pins this branch to the current Core candidate rather than the older general-purpose pin. These new browser assertions require CI validation; the earlier passing browser runs were against their own older Core pins.
+
+
+### Automatic class acquisition authority
+
+The previous exact pair Core 92b0c1e / Sheet 1d69df2 passed every applicable workflow, including actual authenticated Site/Sheet/Core/PostgreSQL browser acceptance with Patisserie grant acquisition and reload. The Core catalog now supports an opt-in automatic-progression-v1 policy for future classes, issuing additional acquisition grant outcomes through the same signed owner/class-level receipt contract as Bard. No new Sheet class-specific implementation. The synthetic native class probe verifies the real signed decision plan, Sheet receipt translation/serialization/replay, restoration, missing/conflicting history and verified magic opportunity resolution. No currently authored class adopts the new policy. Multiple simultaneous decision tracks remain explicitly unavailable.

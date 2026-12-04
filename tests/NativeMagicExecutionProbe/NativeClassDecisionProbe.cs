@@ -323,5 +323,6 @@ internal static class NativeClassDecisionProbe
             }
             Console.WriteLine("PASS " + expression + "/" + specialization + " signed acquisition, receipt reload and verified spell access levels 1-20");
         }
+        NativeAutomaticClassDecisionProbe.Run();
     }
 }
