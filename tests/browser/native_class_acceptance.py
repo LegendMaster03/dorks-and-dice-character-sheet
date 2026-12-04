@@ -36,11 +36,21 @@ def run_browser():
         def step(section):
             page.locator('[data-guided-builder-section="' + section + '"]').click()
 
-        for fixture_id, class_name, expression in (
-                ("direct", "Bard", "cooking"), ("mixed", "Bard", "painting"),
-                ("red", "Bard", "singing"), ("human", "Warlock", None)):
-            label = expression or "warlock"
-            specialization = {"cooking": "patisserie", "painting": "quadratura", "singing": "chanting"}.get(expression)
+        group = os.environ.get("NATIVE_CLASS_ACCEPTANCE_GROUP", "default")
+        scenarios = {
+            "default": [("direct", "Bard", "cooking", "patisserie"),
+                        ("mixed", "Bard", "painting", "quadratura"),
+                        ("red", "Bard", "singing", "chanting"), ("human", "Warlock", None, None)],
+            "cooking": [("direct", "Bard", "cooking", "slow-cooking"),
+                        ("mixed", "Bard", "cooking", "fast-food"), ("red", "Bard", "cooking", "patisserie")],
+            "painting": [("direct", "Bard", "painting", "quadratura"), ("mixed", "Bard", "painting", "cubism"),
+                         ("red", "Bard", "painting", "futurism"), ("human", "Bard", "painting", "thinner")],
+            "singing": [("direct", "Bard", "singing", "chanting"), ("mixed", "Bard", "singing", "throat-singing"),
+                        ("red", "Bard", "singing", "a-cappella")],
+            "warlock": [("human", "Warlock", None, None)],
+        }
+        for fixture_id, class_name, expression, specialization in scenarios[group]:
+            label = (expression if group == "default" else specialization) or "warlock"
             specialization_id = "artistic-specialization.bard." + specialization if specialization else None
             extra_spells = set()
             cid = fixture.UUIDS[fixture_id]
@@ -86,7 +96,9 @@ def run_browser():
                     break
                 choice = pending[0]
                 used = {c.get("selectedValue") for c in choices if c["groupKey"] == choice["groupKey"]}
-                option = next(o for o in choice["options"] if o["value"] not in used)
+                eligible = [o for o in choice["options"] if o["value"] not in used]
+                option = next((o for o in eligible if choice["kind"] == "class-equipment-proficiency" and
+                               o["value"] == "equipment.weapon.battleaxe"), eligible[0])
                 request(page, label + "-training-select-" + str(attempt), api + "/state/rules-inputs", "PUT",
                         {"kind": "choice", "key": choice["choiceKey"], "textValue": option["value"]})
             else:
@@ -117,6 +129,15 @@ def run_browser():
             page.reload()
             page.locator('[data-character-sheet-state="rich-character"]').wait_for()
 
+            # Real inventory occurrence, not a fabricated qualification or
+            # direct database update. The same item is checked before and
+            # after its specialization milestone and after unrelated writes.
+            qualified_item = None
+            if specialization in ("slow-cooking", "fast-food"):
+                item_key = "baseitem.chain-mail" if specialization == "slow-cooking" else "baseitem.greataxe"
+                inventory = request(page, label + "-item-add", api + "/state/inventory", "POST", {"conceptKey": item_key})
+                qualified_item = next(i["id"] for i in inventory["inventoryItemOccurrences"] if i["ruleConceptKey"] == item_key)
+
             def verify_level(level):
                 build = request(page, label + "-saved-level-" + str(level), api + "/build")
                 event(label + "-level-" + str(level), next(e for e in build["progressionEntries"] if e["id"] == entry)["level"] == level)
@@ -137,6 +158,26 @@ def run_browser():
                     improvement_id = "artistic-specialization-feature.bard." + specialization + "-level-6"
                     event(label + "-improvement-milestone-" + str(level),
                           (improvement_id in features) == (level >= 6))
+                    if level >= 3:
+                        spec = features[specialization_id]
+                        event(label + "-specialization-provenance-" + str(level),
+                              spec["parentFeatureId"] == "artistic-expression.bard." + expression and
+                              spec["classOccurrenceId"].lower() == entry.lower() and spec["acquisitionLevel"] == 3 and
+                              spec["decisionAcquisitionLevel"] == 3)
+                    if level >= 6:
+                        improvement = features[improvement_id]
+                        event(label + "-improvement-provenance-" + str(level),
+                              improvement["parentFeatureId"] == specialization_id and improvement["acquisitionLevel"] == 6 and
+                              improvement["classOccurrenceId"].lower() == entry.lower() and
+                              improvement["decisionAcquisitionLevel"] == 3 and any(
+                                  e["key"].startswith("execution-dependency.") for e in improvement.get("effects", [])))
+                    if qualified_item:
+                        facts = next(i for i in mechanics["inventory"]["itemOccurrences"]
+                                     if i["occurrenceId"].lower() == qualified_item.lower())
+                        coverage = next(f["value"] for f in facts["facts"] if f["key"] == "equipment-proficiency")
+                        attributed = any(a["label"] == specialization_id for a in facts.get("sourceAttributions", []))
+                        event(label + "-equipment-coverage-" + str(level),
+                              coverage == ("Proficient" if level >= 3 else "Unresolved") and attributed == (level >= 3), facts)
                 return access
 
             def acquire(access, opportunity, spell, suffix):
@@ -203,6 +244,12 @@ def run_browser():
             for level in range(2, 21):
                 body = {"classAdvancementEntryId": entry, "expectedClassLevel": level - 1,
                         "hitDieValue": 5, "selectedOptions": {}}
+                if specialization_id and level == 3:
+                    key = "native-decision.class.bard.specialization"
+                    wrong = "quadratura" if expression == "cooking" else "slow-cooking"
+                    rejected = request(page, label + "-cross-expression", api + "/advancement/preview", "POST",
+                                       dict(body, selectedOptions={key: "artistic-specialization.bard." + wrong}))
+                    event(label + "-cross-expression-blocked", not rejected["canApply"], rejected.get("blockingConflicts"))
                 for attempt in range(40):
                     plan = request(page, f"{label}-preview-{level}-{attempt}", api + "/advancement/preview", "POST", body)
                     required = [c for c in plan["requiredChoices"] if c["state"] in ("required", "incomplete", "invalid")]
@@ -222,9 +269,21 @@ def run_browser():
                         body["selectedOptions"][choice["choiceKey"]] = candidates[0]["value"]
                 else:
                     raise AssertionError(plan)
+                if specialization_id and level in (3, 6):
+                    event(label + "-preview-earned-feature-" + str(level), any(
+                        c["kind"] == "resulting-feature" for c in plan["changes"]))
+                    if level == 3:
+                        event(label + "-preview-equipment-" + str(level), any(
+                            c["kind"] == "resulting-equipment-proficiency" for c in plan["changes"]) ==
+                            (specialization in ("slow-cooking", "fast-food")))
+                        event(label + "-preview-spell-grant-" + str(level), any(
+                            c["kind"] == "resulting-spell-acquisition" for c in plan["changes"]) == (specialization == "patisserie"))
+                    else:
+                        event(label + "-no-level-six-reselection", not any(
+                            c["choiceKey"] == "native-decision.class.bard.specialization" for c in plan["requiredChoices"]))
                 request(page, f"{label}-apply-{level}", api + "/advancement/apply", "POST", body)
                 access = verify_level(level)
-                if expression == "cooking" and level == 3:
+                if specialization == "patisserie" and level == 3:
                     extra = [o for o in access["opportunities"] if o.get("grantSourceId") == specialization_id]
                     event("patisserie-two-earned-opportunities", len(extra) == 2 and all(
                         o["operation"] == 0 and o["category"] == 1 and o.get("grantOccurrenceId") for o in extra))
@@ -240,7 +299,7 @@ def run_browser():
                     page.reload()
                     page.locator('[data-character-sheet-state="rich-character"]').wait_for()
                     access = request(page, "patisserie-reloaded-access", api + "/state/magic/access")
-                if expression == "cooking" and level >= 3:
+                if specialization == "patisserie" and level >= 3:
                     event("patisserie-persisted-provenance-" + str(level), len(extra_spells) == 2 and extra_spells == {
                         e["spellId"] for e in access["entitlements"] if e.get("acquisitionGrantSourceId") == specialization_id
                         and e.get("acquisitionGrantOccurrenceId") == grant_occurrence and e["acquisitionEventId"]})
@@ -261,12 +320,19 @@ def run_browser():
                     recovered = request(page, f"warlock-arcanum-{tier}-recover", api + "/state/resources/resolve", "POST",
                                         {"resourceId": key, "rest": "long-rest"})
                     event(f"warlock-arcanum-{tier}-recovered", recovered["resolution"]["current"] == 1)
-                if level in (2, 9, 20):
+                if level in (2, 3, 6, 9, 20):
                     page.reload()
                     page.locator('[data-character-sheet-state="rich-character"]').wait_for()
+                    if specialization_id and level in (3, 6):
+                        page.locator('[data-sheet-section-tab="features"]').click(timeout=45000)
+                        row = page.locator('[data-feature-key="' + specialization_id + '"]')
+                        expect(row).to_have_attribute("data-feature-parent", "artistic-expression.bard." + expression)
+                        if level == 6:
+                            improvement = page.locator('[data-feature-key="artistic-specialization-feature.bard.' + specialization + '-level-6"]')
+                            expect(improvement).to_have_attribute("data-feature-parent", specialization_id)
                     page.screenshot(path=str(OUT / f"{label}-level-{level}.png"), full_page=True)
             event(label + "-twenty-earned-levels", True)
-            if expression == "cooking":
+            if specialization == "patisserie":
                 page.get_by_role("tab", name="Spells", exact=True).click()
                 page.get_by_role("button", name="Verified spell access", exact=True).click()
                 card = page.locator("[data-verified-magic-access]")

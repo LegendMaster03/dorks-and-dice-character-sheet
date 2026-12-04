@@ -125,8 +125,12 @@ jobs:
         run: docker rm -f functional-b-postgres 2>/dev/null || true
 
   browser-acceptance:
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(github.head_ref == 'feature/generic-class-projection-20261203' && '["cooking","painting","singing","warlock"]' || '["default"]') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:17
@@ -212,6 +216,7 @@ jobs:
         if: github.head_ref == 'feature/core-defined-repertoire-candidates-20261202' || github.head_ref == 'feature/generic-class-projection-20261203'
         env:
           PILLAR2_RUN: ${{ github.run_id }}
+          NATIVE_CLASS_ACCEPTANCE_GROUP: ${{ matrix.group }}
         run: python tests/browser/native_class_acceptance.py
       - name: Exercise existing guided functionality
         if: github.head_ref != 'feature/core-defined-repertoire-candidates-20261202' && github.head_ref != 'feature/generic-class-projection-20261203'
@@ -237,7 +242,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: functional-e-isolated-browser-evidence
+          name: functional-e-isolated-browser-evidence-${{ matrix.group }}
           path: |
             .pillar2-browser/*.log
             .pillar2-browser/result.json
