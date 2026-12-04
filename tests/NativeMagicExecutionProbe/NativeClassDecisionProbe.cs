@@ -127,6 +127,28 @@ internal static class NativeClassDecisionProbe
                     Selections = new Dictionary<string, string>(), Operation = "project" });
                 Check(restored.Status == "resolved" && restored.Projection!.FeatureIds.Contains("artistic-expression.bard." + expression),
                     expression + " failed receipt restoration at level " + level);
+                if (level == 3 && specialization == "patisserie")
+                {
+                    var original = receipts[^1];
+                    var priorDecisions = original.Decisions!;
+                    var projectionContext = context with { CharacterRevision = revision + 1, ExistingOccurrenceId = occurrence,
+                        Selections = new Dictionary<string, string>(), Operation = "project" };
+                    try
+                    {
+                        receipts[^1] = original with { Decisions = priorDecisions with {
+                            Outcomes = priorDecisions.Outcomes.Where(d => d.DecisionId != "spell-acquisition-grants").ToArray() } };
+                        var missing = Plan(projectionContext);
+                        Check(missing.Status == "spell-acquisition-history-review-required" && missing.Projection is null,
+                            "missing historical additional grant requires review, not reconstruction");
+                        receipts[^1] = original with { Decisions = priorDecisions with {
+                            Outcomes = priorDecisions.Outcomes.Select(d => d.DecisionId == "spell-acquisition-grants"
+                                ? d with { Outcome = JsonSerializer.SerializeToElement(new { grants = Array.Empty<object>() }, Wire) } : d).ToArray() } };
+                        var conflict = Plan(projectionContext);
+                        Check(conflict.Status == "history-invalid" && conflict.Projection is null,
+                            "conflicting historical grant rejected");
+                    }
+                    finally { receipts[^1] = original; }
+                }
                 var specializationId = "artistic-specialization.bard." + specialization;
                 var expressionId = "artistic-expression.bard." + expression;
                 var specializationGrant = restored.Projection!.GrantedFeatures!.SingleOrDefault(f => f.Id == specializationId);

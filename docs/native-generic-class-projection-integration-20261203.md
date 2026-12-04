@@ -1,6 +1,6 @@
 # Generic native class projection consumer
 
-Core candidate: `494966a1ea276a42d01e563263c894804e8db780`. The exact-pin cross-repository workflow exercises the native contract, signed class decisions, and magic execution probes on this branch.
+Core candidate: `af702a4ff6d608af885a9cef8c50d76b61757744`. The exact-pin cross-repository workflow exercises the native contract, signed class decisions, and magic execution probes on this branch.
 
 The existing feature presentation reads authoritative earned feature identities without a kind allowlist. Optional class occurrence, parent feature, decision ID and decision acquisition level metadata remain attached to the presentation; the client orders earned features by ancestry without knowing Bard specialization IDs. Parent identity is occurrence-scoped and cycles/dangling parent relationships are not accepted. Advancement review reads the final authoritative class decision projection when available.
 
@@ -28,3 +28,8 @@ The native action presenter and Sheet no longer depend on a feature-category all
 The ordinary Core projector now derives source occurrence and acquisition level from the actual earned advancement row, supports explicitly scoped future feature classifications, validates arbitrary-depth parent ancestry, and invokes the same grant adapters as verified decision-bearing classes. Future ordinary additional spell grants are descriptive until an independently verified receipt producer exists. The native contract workflow includes a future class fixture through the real Sheet bridge and a Warlock progression sweep, plus an exact Core release build, complete C# and Python suites and catalog validation job. No new class-specific Sheet presentation branch is required.
 
 The prior exact pair (Core 795e25b / Sheet 4e88826) passed the expanded specialization and Patisserie receipt probe and applicable Sheet workflows. The latest pair requires fresh validation.
+
+
+### Historical grant review
+
+Core distinguishes absent previously required additional spell grant receipts from conflicting receipt payloads. An absent grant produces the existing generic review-required status convention (`spell-acquisition-history-review-required`), which the Sheet already surfaces. Conflicting evidence fails closed. Neither restoration nor advancement fabricates missing decisions. A separately authorized migration event and repair UX remain required before older incomplete histories can be advanced; existing accepted history is preserved unchanged.
