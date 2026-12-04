@@ -138,23 +138,42 @@ internal static class NativeAutomaticClassDecisionProbe
                 Check((verifiedState.AdditionalGrants?.Count ?? 0) == (level >= 2 ? 1 : 0), "grant replay at correct level");
                 var magic = new NativeSpellAcquisitionContext(actor.ToString("D"), revision + 1,
                     primary, verifiedState, character.ToString("D"));
-                var access = SignedNativeMagicAuthority.Resolve(catalog, new NativeMagicEvidencePayload(
+                T ResolveMagic<T>(NativeMagicEvidencePayload evidence) where T : class
+                {
+                    var bytes = JsonSerializer.SerializeToUtf8Bytes(evidence, Wire);
+                    var request = new NativeMagicPlanRequest(character, evidence.CharacterRevision, catalog.RulesetId,
+                        catalog.Fingerprint, evidence.EventId, evidence.Operation,
+                        new(Convert.ToBase64String(bytes), Convert.ToHexString(HMACSHA256.HashData(signingKey, bytes))));
+                    var verified = SignedNativeMagicAuthority.VerifyEvidence(actor, request, catalog.RulesetId,
+                        catalog.Fingerprint, signingKey, now);
+                    Check(verified is not null, "signed magic evidence");
+                    return SignedNativeMagicAuthority.Resolve(catalog, verified!) as T
+                        ?? throw new InvalidOperationException("Unexpected magic response");
+                }
+                var magicEvidence = new NativeMagicEvidencePayload(
                     SignedNativeMagicAuthority.Purpose, actor, character, revision + 1, catalog.RulesetId,
-                    catalog.Fingerprint, "access:" + level, "access", now, now + 120, Acquisition: magic))
-                    as NativeVerifiedSpellAccessResult;
+                    catalog.Fingerprint, "access:" + level, "access", now, now + 120, Acquisition: magic);
+                var access = ResolveMagic<NativeVerifiedSpellAccessResult>(magicEvidence);
                 Check(access?.Status == "resolved", "verified magic access " + access?.Reason);
                 var offers = access!.Opportunities.Where(o => o.GrantSourceId == grantSource).ToArray();
                 if (level == 2)
                 {
                     Check(offers.Length == 1, "one actual extra acquisition opportunity");
+                    var missing = ResolveMagic<NativeVerifiedSpellAccessResult>(magicEvidence with
+                    {
+                        Acquisition = magic with { State = verifiedState with { AdditionalGrants = [] } }
+                    });
+                    Check(missing.Status == "resolved" &&
+                        !missing.Opportunities.Any(o => o.GrantSourceId == grantSource),
+                        "ordinary progression alone never authorizes receipt-bound opportunity");
                     var offer = offers[0];
                     var spell = access.ClassRepertoires!.Single().EligibleCandidates.First(s => s.Facts!.Level == 1).SpellId;
                     var command = new NativeSpellAcquisitionCommand("automatic-spell", magic.Revision,
                         offer.Id, track, NativeSpellAcquisitionOperation.Acquire, spell);
-                    var acquired = SignedNativeMagicAuthority.Resolve(catalog, new NativeMagicEvidencePayload(
-                        SignedNativeMagicAuthority.Purpose, actor, character, magic.Revision, catalog.RulesetId,
-                        catalog.Fingerprint, command.EventId, "acquisition", now, now + 120, Acquisition: magic,
-                        AcquisitionCommand: command)) as NativeSpellAcquisitionResult;
+                    var acquired = ResolveMagic<NativeSpellAcquisitionResult>(magicEvidence with
+                    {
+                        EventId = command.EventId, Operation = "acquisition", AcquisitionCommand = command
+                    });
                     Check(acquired?.Status == "resolved", "actual additional acquisition " + acquired?.Reason);
                     var spellReceipt = new CharacterSpellAcquisitionReceipt(command.EventId, magic.Revision, catalog.Fingerprint,
                         classId, occurrence, offer.Id, level, spell, GrantSourceId: offer.GrantSourceId,

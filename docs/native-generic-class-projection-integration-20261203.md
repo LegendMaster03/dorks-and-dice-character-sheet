@@ -1,6 +1,6 @@
 # Generic native class projection consumer
 
-Core candidate: `cc4aa768a4f555fecce22a77920df6f1c3005a01`. The exact-pin cross-repository workflow exercises the native contract, signed class decisions, and magic execution probes on this branch.
+Core candidate: `8ec65bb36d284dbfc382439167d6776e6a0ff59f`. The exact-pin cross-repository workflow exercises the native contract, signed class decisions, and magic execution probes on this branch.
 
 The existing feature presentation reads authoritative earned feature identities without a kind allowlist. Optional class occurrence, parent feature, decision ID and decision acquisition level metadata remain attached to the presentation; the client orders earned features by ancestry without knowing Bard specialization IDs. Parent identity is occurrence-scoped and cycles/dangling parent relationships are not accepted. Advancement review reads the final authoritative class decision projection when available.
 
@@ -83,3 +83,5 @@ Verified access now exposes an additional acquisition opportunity's source and o
 ### Automatic class acquisition authority
 
 The previous exact pair Core 92b0c1e / Sheet 1d69df2 passed every applicable workflow, including actual authenticated Site/Sheet/Core/PostgreSQL browser acceptance with Patisserie grant acquisition and reload. The Core catalog now supports an opt-in automatic-progression-v1 policy for future classes, issuing additional acquisition grant outcomes through the same signed owner/class-level receipt contract as Bard. No new Sheet class-specific implementation. The synthetic native class probe verifies the real signed decision plan, Sheet receipt translation/serialization/replay, restoration, missing/conflicting history and verified magic opportunity resolution. No currently authored class adopts the new policy. Multiple simultaneous decision tracks remain explicitly unavailable.
+
+The new automatic class probe exposed `acquisition-opportunity-definition-invalid`: direct progression features were required to use granting-class-repertoire even when they explicitly defined a separate receipt-bound grant. Core now validates the class-bound definition and leaves it to the receipt-derived resolver. The probe also verifies the absence of an additional opportunity if the grant receipt is omitted, and signs the actual magic access and acquisition evidence. Sheet main's shield and compact combat band changes through a324dba were merged into the feature branch; no main changes. Final exact-pair validation required.
