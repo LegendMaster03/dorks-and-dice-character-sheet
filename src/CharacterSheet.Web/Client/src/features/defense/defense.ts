@@ -11,7 +11,7 @@ import {
 import { createElement, createSectionCard } from "../../ui/components.js";
 import {
     appendSources,
-    findScaffoldValue,
+    normalizeMechanicalLabel,
     renderFacts,
     renderMechanicalScaffold,
     renderMechanicalValue,
@@ -19,7 +19,7 @@ import {
 } from "../../core/mechanics/mechanic-value.js";
 
 export const ARMOR_CLASS_SCAFFOLD: readonly MechanicalScaffoldSlot[] = [
-    { id: "armor-class", label: "Armor Class", keys: ["ac.normal", "defense.ac", "defense.ac.total"], labels: ["Armor Class", "AC", "Full AC"] },
+    { id: "armor-class", label: "Armor Class", keys: ["ac.normal", "defense.ac.total", "defense.ac", "ac"], labels: ["Armor Class", "AC", "Full AC"] },
     { id: "touch-armor-class", label: "Touch Armor Class", keys: ["ac.touch", "defense.ac.touch"], labels: ["Touch", "Touch AC"] },
     { id: "flat-footed-armor-class", label: "Flat-Footed Armor Class", keys: ["ac.flat-footed", "defense.ac.flat-footed"], labels: ["Flat-Footed", "Flat-Footed AC"] },
     { id: "touch-flat-footed-armor-class", label: "Exposed Touch AC",
@@ -54,13 +54,17 @@ function renderShieldOutline(): HTMLElement {
     const outline = createElement("div", "dd-ac-shield__outline");
     outline.setAttribute("aria-hidden", "true");
     // Static geometry only; no user data is interpolated into this markup.
-    outline.innerHTML = `<svg viewBox="0 0 300 250" width="100%" height="100%" focusable="false" aria-hidden="true">
-        <path class="dd-ac-shield__outer" d="M150 5 L294 40 L294 83 Q294 172 150 245 Q6 172 6 83 L6 40 Z"/>
-        <path class="dd-ac-shield__division" d="M22 36 L112 108 M278 36 L188 108 M112 149 L48 184 M188 149 L252 184"/>
-        <path class="dd-ac-shield__center" d="M150 87 L195 104 L195 134 Q195 160 150 182 Q105 160 105 134 L105 104 Z"/>
+    outline.innerHTML = `<svg viewBox="0 0 300 310" width="100%" height="100%" focusable="false" aria-hidden="true">
+        <path class="dd-ac-shield__outer" d="M150 5 L294 46 C308 162 265 232 150 305 C35 232 -8 162 6 46 Z"/>
+        <path class="dd-ac-shield__rim" d="M150 5 L294 46 C308 162 265 232 150 305 C35 232 -8 162 6 46 Z"/>
+        <path class="dd-ac-shield__division" d="M28 40 L108 112 M272 40 L192 112 M114 169 L55 222 M186 169 L245 222"/>
+        <path class="dd-ac-shield__center" d="M150 99 L194 115 L194 141 Q194 174 150 196 Q106 174 106 141 L106 115 Z"/>
+        <path class="dd-ac-shield__center-rim" d="M150 99 L194 115 L194 141 Q194 174 150 196 Q106 174 106 141 L106 115 Z"/>
     </svg>`;
     return outline;
 }
+
+let shieldSequence = 0;
 
 const SHIELD_REGIONS = [
     { position: "top", label: "Full AC" },
@@ -75,7 +79,7 @@ function renderArmorClassCard(
     combat: boolean
 ): HTMLElement {
     const values = orderedDefenses(mechanics);
-    const profiles = resolveArmorClassValues(mechanics, values);
+    const profiles = resolveArmorClassValues(values);
     const card = createElement("article", combat ? "dd-combat-band__ac" : "dd-stat dd-stat--armor-class");
     card.setAttribute("data-armor-class-card", "true");
     if (combat) card.setAttribute("data-armor-class-location", "combat");
@@ -87,11 +91,21 @@ function renderArmorClassCard(
     disclosure.append(createElement("summary", "dd-combat-ac__details-toggle", "AC Details"));
     const body = createElement("div", "dd-combat-ac__details-body");
     const sections: HTMLElement[] = [];
+    const controls: HTMLButtonElement[] = [];
+    const id = "dd-ac-shield-" + ++shieldSequence;
+    const showSections = (selected?: HTMLElement): void => {
+        sections.forEach((section, index) => {
+            section.hidden = selected !== undefined && selected !== section;
+            controls[index].setAttribute("aria-expanded", String(disclosure.open && !section.hidden));
+        });
+    };
 
     SHIELD_REGIONS.forEach((region, index) => {
         const value = profiles[index];
         const label = qualifiedLabel(region.label, value);
-        const formatted = value === undefined ? "—" : formatMechanicalValue(value);
+        const raw = value === undefined ? "—" : formatMechanicalValue(value);
+        const formatted = raw === "-" || raw.trim() === "" ? "—" : raw;
+        const displayValue = formatted.replace(/ \(baseline\)$/i, "");
         const wrapper = createElement("div", "dd-ac-shield__region dd-ac-shield__region--" + region.position);
         for (const [name, attribute] of Object.entries(metricAttributes(value, ARMOR_CLASS_SCAFFOLD[index]))) {
             wrapper.setAttribute(name, attribute);
@@ -99,14 +113,20 @@ function renderArmorClassCard(
         const control = createElement("button", "dd-ac-shield__control") as HTMLButtonElement;
         control.type = "button";
         control.setAttribute("aria-label", label + ": " + formatted + ". View details");
+        control.setAttribute("aria-controls", id + "-" + region.position);
+        control.setAttribute("aria-expanded", "false");
         control.append(
-            createElement("span", "dd-ac-shield__label", label),
-            createElement("strong", "dd-ac-shield__value", formatted));
+            createElement("span", "dd-ac-shield__label", region.label),
+            createElement("strong", "dd-ac-shield__value", displayValue),
+            ...(label !== region.label || formatted !== displayValue
+                ? [createElement("span", "dd-ac-shield__status", "Baseline")] : []));
         wrapper.append(control);
         shield.append(wrapper);
 
         const section = createElement("section", "dd-combat-ac__detail");
+        section.id = id + "-" + region.position;
         section.setAttribute("data-ac-detail-key", value?.key ?? ARMOR_CLASS_SCAFFOLD[index].id);
+        if (value !== undefined) section.setAttribute("data-ac-help-key", value.key);
         section.append(createElement("h4", "dd-combat-ac__detail-title", label + ": " + formatted));
         if (value !== undefined && hasMechanicalDetails(value)) {
             const facts = renderFacts([
@@ -117,28 +137,32 @@ function renderArmorClassCard(
             appendSources(section, value.sourceAttributions);
         } else {
             section.append(createElement("p", "dd-ac-shield__detail-note",
-                value === undefined ? "No resolved value supplied by Rules Core." : "No calculation breakdown supplied."));
+                formatted === "—" ? "No resolved value supplied by Rules Core." : "No calculation breakdown supplied."));
         }
         sections.push(section);
+        controls.push(control);
         body.append(section);
         control.addEventListener("click", () => {
-            disclosure.open = true;
-            for (const item of sections) item.hidden = item !== section;
+            const alreadySelected = disclosure.open && control.getAttribute("aria-expanded") === "true"
+                && sections.some(item => item.hidden);
+            disclosure.open = !alreadySelected;
+            showSections(disclosure.open ? section : undefined);
         });
     });
 
-    const extras = values.filter(value => isArmorClassProfile(value) && !profiles.some(profile => profile?.key === value.key));
+    const knownKeys = new Set(ARMOR_CLASS_SCAFFOLD.flatMap(slot => slot.keys));
+    const extras = values.filter(value => isArmorClassProfile(value) && !knownKeys.has(value.key));
     if (extras.length > 0) {
         const additional = createElement("section", "dd-combat-ac__detail");
         additional.append(createElement("h4", "dd-combat-ac__detail-title", "Additional AC profiles"));
         for (const value of extras) additional.append(renderMechanicalValue(value, true));
         body.append(additional);
     }
-    // The disclosure summary restores the complete breakdown, independently of region selection.
-    disclosure.addEventListener("click", event => {
-        if ((event.target as HTMLElement | null)?.tagName === "SUMMARY") {
-            for (const section of sections) section.hidden = false;
-        }
+    // Native disclosure toggles restore all sections after closing and synchronize keyboard state.
+    disclosure.addEventListener("toggle", () => {
+        if (!disclosure.open) showSections();
+        else sections.forEach((section, index) =>
+            controls[index].setAttribute("aria-expanded", String(!section.hidden)));
     });
     disclosure.append(body);
     card.append(shield, disclosure);
@@ -185,40 +209,26 @@ export function promotedArmorClassKeys(
 }
 
 function resolveArmorClassValues(
-    mechanics: CharacterMechanicsView | null,
     values: readonly CalculatedMechanicalValueView[]
 ): readonly (CalculatedMechanicalValueView | undefined)[] {
-    const usedKeys = new Set<string>();
-    const primary = findPrimaryArmorClassValue(mechanics, values, usedKeys);
-    if (primary !== undefined) usedKeys.add(primary.key);
-    const touch = findScaffoldValue(values, ARMOR_CLASS_SCAFFOLD[1], usedKeys);
-    if (touch !== undefined) usedKeys.add(touch.key);
-    const flatFooted = findScaffoldValue(
-        values,
-        ARMOR_CLASS_SCAFFOLD[2],
-        usedKeys);
-    if (flatFooted !== undefined) usedKeys.add(flatFooted.key);
-    const touchFlatFooted = findScaffoldValue(values, ARMOR_CLASS_SCAFFOLD[3], usedKeys);
-    if (touchFlatFooted !== undefined) usedKeys.add(touchFlatFooted.key);
-    const base = findScaffoldValue(values, ARMOR_CLASS_SCAFFOLD[4], usedKeys);
-    return [primary, touch, flatFooted, touchFlatFooted, base];
-}
-
-function findPrimaryArmorClassValue(
-    mechanics: CharacterMechanicsView | null,
-    values: readonly CalculatedMechanicalValueView[],
-    usedKeys: ReadonlySet<string>
-): CalculatedMechanicalValueView | undefined {
-    const primaryKey = mechanics?.defenses?.primaryKey;
-    if (primaryKey !== undefined) {
-        const primary = values.find(value =>
-            !usedKeys.has(value.key) && value.key === primaryKey);
-        // Do not consume another AC profile merely because it was marked primary.
-        if (primary !== undefined && !ARMOR_CLASS_SCAFFOLD.slice(1).some(slot => slot.keys.includes(primary.key))
-            && (ARMOR_CLASS_SCAFFOLD[0].keys.includes(primary.key) || primary.key === "ac"
-                || /^(armor class|ac|full ac)( \(baseline\))?$/i.test(primary.label))) return primary;
+    // Match known identities first, across the whole shield. Legacy label matching is
+    // only a fallback for non-native keys, never for the independently projected Base AC.
+    const resolved = ARMOR_CLASS_SCAFFOLD.map(slot =>
+        slot.keys.map(key => values.find(value => value.key === key)).find(value => value !== undefined));
+    const used = new Set(resolved.flatMap(value => value === undefined ? [] : [value.key]));
+    const legacy = values.filter(value => !isArmorClassProfile(value) && !used.has(value.key));
+    for (let index = 0; index < 4; index++) {
+        if (resolved[index] !== undefined) continue;
+        const slot = ARMOR_CLASS_SCAFFOLD[index];
+        const labels = new Set([slot.label, ...(slot.labels ?? [])].map(normalizeMechanicalLabel));
+        const match = legacy.find(value => !used.has(value.key)
+            && labels.has(normalizeMechanicalLabel(value.label.replace(/ \(baseline\)$/i, ""))));
+        if (match !== undefined) {
+            resolved[index] = match;
+            used.add(match.key);
+        }
     }
-    return findScaffoldValue(values, ARMOR_CLASS_SCAFFOLD[0], usedKeys);
+    return resolved;
 }
 
 function qualifiedLabel(label: string, value: CalculatedMechanicalValueView | undefined): string {
