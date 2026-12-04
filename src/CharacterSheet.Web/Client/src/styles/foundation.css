@@ -1954,8 +1954,14 @@ button.dd-inspiration__indicator[aria-pressed="true"] {
     stroke-opacity: 0.65;
     stroke-width: 1.5;
 }
+.dd-ac-shield__segment {
+    --dd-ac-segment-base: transparent;
+    fill: var(--dd-ac-segment-base);
+    pointer-events: fill;
+    cursor: pointer;
+}
 .dd-ac-shield__center {
-    fill: color-mix(in srgb, var(--dd-sheet-accent-soft) 65%, var(--dd-sheet-surface-raised));
+    --dd-ac-segment-base: color-mix(in srgb, var(--dd-sheet-accent-soft) 65%, var(--dd-sheet-surface-raised));
     stroke: var(--dd-sheet-accent);
     stroke-width: 4;
     stroke-linejoin: round;
@@ -1987,12 +1993,37 @@ button.dd-inspiration__indicator[aria-pressed="true"] {
     cursor: pointer;
     line-height: 1.05;
 }
-.dd-ac-shield__control:hover {
-    background: color-mix(in srgb, var(--dd-sheet-accent) 12%, transparent);
+.dd-ac-shield .dd-ac-shield__control:is(:hover, :active, :focus-visible, [aria-pressed="true"]) {
+    background: transparent;
+    box-shadow: none;
 }
-.dd-ac-shield__control:focus-visible {
-    outline: 2px solid var(--dd-sheet-focus);
-    outline-offset: 1px;
+.dd-ac-shield .dd-ac-shield__control:focus-visible {
+    /* The corresponding SVG contour supplies the keyboard focus indicator. */
+    outline: none;
+}
+.dd-ac-shield__segment:hover,
+.dd-ac-shield:has(.dd-ac-shield__region--top .dd-ac-shield__control:hover) [data-ac-segment="top"],
+.dd-ac-shield:has(.dd-ac-shield__region--left .dd-ac-shield__control:hover) [data-ac-segment="left"],
+.dd-ac-shield:has(.dd-ac-shield__region--right .dd-ac-shield__control:hover) [data-ac-segment="right"],
+.dd-ac-shield:has(.dd-ac-shield__region--bottom .dd-ac-shield__control:hover) [data-ac-segment="bottom"],
+.dd-ac-shield:has(.dd-ac-shield__region--center .dd-ac-shield__control:hover) [data-ac-segment="center"] {
+    fill: color-mix(in srgb, var(--dd-sheet-accent) 17%, var(--dd-ac-segment-base));
+}
+.dd-ac-shield[data-ac-selected="top"] [data-ac-segment="top"],
+.dd-ac-shield[data-ac-selected="left"] [data-ac-segment="left"],
+.dd-ac-shield[data-ac-selected="right"] [data-ac-segment="right"],
+.dd-ac-shield[data-ac-selected="bottom"] [data-ac-segment="bottom"],
+.dd-ac-shield[data-ac-selected="center"] [data-ac-segment="center"] {
+    fill: color-mix(in srgb, var(--dd-sheet-accent) 34%, var(--dd-ac-segment-base));
+}
+.dd-ac-shield:has(.dd-ac-shield__region--top .dd-ac-shield__control:focus-visible) [data-ac-segment="top"],
+.dd-ac-shield:has(.dd-ac-shield__region--left .dd-ac-shield__control:focus-visible) [data-ac-segment="left"],
+.dd-ac-shield:has(.dd-ac-shield__region--right .dd-ac-shield__control:focus-visible) [data-ac-segment="right"],
+.dd-ac-shield:has(.dd-ac-shield__region--bottom .dd-ac-shield__control:focus-visible) [data-ac-segment="bottom"],
+.dd-ac-shield:has(.dd-ac-shield__region--center .dd-ac-shield__control:focus-visible) [data-ac-segment="center"] {
+    stroke: var(--dd-sheet-focus);
+    stroke-width: 4;
+    stroke-linejoin: round;
 }
 .dd-ac-shield__label {
     font-size: clamp(0.56rem, 4.7cqw, 0.75rem);
@@ -2006,9 +2037,6 @@ button.dd-inspiration__indicator[aria-pressed="true"] {
 }
 .dd-ac-shield__region--center .dd-ac-shield__control {
     color: var(--dd-sheet-accent-strong);
-}
-.dd-ac-shield__control[aria-expanded="true"] {
-    background: color-mix(in srgb, var(--dd-sheet-accent) 10%, transparent);
 }
 .dd-ac-shield__region:not(.dd-ac-shield__region--center) .dd-ac-shield__label::after {
     content: "";
