@@ -1,3 +1,5 @@
+using System.Text.Json;
+using CharacterSheet.Application.Characters;
 using CharacterSheet.Application.Lifecycle;
 using CharacterSheet.Application.Persistence;
 using CharacterSheet.Domain.Characters;
@@ -931,6 +933,99 @@ public sealed class CharacterStatePersistenceTests
         Assert.Equal(3, history.Count);
         Assert.Equal(2, CharacterSpellAcquisitionReceipt.Replay(history).Count);
         Assert.Equal(replaced.MutationRevision, (await freshStore.GetAsync(characterId))!.MutationRevision);
+    }
+
+    [Fact]
+    public async Task AdditionalSpellGrantAndEquipmentChoicesSurviveDatabaseReload()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = database.CreateOptions();
+        var characterId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        const string classId = "class.bard";
+        const string sourceId = "artistic-specialization.bard.patisserie";
+        var fingerprint = new string('a', 64);
+        var duplicateKey = new string('b', 64);
+        Guid occurrence;
+        string grant;
+        string selectionKey;
+        long finalRevision;
+        // Storage-level fixture for independently authorized outcomes. The
+        // cross-repository probe separately exercises actual Core authorization.
+        await using (var db = new CharacterSheetDbContext(options))
+        {
+            await db.Database.MigrateAsync();
+            await new PostgresCharacterSheetStore(db).GetOrCreateAsync(characterId);
+            var builds = new PostgresCharacterBuildStore(db);
+            var started = (await builds.SetStartingClassAsync(characterId, classId, now))!;
+            occurrence = started.AdvancementEntries.Single().Id;
+            await builds.SetAdvancementLevelAsync(characterId, occurrence, 2, now);
+            var store = new PostgresCharacterStateStore(db);
+            grant = occurrence.ToString("D") + ":artistic-specialization:3";
+            selectionKey = occurrence.ToString("D") + "/one-martial-weapon";
+            await store.SetRulesInputAsync(characterId, CharacterRulesInputKind.Choice,
+                NativeEquipmentChoicePresentation.Prefix + selectionKey + "/1",
+                null, null, "equipment.weapon.battleaxe", now);
+            await store.SetRulesInputAsync(characterId, CharacterRulesInputKind.Choice,
+                NativeEquipmentChoicePresentation.DuplicatePrefix + duplicateKey,
+                null, null, "equipment.tool.example", now);
+            var root = (await store.GetAsync(characterId))!;
+            var outcome = JsonSerializer.SerializeToElement(new { grants = new[] {
+                new { sourceId, grantOccurrenceId = grant, targetClassId = classId,
+                    targetOccurrenceId = occurrence.ToString("D"), grantedAtClassLevel = 3 }
+            } });
+            var decisions = new CharacterEarnedClassDecisions("first-party-001", 0,
+                [new("spell-acquisition-grants", outcome)]);
+            var advance = new CharacterVerifiedAdvancementChange("earned-specialization", occurrence,
+                classId, 2, 3, 5, new Dictionary<string, string>(), null, fingerprint, decisions);
+            var batch = new CharacterVerifiedIntegerBatch(root.MutationRevision, [advance.EventId], [],
+                ExpectedOriginRevision: 0, OrdinaryCasting: new(null, new("spell-points", 4, 0)),
+                Advancement: advance);
+            var earned = (await store.CommitVerifiedIntegerBatchAsync(characterId, batch, now))!;
+            var first = new CharacterSpellAcquisitionReceipt("learn-extra-1", earned.MutationRevision,
+                fingerprint, classId, occurrence, "extra-1", 3, "spell.darkness",
+                GrantSourceId: sourceId, GrantOccurrenceId: grant);
+            var one = (await store.CommitVerifiedIntegerBatchAsync(characterId,
+                new(earned.MutationRevision, [first.EventId], [], SpellAcquisition: new(first)), now))!;
+            var second = first with { EventId = "learn-extra-2", ExpectedRevision = one.MutationRevision,
+                OpportunityId = "extra-2", SpellId = "spell.light" };
+            var two = (await store.CommitVerifiedIntegerBatchAsync(characterId,
+                new(one.MutationRevision, [second.EventId], [], SpellAcquisition: new(second)), now))!;
+            finalRevision = two.MutationRevision;
+            var duplicate = first with { EventId = "learn-replay", ExpectedRevision = finalRevision,
+                SpellId = "spell.fly" };
+            await Assert.ThrowsAsync<InvalidOperationException>(() => store.CommitVerifiedIntegerBatchAsync(
+                characterId, new(finalRevision, [duplicate.EventId], [], SpellAcquisition: new(duplicate)), now));
+        }
+
+        await using var reloadedDb = new CharacterSheetDbContext(options);
+        var reloaded = new PostgresCharacterStateStore(reloadedDb);
+        var fresh = (await reloaded.GetAsync(characterId))!;
+        Assert.Equal(finalRevision, fresh.MutationRevision);
+        Assert.Equal(3, fresh.AdvancementEntries.Single().Level);
+        var history = await reloaded.GetSpellAcquisitionReceiptsAsync(characterId);
+        Assert.Equal(2, history.Count);
+        Assert.All(history, receipt => Assert.Equal(grant, receipt.GrantOccurrenceId));
+        var accepted = await reloaded.GetVerifiedEventIdsAsync(characterId);
+        var receipts = await reloaded.GetEarnedClassLevelReceiptsAsync(characterId);
+        var saved = new CharacterStateView(characterId, false, null, new(0, 0), [], [], [],
+            RulesInputs: fresh.RulesInputs.Where(x => x.Kind is CharacterRulesInputKind.Choice or CharacterRulesInputKind.KnownSpell)
+                .Select(x => new CharacterRulesInputStateView(x.Id,
+                    x.Kind == CharacterRulesInputKind.KnownSpell ? CharacterRulesInputKinds.KnownSpell : CharacterRulesInputKinds.Choice,
+                    x.Key, x.IntegerValue, x.BooleanValue, x.TextValue, x.CreatedAt, x.UpdatedAt)).ToArray(),
+            MutationRevision: fresh.MutationRevision);
+        Assert.Equal("equipment.weapon.battleaxe", Assert.Single(NativeEquipmentChoicePresentation.ReadSelections(saved)[selectionKey]));
+        Assert.Equal("equipment.tool.example", NativeEquipmentChoicePresentation.ReadDuplicateSelections(saved)[duplicateKey]);
+        var input = new NativeMagicClassInput(JsonSerializer.SerializeToNode(new {
+            rulesetId = "first-party-001", fingerprint, advancements = new[] {
+                new { classId, occurrenceId = occurrence.ToString("D"), level = 3 }
+            }
+        })!.AsObject(), null, null);
+        var verified = input.VerifiedSpellState(saved, history, accepted, false, receipts);
+        Assert.NotNull(verified);
+        Assert.Single(verified!["additionalGrants"]!.AsArray());
+        Assert.Equal(2, verified["consumedOpportunityIds"]!.AsArray().Count);
+        Assert.Null(input.VerifiedSpellState(saved, history, accepted, false, []));
     }
 
     [Fact]

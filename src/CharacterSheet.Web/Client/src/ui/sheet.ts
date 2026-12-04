@@ -1202,7 +1202,13 @@ function renderRulesChoices(
                     pending));
             }
             card.append(controls);
-        } else if (!sourceUnavailable && choice.selectedValue === undefined) {
+        } else if (!sourceUnavailable && choice.selectedValue !== undefined) {
+            card.append(createButton(
+                "Clear",
+                "dd-button dd-button--ghost",
+                () => handlers.rules.clearChoice(choice.choiceKey),
+                pending));
+        } else if (!sourceUnavailable) {
             card.append(createInlineState(
                 "Rules Core requires this choice but did not provide selectable options.",
                 "warning"));

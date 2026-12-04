@@ -79,6 +79,11 @@ public static class NativeEquipmentChoicePresentation
                     value, SourceConceptKey: source));
             }
         }
+        // A removed source or changed count must not leave a hidden saved choice.
+        var activeKeys = result.Select(choice => choice.ChoiceKey).ToHashSet(StringComparer.Ordinal);
+        foreach (var (key, value) in saved.Where(p => !activeKeys.Contains(p.Key) && p.Value is not null))
+            result.Add(new(key, key, "Obsolete equipment proficiency selection",
+                "class-equipment-proficiency", "invalid", [], value));
         var duplicates = ReadDuplicateSelections(state);
         var replacements = equipment["replacements"] as JsonArray ?? new JsonArray();
         var duplicateKeys = new HashSet<string>(StringComparer.Ordinal);
