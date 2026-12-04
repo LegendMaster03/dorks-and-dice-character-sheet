@@ -1,6 +1,6 @@
 # Generic native class projection consumer
 
-Core candidate: `ff9659efe96ee08a71a538358840adc87ba026a1`. The exact-pin cross-repository workflow exercises the native contract, signed class decisions, and magic execution probes on this branch.
+Core candidate: `42dad4da284f8edeb9ca10cfaf817c2ed5cbe5e6`. The exact-pin cross-repository workflow exercises the native contract, signed class decisions, and magic execution probes on this branch.
 
 The existing feature presentation reads authoritative earned feature identities without a kind allowlist. Optional class occurrence, parent feature, decision ID and decision acquisition level metadata remain attached to the presentation; the client orders earned features by ancestry without knowing Bard specialization IDs. Parent identity is occurrence-scoped and cycles/dangling parent relationships are not accepted. Advancement review reads the final authoritative class decision projection when available.
 
@@ -46,3 +46,13 @@ The owner-held saved Life Experience proposal and selection identities travel wi
 
 
 Saved cross-source duplicate replacement selections use Core-issued opaque keys, not consumer-constructed grant identities. Core independently rederives the active duplicates and checks each replacement against the existing shared reducer. Stale selections remain visible and clearable. The exact integration probe now composes actual Bard class entry qualifications, saved Wood Elf Upbringing qualifications, and Slow Cooking/Fast Food specialization qualifications across levels 1–20, including overlapping provenance and unknown negative coverage.
+
+
+### Remaining limitations and validation boundary
+
+- The complete independent equipment source authority provider is not configured in the ordinary production path. The known-source projection now includes class entry, earned class-feature and supported saved Life Experience sources; it cannot establish missing Origin/acquired sources, a complete negative proficiency result or effective tool coverage. Requests to the verified training endpoint with an explicit other-equipment source list fail closed if class qualifications or class decisions are unresolved.
+- An inventory item without an equipment-type mapping remains unresolved even if its weapon group appears in the earned qualifications. The catalog's greatsword is one example; the acceptance fixture uses the mapped greataxe instead, without changing authored rules or item classification.
+- The targeted database fixture commits independently authorized example advancement/spell receipts to actual PostgreSQL, checks consumed opportunities and rejects replay, and reloads saved equipment choices and the additional grant. The separate signed contract probe establishes actual rules authorization.
+- Historical repair is a separate explicitly authorized operation. More than one simultaneously decision-bearing class requires shared authoritative composition. Complete shared action/rest/attack/armor mechanics and a final live UI acceptance are not implied by this implementation.
+
+Current Core main's intervening class-reference updates were integrated into the Core feature branch only. No main updates, deployment, or balance changes. The prior exact pair (Core ff9659e / Sheet 95c5431) passed applicable workflows, including all ten signed Bard progressions. Core 155f500 passed the full exact Core validation job in Sheet workflow 47294518611; its cross-repository probe exposed the unmapped greatsword fixture. Fresh exact-pair validation is required for the current candidates.
