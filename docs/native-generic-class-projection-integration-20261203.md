@@ -1,6 +1,6 @@
 # Generic native class projection consumer
 
-Core candidate: `c21164b30e0dacbf47b2fa232a2c07e530c66a23`. The exact-pin cross-repository workflow exercises the native contract, signed class decisions, and magic execution probes on this branch.
+Core candidate: `92b0c1eae99303c6f66a1555d18e9c196813f218`. The exact-pin cross-repository workflow exercises the native contract, signed class decisions, and magic execution probes on this branch.
 
 The existing feature presentation reads authoritative earned feature identities without a kind allowlist. Optional class occurrence, parent feature, decision ID and decision acquisition level metadata remain attached to the presentation; the client orders earned features by ancestry without knowing Bard specialization IDs. Parent identity is occurrence-scoped and cycles/dangling parent relationships are not accepted. Advancement review reads the final authoritative class decision projection when available.
 
@@ -71,3 +71,5 @@ The existing ordinary equipment choice path now handles counted qualifications g
 
 
 The execution-dependency/provenance-only pair (Core 9d4ac35 / Sheet 0dd3602) passed exact Core validation and the complete native-contract job in run 47296495630. The next feature-choice iteration exposed a local identifier shadowing compile defect in the resolver, corrected in Core c21164b. Feature-owned choices now use the same already validated earned feature descriptors as action presentation, rather than raw projected feature rows. Final exact-pair CI remains required.
+
+Core main advanced to e548918 with reference-only Pact summaries and class reference response metadata; integrated into the Core feature branch at 92b0c1e, preserving the implementation and both histories. Revalidation is pinned to that merged feature revision.
