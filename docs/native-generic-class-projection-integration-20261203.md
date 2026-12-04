@@ -33,3 +33,8 @@ The prior exact pair (Core 795e25b / Sheet 4e88826) passed the expanded speciali
 ### Historical grant review
 
 Core distinguishes absent previously required additional spell grant receipts from conflicting receipt payloads. An absent grant produces the existing generic review-required status convention (`spell-acquisition-history-review-required`), which the Sheet already surfaces. Conflicting evidence fails closed. Neither restoration nor advancement fabricates missing decisions. A separately authorized migration event and repair UX remain required before older incomplete histories can be advanced; existing accepted history is preserved unchanged.
+
+
+### Advancement preview
+
+The same validated earned-feature hierarchy used for normal presentation now drives resulting feature, equipment-proficiency and additional-spell-grant preview entries, alongside projected resource capacities. When a single verified decision-bearing class is not the advancement target, its full-character restoration still supplies the authoritative prospective projection. Multiple simultaneous decision-bearing class histories require Core-side composition before advancement; the Sheet explicitly blocks rather than independently merging numerical and resource projections.

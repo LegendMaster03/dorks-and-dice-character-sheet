@@ -1594,7 +1594,7 @@ public static class NativeCharacterPresentationBridge
 
     // The exact-fingerprint projection has already validated progression.
     // Do not turn arbitrary selected IDs, or descriptive effects, into executable grants.
-    private static IReadOnlyList<CharacterFeaturePresentationView>? ReadGrantedFeatures(JsonNode projection,
+    internal static IReadOnlyList<CharacterFeaturePresentationView>? ReadGrantedFeatures(JsonNode projection,
         IEnumerable<(string ClassId, string OccurrenceId, int Level)> tracks)
     {
         if (projection["grantedFeatures"] is not JsonArray features ||

@@ -540,7 +540,12 @@ public sealed class CharacterAdvancementService(
                 }
             JsonNode effectiveProjection = projected;
             var resolvedDecisionKeys = new HashSet<string>(StringComparer.Ordinal);
-            if (projected["classDecisionTracks"] is JsonArray { Count: > 0 } decisionTracks)
+            if (projected["classDecisionTracks"] is JsonArray { Count: > 1 })
+                blockers.Add(new RulesCoreCharacterProjectionConflictView(
+                    "native-class-decision-composition-unavailable", "native-choice",
+                    "Multiple decision-bearing class histories require a single combined authoritative projection.",
+                    [], [classId]));
+            else if (projected["classDecisionTracks"] is JsonArray { Count: > 0 } decisionTracks)
             {
                 foreach (var track in decisionTracks)
                 {
@@ -604,7 +609,9 @@ public sealed class CharacterAdvancementService(
                     {
                         foreach (var key in decisionKeys)
                             if (key?.GetValue<string>() is { Length: > 0 } name) resolvedDecisionKeys.Add(name);
-                        if (target) effectiveProjection = restored;
+                        // The response covers the entire proposed character,
+                        // even if another class is the advancement target.
+                        effectiveProjection = restored;
                         if (advancing && target) classDecisionResponse = response;
                     }
                     else
@@ -622,18 +629,8 @@ public sealed class CharacterAdvancementService(
             }
             // These are resulting native grants and capacities, not a second
             // mechanical calculation or a mutation of the current resource balance.
-            if (effectiveProjection["grantedFeatures"] is JsonArray features)
-                foreach (var feature in features.Where(feature => Text(feature, "sourceId") == classId &&
-                    ReadInt(feature, "acquisitionLevel") == targetLevel))
-                    if (Text(feature, "name") is { Length: > 0 } featureName)
-                        changes.Add(new("resulting-feature", featureName));
-            if (effectiveProjection["resources"] is JsonArray resources)
-                foreach (var resource in resources)
-                    if (Text(resource, "id") is string resourceId &&
-                        ReadInt(resource, "maximum") is int maximum)
-                        changes.Add(new("resulting-resource", resourceId,
-                            ReadInt(resource, "spellLevel") is int slotLevel
-                                ? $"Maximum {maximum}; slot level {slotLevel}" : $"Maximum {maximum}"));
+            changes.AddRange(NativeClassAdvancementPresentation.ReadChanges(effectiveProjection,
+                classId, (proposedOccurrence ?? selected?.Id)?.ToString("D") ?? "prospective-class", targetLevel));
             if (suppliedDecisions.Count > 0 && (!requiresResolvedDecisions ||
                 request.ConfigureCurrentLevel && !draftDecisionConfiguration))
                 blockers.Add(new RulesCoreCharacterProjectionConflictView(
