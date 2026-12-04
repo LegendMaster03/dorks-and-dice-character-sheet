@@ -100,14 +100,16 @@ function renderCombatFundamentalRows(
                 mechanics,
                 ["combat.base-attack-bonus", "base-attack-bonus", "bab"],
                 ["Base Attack Bonus"]),
-            "base-attack-bonus"),
+            "base-attack-bonus",
+            "BAB"),
         renderCombatFundamentalRow(
             "Grapple Modifier",
             findCombatFundamental(
                 mechanics,
                 ["combat.grapple", "grapple", "grapple-modifier"],
                 ["Grapple", "Grapple Modifier"]),
-            "grapple-modifier")
+            "grapple-modifier",
+            "Grapple")
     );
     return rows;
 }
@@ -115,14 +117,20 @@ function renderCombatFundamentalRows(
 function renderCombatFundamentalRow(
     label: string,
     value: CalculatedMechanicalValueView | undefined,
-    scaffoldKey: string
+    scaffoldKey: string,
+    shortLabel: string
 ): HTMLElement {
     const row = createElement("div", "dd-combat-initiative__secondary-row");
     row.setAttribute(
         value === undefined ? "data-sheet-scaffold-key" : "data-mechanic-key",
         value?.key ?? scaffoldKey);
+    const labelNode = createElement("span", "dd-combat-initiative__secondary-label");
+    labelNode.title = label;
+    const abbreviated = createElement("span", undefined, shortLabel);
+    abbreviated.setAttribute("aria-hidden", "true");
+    labelNode.append(abbreviated, createElement("span", "dd-visually-hidden", label));
     row.append(
-        createElement("span", "dd-combat-initiative__secondary-label", label),
+        labelNode,
         createElement(
             "strong",
             "dd-combat-initiative__secondary-value",

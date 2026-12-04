@@ -1161,7 +1161,8 @@ public static class NativeCharacterPresentationBridge
         var defenses = new List<DefensePresentationView>();
         if (defenseContributions is not null && !allocationWithholdsValues)
             foreach (var (key, label) in new[] { ("ac.normal", "Armor Class"), ("ac.touch", "Touch AC"),
-                ("ac.flat-footed", "Flat-Footed AC"), ("ac.touch-flat-footed", "Touch Flat-Footed AC") })
+                ("ac.flat-footed", "Flat-Footed AC"), ("ac.touch-flat-footed", "Exposed Touch AC"),
+                ("ac.base", "Base AC") })
                 if (Numeric(values, key, provisionalAbilityValues) is int number)
                     defenses.Add(new(key, label, number));
         // Native class configuration is independent of unrelated partial mechanics.
