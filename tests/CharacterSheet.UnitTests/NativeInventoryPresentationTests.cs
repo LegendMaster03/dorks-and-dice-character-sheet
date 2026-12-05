@@ -71,6 +71,32 @@ public sealed class NativeInventoryPresentationTests
         Assert.Equal("Unavailable", result.Carrying!.Carried!.Value);
     }
 
+    [Fact]
+    public void EquipmentCoverageConsumesOnlyAuthoritativeBinaryResult()
+    {
+        var node = Result();
+        var item = node["items"]![0]!.AsObject();
+        item["equipmentCoverage"] = JsonNode.Parse("""
+            {"scope":"earned-class-features","status":"resolved","proficient":true,
+             "provenance":[{"sourceId":"feature.future","sourceOccurrenceId":"class:feature:3","grantId":"weapon"}]}
+            """);
+        var view = Assert.Single(NativeInventoryPresentation.Read(node, [Item])!.ItemOccurrences!);
+        Assert.Contains(view.Facts!, f => f.Key == "equipment-proficiency" && f.Value == "Proficient");
+        Assert.Contains(view.SourceAttributions!, a => a.Label == "feature.future");
+        item["equipmentCoverage"]!["proficient"] = false;
+        item["equipmentCoverage"]!["provenance"] = new JsonArray();
+        Assert.DoesNotContain(Assert.Single(NativeInventoryPresentation.Read(node, [Item])!.ItemOccurrences!).Facts!,
+            f => f.Key == "equipment-proficiency");
+        item["equipmentCoverage"]!["scope"] = "composed";
+        Assert.Contains(Assert.Single(NativeInventoryPresentation.Read(node, [Item])!.ItemOccurrences!).Facts!,
+            f => f.Key == "equipment-proficiency" && f.Value == "Not proficient");
+        item["equipmentCoverage"]!["scope"] = "earned-class-features";
+        item["equipmentCoverage"]!["status"] = "unresolved";
+        item["equipmentCoverage"]!["proficient"] = null;
+        Assert.Contains(Assert.Single(NativeInventoryPresentation.Read(node, [Item])!.ItemOccurrences!).Facts!,
+            f => f.Key == "equipment-proficiency" && f.Value == "Unresolved");
+    }
+
     private static JsonObject Result() => JsonNode.Parse("""
         {"status":"resolved","carriedWeightPounds":6,"items":[
           {"occurrenceId":"00000000-0000-0000-0000-000000000001",

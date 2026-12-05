@@ -598,6 +598,10 @@ public static class NativeCharacterPresentationBridge
             rulesetId,
             fingerprint,
             inventoryOccurrences = inventoryInput,
+            classEquipmentSelections = NativeEquipmentChoicePresentation.ReadSelections(state),
+            equipmentDuplicateSelections = NativeEquipmentChoicePresentation.ReadDuplicateSelections(state),
+            savedLifeExperiences = savedSourceResult is null ? null :
+                savedLifeTraining?["ownerSavedLifeExperiences"],
             abilityScores = effectiveScores ?? abilities,
             abilityScoresAreBaseInputs = effectiveScores is null,
             includeProvisionalAbilityValues = true,
@@ -674,6 +678,7 @@ public static class NativeCharacterPresentationBridge
         // verified response. An absent or rejected authority keeps the
         // unresolved placeholder rather than promoting saved choice strings.
         JsonNode? resourceChange = null;
+        string? classHistoryReview = null;
         if (classDecisionAuthority is not null && decisionPrimary is { } primary &&
             projection["classDecisionTracks"] is JsonArray { Count: 1 } decisionTracks &&
             decisionTracks[0] is JsonObject track &&
@@ -686,6 +691,9 @@ public static class NativeCharacterPresentationBridge
                 primary.CharacterRevision, primary.OriginRevision, primary.RulesetId, primary.Fingerprint,
                 decisionClass, decisionOccurrence, decisionOccurrence, decisionLevel, primary.Primary,
                 new Dictionary<string, string>(), "project", resourceAction), cancellationToken);
+            if (ReadText(envelope?["result"], "status") is { } decisionStatus &&
+                decisionStatus.EndsWith("-history-review-required", StringComparison.Ordinal))
+                classHistoryReview = decisionStatus;
             if (ReadText(envelope?["result"], "status") == "resolved" &&
                 envelope?["result"]?["projection"] is JsonObject restored &&
                 ReadText(restored, "rulesetId") == rulesetId &&
@@ -1160,6 +1168,14 @@ public static class NativeCharacterPresentationBridge
         // Native class configuration is independent of unrelated partial mechanics.
         // Forward the evaluator's requirements, not the presence of a class ID.
         var configuration = ReadNativeClassConfiguration(projection, nativeChoices.HasUnmappedChoices);
+        if (classHistoryReview is not null)
+            configuration = configuration with
+            {
+                Status = "unavailable",
+                Issues = configuration.Issues.Concat(new[] {
+                    "Historical class decisions require review. Existing advancement receipts are unchanged. (" +
+                    classHistoryReview + ")" }).ToArray()
+            };
         if (configuration.Status is "resolved" or "incomplete")
         {
             // The projection alone does not check every option prerequisite.
@@ -1191,7 +1207,13 @@ public static class NativeCharacterPresentationBridge
             }
         }
         var abilityChoices = ReadAbilityImprovementChoices(projection, improvementPrefix);
-        var ruleChoices = abilityChoices.Concat(classSkillChoices).Concat(duplicateSkillChoices).ToArray();
+        var classFeatures = ReadGrantedFeatures(projection, classEntries
+            .Where(entry => entry.Level.HasValue)
+            .Select(entry => (entry.RuleConceptKey, entry.Id.ToString("D"), entry.Level!.Value)));
+        var equipmentChoices = NativeEquipmentChoicePresentation.ReadChoices(projection,
+            classEntries.Select(entry => (entry.RuleConceptKey, entry.Id.ToString("D"))), state, classFeatures);
+        var ruleChoices = abilityChoices.Concat(classSkillChoices).Concat(duplicateSkillChoices)
+            .Concat(equipmentChoices).ToArray();
         // Preserve Core's reason for each unavailable numeric target. Missing
         // values are never turned into executable zero modifiers.
         var unavailableChecks = new List<UnavailableCheckPresentationView>();
@@ -1227,7 +1249,6 @@ public static class NativeCharacterPresentationBridge
                 TrainingDependency(item) ?? (item.ComponentIds is { Count: > 0 }
                     ? "Review the required component Skills; native composite proficiency may be unavailable."
                     : "Review this native Skill's training profile and governing ability."), item.GoverningAbility);
-        var classFeatures = ReadGrantedFeatures(projection);
         var lifeFeatures = ReadLifeFeatures(savedSourceResult);
         var establishedFeatures = classFeatures is null && lifeFeatures is null
             ? null : (classFeatures ?? []).Concat(lifeFeatures ?? []).ToArray();
@@ -1268,6 +1289,7 @@ public static class NativeCharacterPresentationBridge
             NativeClassConfiguration: configuration,
             UnavailableChecks: unavailableChecks);
         var diagnosticCodes = new List<string>();
+        if (classHistoryReview is not null) diagnosticCodes.Add("class:" + classHistoryReview);
         if (spellPreviewIssue is not null) diagnosticCodes.Add("spellcasting:" + spellPreviewIssue);
         if (originCatalogChanged) diagnosticCodes.Add("ruleset-fingerprint-mismatch:origin");
         if (hasCommittedOrigin && coverage is null) diagnosticCodes.Add("unverified-authority:origin-coverage");
@@ -1277,6 +1299,11 @@ public static class NativeCharacterPresentationBridge
         if (manualEquipment) diagnosticCodes.Add("manual-adjudication:equipment");
         if (inventoryInput is not null && inventory is null)
             diagnosticCodes.Add("native-inventory:projection-unavailable");
+        if (projection["effectiveEquipment"] is JsonObject equipmentProjection &&
+            ReadText(equipmentProjection, "coverageScope") != "composed")
+            diagnosticCodes.Add("equipment:source-coverage-partial");
+        if (equipmentChoices.Any(choice => choice.State != "resolved"))
+            diagnosticCodes.Add("equipment:class-choices-pending");
         if (manualConditions) diagnosticCodes.Add("manual-adjudication:conditions");
         if (manualRulesInputs) diagnosticCodes.Add("manual-adjudication:unmapped-rules-inputs");
         if (nativeChoices.HasUnmappedChoices) diagnosticCodes.Add("native-option:invalid-saved-choice");
@@ -1580,7 +1607,8 @@ public static class NativeCharacterPresentationBridge
 
     // The exact-fingerprint projection has already validated progression.
     // Do not turn arbitrary selected IDs, or descriptive effects, into executable grants.
-    private static IReadOnlyList<CharacterFeaturePresentationView>? ReadGrantedFeatures(JsonNode projection)
+    internal static IReadOnlyList<CharacterFeaturePresentationView>? ReadGrantedFeatures(JsonNode projection,
+        IEnumerable<(string ClassId, string OccurrenceId, int Level)> tracks)
     {
         if (projection["grantedFeatures"] is not JsonArray features ||
             projection["featureIds"] is not JsonArray ids)
@@ -1589,22 +1617,91 @@ public static class NativeCharacterPresentationBridge
             .Where(value => value.TryGetValue<string>(out _))
             .Select(value => value.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
         var result = new List<CharacterFeaturePresentationView>();
+        var classTracks = tracks.ToArray();
+        var ambiguousIds = features.OfType<JsonObject>().Select(f => ReadText(f, "id"))
+            .OfType<string>().GroupBy(id => id, StringComparer.Ordinal)
+            .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
         foreach (var feature in features.OfType<JsonObject>())
         {
             if (ReadText(feature, "id") is not { Length: > 0 } id ||
-                !grantedIds.Remove(id) ||
+                !grantedIds.Contains(id) || ambiguousIds.Contains(id) ||
                 ReadText(feature, "name") is not { Length: > 0 } name ||
-                ReadText(feature, "kind") is not ("classFeature" or "subclassFeature" or
-                    "artistic-expression" or "artistic-technique"))
+                ReadText(feature, "kind") is not { Length: > 0 } kind)
                 continue;
-            result.Add(new(id, name, ReadText(feature, "kind")!, "established",
-                SourceConceptKey: ReadText(feature, "sourceId"),
-                GrantingSourceKind: "Class progression",
-                AcquisitionLevel: ReadInt(feature, "acquisitionLevel"),
-                Effects: ReadText(feature, "description") is { Length: > 0 } description
-                    ? [new("description", "Rules", description)] : null));
+            var source = ReadText(feature, "sourceId");
+            var occurrence = ReadText(feature, "classOccurrenceId");
+            var level = ReadInt(feature, "acquisitionLevel");
+            var parent = ReadText(feature, "parentFeatureId");
+            var decision = ReadText(feature, "acquisitionDecisionId");
+            var decisionLevel = ReadInt(feature, "decisionAcquisitionLevel");
+            // A legacy descriptor without occurrence metadata must still
+            // identify a uniquely owned class. An explicitly malformed modern
+            // field must not be interpreted as an omitted legacy field.
+            if (source is not { Length: > 0 } ||
+                feature["classOccurrenceId"] is not null && string.IsNullOrWhiteSpace(occurrence) ||
+                feature["acquisitionLevel"] is not null && level is null ||
+                feature["parentFeatureId"] is not null && string.IsNullOrWhiteSpace(parent) ||
+                feature["acquisitionDecisionId"] is not null && string.IsNullOrWhiteSpace(decision) ||
+                feature["decisionAcquisitionLevel"] is not null && decisionLevel is null ||
+                classTracks.Count(t => t.ClassId == source &&
+                    (occurrence is null || t.OccurrenceId == occurrence) &&
+                    (level is null ? occurrence is null : level >= 1 && level <= t.Level)) != 1 ||
+                parent is not null && occurrence is null ||
+                (decision is null) != (decisionLevel is null) ||
+                decision is not null && (occurrence is null || level is null ||
+                    decisionLevel is not >= 1 || decisionLevel > level))
+                continue;
+            grantedIds.Remove(id);
+            var effects = new List<DisplayFieldPresentationView>();
+            if (ReadText(feature, "description") is { Length: > 0 } description)
+                effects.Add(new("description", "Rules", description));
+            if (feature["executionDependencies"] is JsonNode dependencies)
+            {
+                var parsed = new List<DisplayFieldPresentationView>();
+                var keys = new HashSet<string>(StringComparer.Ordinal);
+                if (dependencies is JsonArray { Count: > 0 and <= 32 } rows)
+                    foreach (var row in rows.OfType<JsonObject>())
+                    {
+                        if (ReadText(row, "key") is not { Length: > 0 and <= 80 } key ||
+                            key.Any(c => !char.IsAsciiLetterLower(c) && !char.IsAsciiDigit(c) && c != '-') ||
+                            !keys.Add(key) || ReadText(row, "reason") is not { Length: > 0 and <= 500 } reason ||
+                            string.IsNullOrWhiteSpace(reason) || reason != reason.Trim() || reason.Any(char.IsControl))
+                            continue;
+                        parsed.Add(new("execution-dependency." + key, "Execution pending", reason));
+                    }
+                if (dependencies is JsonArray { Count: > 0 } all && parsed.Count == all.Count)
+                    effects.AddRange(parsed);
+                else
+                    effects.Add(new("execution-dependency.unavailable", "Execution pending",
+                        "Native execution dependency metadata could not be resolved."));
+            }
+            result.Add(new(id, name, kind, "established",
+                SourceConceptKey: source, GrantingSourceKind: "Class progression",
+                AcquisitionLevel: level,
+                Effects: effects.Count == 0 ? null : effects.ToArray(),
+                ParentFeatureId: parent, ClassOccurrenceId: occurrence,
+                AcquisitionDecisionId: decision, DecisionAcquisitionLevel: decisionLevel));
         }
-        return result;
+        // Reject dangling or cyclic relationships, including descendants of
+        // invalid grants. The catalog classification is presentation data.
+        var byId = result.ToDictionary(feature => feature.Key, StringComparer.Ordinal);
+        return result.Where(HasValidAncestry).ToArray();
+
+        bool HasValidAncestry(CharacterFeaturePresentationView feature)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal) { feature.Key };
+            var current = feature;
+            while (current.ParentFeatureId is string parentId)
+            {
+                if (!seen.Add(parentId) || !byId.TryGetValue(parentId, out var parent) ||
+                    parent.ClassOccurrenceId != feature.ClassOccurrenceId ||
+                    parent.SourceConceptKey != feature.SourceConceptKey ||
+                    parent.AcquisitionLevel > current.AcquisitionLevel)
+                    return false;
+                current = parent;
+            }
+            return true;
+        }
     }
 
     private static string FormatSpellAccessPreview(JsonObject spell, string spellId)

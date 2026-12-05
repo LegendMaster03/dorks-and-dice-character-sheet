@@ -111,7 +111,7 @@ public sealed record NativeMagicClassInput(JsonObject Character, CharacterOrdina
             if (history.Count > 16384 || accepted.Count > 16384 ||
                 accepted.Distinct(StringComparer.Ordinal).Count() != accepted.Count ||
                 history.Any(x => x.ExpectedRevision >= saved.MutationRevision ||
-                    !accepted.Contains(x.EventId, StringComparer.Ordinal) || x.GrantOccurrenceId is not null))
+                    !accepted.Contains(x.EventId, StringComparer.Ordinal)))
                 return null;
             var active = CharacterSpellAcquisitionReceipt.Replay(history);
             var scoped = (saved.RulesInputs ?? []).Where(r => r.Kind == CharacterRulesInputKinds.KnownSpell || CharacterNativeMagicKeys.IsLearned(r.Key)).ToArray();
@@ -120,13 +120,28 @@ public sealed record NativeMagicClassInput(JsonObject Character, CharacterOrdina
                 CharacterNativeMagicKeys.Learned(x.OccurrenceId, x.SpellId!) &&
                 r.Kind == CharacterRulesInputKinds.KnownSpell && r.TextValue is null &&
                 r.IntegerValue is null && r.BooleanValue is null))) return null;
-            var methodGrants = ReadEarnedMethodGrants(saved, accepted, earned ?? []);
-            if (methodGrants is null) return null;
+            var methodGrants = ReadEarnedGrants(saved, accepted, earned ?? [], MethodGrantDecision);
+            var additionalGrants = ReadEarnedGrants(saved, accepted, earned ?? [], AcquisitionGrantDecision);
+            if (methodGrants is null || additionalGrants is null) return null;
+            // External opportunity receipts must match the independently
+            // earned grant, not merely a spell choice or class name. The
+            // grant must predate the acquisition event.
+            foreach (var receipt in history.Where(r => r.GrantOccurrenceId is not null))
+            {
+                if (!additionalGrants.Any(g => g.GrantOccurrenceId == receipt.GrantOccurrenceId &&
+                    g.SourceId == receipt.GrantSourceId && g.TargetClassId == receipt.ClassId &&
+                    g.TargetOccurrenceId == receipt.OccurrenceId.ToString("D") &&
+                    g.GrantedAtClassLevel == receipt.ClassLevel) ||
+                    !(earned ?? []).Any(r => r.OccurrenceId == receipt.OccurrenceId &&
+                        r.ClassId == receipt.ClassId && r.ClassLevel == receipt.ClassLevel &&
+                        r.ExpectedRevision < receipt.ExpectedRevision))
+                    return null;
+            }
             return JsonSerializer.SerializeToNode(new {
                 acquired = active.Select(x => new { acquisitionEventId = x.EventId, classId = x.ClassId,
                     occurrenceId = x.OccurrenceId.ToString("D"), spellId = x.SpellId, opportunityId = x.OpportunityId }),
                 consumedOpportunityIds = history.Select(x => x.OpportunityId),
-                acceptedEventIds = accepted, openSpellAccess, methodGrants
+                acceptedEventIds = accepted, openSpellAccess, methodGrants, additionalGrants
             }, Wire)!.AsObject();
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or JsonException)
@@ -136,11 +151,12 @@ public sealed record NativeMagicClassInput(JsonObject Character, CharacterOrdina
     // This identity is shared with Core's resolved acquisition decision.
     // The Sheet never supplies method enums or infers a method from a class.
     private const string MethodGrantDecision = "casting-method-grant";
-    private sealed record MethodGrant(string SourceId, string GrantOccurrenceId,
+    private const string AcquisitionGrantDecision = "spell-acquisition-grants";
+    private sealed record ClassGrant(string SourceId, string GrantOccurrenceId,
         string TargetClassId, string TargetOccurrenceId, int GrantedAtClassLevel);
 
-    private IReadOnlyList<MethodGrant>? ReadEarnedMethodGrants(CharacterStateView saved,
-        IReadOnlyList<string> accepted, IReadOnlyList<CharacterEarnedClassLevelReceipt> earned)
+    private IReadOnlyList<ClassGrant>? ReadEarnedGrants(CharacterStateView saved,
+        IReadOnlyList<string> accepted, IReadOnlyList<CharacterEarnedClassLevelReceipt> earned, string decisionId)
     {
         if (saved.MutationRevision is not long revision || earned.Count > 16384 ||
             earned.Any(r => r is null || r.ExpectedRevision >= revision ||
@@ -148,7 +164,7 @@ public sealed record NativeMagicClassInput(JsonObject Character, CharacterOrdina
             earned.Select(r => (r.OccurrenceId, r.ClassLevel)).Distinct().Count() != earned.Count ||
             earned.Select(r => r.EventId).Distinct(StringComparer.Ordinal).Count() != earned.Count ||
             Character["advancements"] is not JsonArray tracks) return null;
-        var grants = new List<MethodGrant>();
+        var grants = new List<ClassGrant>();
         foreach (var receipt in earned)
         {
             // Decode/Encode validates both legacy receipts and the new payload.
@@ -157,26 +173,51 @@ public sealed record NativeMagicClassInput(JsonObject Character, CharacterOrdina
             _ = receipt.Encode();
             if (receipt.Decisions is not { } decisions) continue;
             if (decisions.RulesetId != Character["rulesetId"]?.GetValue<string>()) return null;
-            foreach (var decision in decisions.Outcomes.Where(d => d.DecisionId == MethodGrantDecision))
+            if (!AppendGrants(grants, decisions, decisionId, receipt.ClassId,
+                receipt.OccurrenceId, receipt.ClassLevel, tracks)) return null;
+        }
+        return ValidGrants(grants, decisionId) ? grants : null;
+    }
+
+    private static bool ValidGrants(IReadOnlyList<ClassGrant> grants, string decisionId) =>
+        grants.Count <= (decisionId == MethodGrantDecision ? 128 : 4096) &&
+        grants.Select(g => g.GrantOccurrenceId).Distinct(StringComparer.Ordinal).Count() == grants.Count &&
+        (decisionId != MethodGrantDecision ||
+         grants.Select(g => (g.SourceId, g.TargetOccurrenceId)).Distinct().Count() == grants.Count);
+
+    private static bool AppendGrants(List<ClassGrant> grants, CharacterEarnedClassDecisions decisions,
+        string decisionId, string classId, Guid occurrence, int level, JsonArray tracks)
+    {
+        foreach (var decision in decisions.Outcomes.Where(d => d.DecisionId == decisionId))
+        {
+            if (decisionId == MethodGrantDecision)
             {
-                var grant = ReadGrant(decision, receipt.ClassId, receipt.OccurrenceId, receipt.ClassLevel, tracks);
-                if (grant is null) return null;
+                var grant = ReadGrant(decision.Outcome, classId, occurrence, level, tracks);
+                if (grant is null) return false;
+                grants.Add(grant);
+                continue;
+            }
+            if (decision.Outcome.ValueKind != JsonValueKind.Object ||
+                decision.Outcome.EnumerateObject().Count() != 1 ||
+                !decision.Outcome.TryGetProperty("grants", out var rows) ||
+                rows.ValueKind != JsonValueKind.Array || rows.GetArrayLength() is < 1 or > 64)
+                return false;
+            foreach (var row in rows.EnumerateArray())
+            {
+                var grant = ReadGrant(row, classId, occurrence, level, tracks);
+                if (grant is null) return false;
                 grants.Add(grant);
             }
         }
-        if (grants.Count > 128 ||
-            grants.Select(g => g.GrantOccurrenceId).Distinct(StringComparer.Ordinal).Count() != grants.Count ||
-            grants.Select(g => (g.SourceId, g.TargetOccurrenceId)).Distinct().Count() != grants.Count)
-            return null;
-        return grants;
+        return true;
     }
 
-    private static MethodGrant? ReadGrant(CharacterResolvedClassDecision decision, string classId,
+    private static ClassGrant? ReadGrant(JsonElement outcome, string classId,
         Guid occurrence, int level, JsonArray tracks)
     {
-        if (decision.Outcome.ValueKind != JsonValueKind.Object ||
-            decision.Outcome.Deserialize<MethodGrant>(Wire) is not { } grant ||
-            decision.Outcome.EnumerateObject().Count() != 5 ||
+        if (outcome.ValueKind != JsonValueKind.Object ||
+            outcome.Deserialize<ClassGrant>(Wire) is not { } grant ||
+            outcome.EnumerateObject().Count() != 5 ||
             !Id(grant.SourceId) || !Id(grant.GrantOccurrenceId) || grant.TargetClassId != classId ||
             grant.TargetOccurrenceId != occurrence.ToString("D") || grant.GrantedAtClassLevel != level ||
             !tracks.Any(t => t?["classId"]?.GetValue<string>() == classId &&
@@ -187,28 +228,25 @@ public sealed record NativeMagicClassInput(JsonObject Character, CharacterOrdina
 
     // Detached next state for an independently resolved class decision plan.
     // Never turn a proposed method into an accepted receipt before commit.
-    public JsonObject? WithProspectiveMethodGrants(JsonObject prior, CharacterEarnedClassDecisions decisions,
+    public JsonObject? WithProspectiveClassGrants(JsonObject prior, CharacterEarnedClassDecisions decisions,
         string classId, Guid occurrence, int level)
     {
         try
         {
             if (Character["advancements"] is not JsonArray tracks ||
                 decisions.RulesetId != Character["rulesetId"]?.GetValue<string>() ||
-                prior["methodGrants"]?.Deserialize<MethodGrant[]>(Wire) is not { } existing)
+                prior["methodGrants"]?.Deserialize<ClassGrant[]>(Wire) is not { } existing ||
+                prior["additionalGrants"]?.Deserialize<ClassGrant[]>(Wire) is not { } additional)
                 return null;
             var grants = existing.ToList();
-            foreach (var decision in decisions.Outcomes.Where(d => d.DecisionId == MethodGrantDecision))
-            {
-                var grant = ReadGrant(decision, classId, occurrence, level, tracks);
-                if (grant is null) return null;
-                grants.Add(grant);
-            }
-            if (grants.Count > 128 ||
-                grants.Select(g => g.GrantOccurrenceId).Distinct(StringComparer.Ordinal).Count() != grants.Count ||
-                grants.Select(g => (g.SourceId, g.TargetOccurrenceId)).Distinct().Count() != grants.Count)
+            var acquisitionGrants = additional.ToList();
+            if (!AppendGrants(grants, decisions, MethodGrantDecision, classId, occurrence, level, tracks) ||
+                !AppendGrants(acquisitionGrants, decisions, AcquisitionGrantDecision, classId, occurrence, level, tracks) ||
+                !ValidGrants(grants, MethodGrantDecision) || !ValidGrants(acquisitionGrants, AcquisitionGrantDecision))
                 return null;
             var next = prior.DeepClone().AsObject();
             next["methodGrants"] = JsonSerializer.SerializeToNode(grants, Wire);
+            next["additionalGrants"] = JsonSerializer.SerializeToNode(acquisitionGrants, Wire);
             return next;
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or JsonException)

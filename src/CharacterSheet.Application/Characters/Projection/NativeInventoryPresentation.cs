@@ -58,6 +58,19 @@ public static class NativeInventoryPresentation
                 ? new SourceAttributionPresentationView[] {
                     new("native-item:" + occurrence.RuleConceptKey, "Native item definition",
                         Detail: occurrence.RuleConceptKey) } : null;
+            // Only Core can derive group coverage. Do not interpret equipment
+            // taxonomy or infer nonproficiency from an absent source.
+            if (facts.Any(fact => fact.Key == "equipment-type") &&
+                item["equipmentCoverage"] is JsonObject coverage &&
+                Text(coverage, "scope") is "composed" or "earned-class-features" or "known-sources" &&
+                coverage["provenance"] is JsonArray provenance &&
+                ReadCoverage(coverage, provenance, Text(item, "equipmentCategory")!) is { } verified)
+            {
+                facts.Add(new("equipment-proficiency", "Equipment proficiency",
+                    verified.Proficient switch { true => "Proficient", false => "Not proficient", _ => "Unresolved" }));
+                if (verified.Sources.Length > 0)
+                    attribution = (attribution ?? []).Concat(verified.Sources).ToArray();
+            }
             views.Add(new(id, Facts: facts, SourceAttributions: attribution));
         }
         var total = Decimal(projection, "carriedWeightPounds");
@@ -67,6 +80,34 @@ public static class NativeInventoryPresentation
             saved.Select(item => new InventoryOccurrenceSnapshotView(item.Id, item.RuleConceptKey,
                 item.Quantity, item.IsCarried, item.IsEquipped, item.IsAttuned,
                 item.ContainerOccurrenceId)).ToArray());
+    }
+
+    private sealed record Coverage(bool? Proficient, SourceAttributionPresentationView[] Sources);
+
+    private static Coverage? ReadCoverage(JsonObject coverage, JsonArray provenance, string category)
+    {
+        var scope = Text(coverage, "scope");
+        var status = Text(coverage, "status");
+        if (provenance.Count > 1500) return null;
+        if (status == "unresolved" && coverage["proficient"] is null && provenance.Count == 0)
+            return new(null, []);
+        if (status != "resolved" || coverage["proficient"] is not JsonValue value ||
+            !value.TryGetValue<bool>(out var proficient) ||
+            scope != "composed" && (!proficient || category == "tool") ||
+            proficient != (provenance.Count > 0)) return null;
+        var sources = new List<SourceAttributionPresentationView>();
+        var seen = new HashSet<(string, string, string)>();
+        foreach (var row in provenance)
+        {
+            if (row is not JsonObject source ||
+                Text(source, "sourceId") is not { Length: > 0 and <= 160 } sourceId ||
+                Text(source, "sourceOccurrenceId") is not { Length: > 0 and <= 160 } occurrence ||
+                Text(source, "grantId") is not { Length: > 0 and <= 160 } grant ||
+                !seen.Add((sourceId, occurrence, grant))) return null;
+            sources.Add(new("equipment-grant:" + occurrence + ":" + grant, sourceId,
+                Detail: "Equipment proficiency · " + grant, PresentationRequired: true));
+        }
+        return new(proficient, sources.ToArray());
     }
 
     private static string? Text(JsonObject node, string key) =>

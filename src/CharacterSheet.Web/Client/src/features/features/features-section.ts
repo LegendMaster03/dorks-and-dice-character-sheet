@@ -30,6 +30,10 @@ const categories: readonly { key: Category; label: string; filter: string }[] = 
 ];
 
 export function featureCategory(feature: CharacterFeatureView): Category {
+    // Explicit granting-source provenance takes priority over an open-ended
+    // native classification. A class can author a feature of any kind.
+    const source = feature.grantingSourceKind?.toLowerCase().replace(/[-_ ]/g, "");
+    if (source === "class" || source === "subclass" || source === "classprogression") return "class";
     const kind = feature.kind.toLowerCase().replace(/[-_ ]/g, "");
     switch (kind) {
         case "classfeature":
@@ -145,10 +149,39 @@ export function renderFeaturesSection(
     if (projectedFeatures === undefined) {
         content.append(createInlineState("Rules-derived features are unavailable for this Character.", "neutral"));
     }
-    for (const feature of projectedFeatures ?? []) {
+    const featureById = new Map((projectedFeatures ?? []).map(feature => [feature.key, feature]));
+    const ancestors = (feature: CharacterFeatureView): CharacterFeatureView[] => {
+        const result: CharacterFeatureView[] = [];
+        const seen = new Set([feature.key]);
+        let parentId = feature.parentFeatureId;
+        while (parentId && !seen.has(parentId)) {
+            seen.add(parentId);
+            const parent = featureById.get(parentId);
+            if (!parent || parent.classOccurrenceId !== feature.classOccurrenceId) break;
+            result.unshift(parent);
+            parentId = parent.parentFeatureId;
+        }
+        return result;
+    };
+    // Stable hierarchy ordering without a fixed depth or class-specific labels.
+    const orderedFeatures = [...(projectedFeatures ?? [])].sort((left, right) => {
+        const path = (feature: CharacterFeatureView) =>
+            [...ancestors(feature), feature].map(item => item.key);
+        const a = path(left), b = path(right);
+        for (let index = 0; index < Math.min(a.length, b.length); index++) {
+            if (a[index] !== b[index])
+                return (featureById.get(a[index]!)?.acquisitionLevel ?? 0) -
+                    (featureById.get(b[index]!)?.acquisitionLevel ?? 0) ||
+                    a[index]!.localeCompare(b[index]!);
+        }
+        return a.length - b.length;
+    });
+    for (const feature of orderedFeatures) {
         const category = featureCategory(feature);
+        const ancestry = ancestors(feature);
         const group = sourceGroup(feature, builder);
         const meta = [feature.acquisitionLevel === undefined ? undefined : "Level " + feature.acquisitionLevel,
+            ancestry.length ? ancestry.map(parent => parent.label).join(" / ") : undefined,
             feature.state === "established" ? undefined : feature.state].filter(Boolean).join(" · ");
         const description = feature.effects?.find(effect => effect.key === "description")?.value;
         const detail = featureDetail(feature.label, [group, meta, feature.state === "established" ? "Established" : undefined].filter(Boolean).join(" · "));
@@ -161,6 +194,10 @@ export function renderFeaturesSection(
         const row = finishDetail(featureRow(feature.label, meta, description, detail), detail);
         row.setAttribute("data-feature-key", feature.key);
         row.setAttribute("data-feature-state", feature.state);
+        if (ancestry.length) {
+            row.setAttribute("data-feature-parent", feature.parentFeatureId!);
+            row.style.marginInlineStart = Math.min(ancestry.length, 4) + "rem";
+        }
         add(category, group, row, [feature.label, group, meta, feature.sourceConceptKey,
             ...(feature.effects ?? []).flatMap(effect => [effect.label, effect.value]),
             ...(feature.sourceAttributions ?? []).flatMap(source => [source.label, source.detail])]);

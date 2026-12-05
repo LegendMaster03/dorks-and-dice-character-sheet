@@ -336,7 +336,12 @@ public sealed record ActionAttackPresentationView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? UnresolvedReason = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? SourceOccurrenceId = null);
+    string? SourceOccurrenceId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    ClassActionGrantPresentationView? FeatureGrant = null);
+
+public sealed record ClassActionGrantPresentationView(string ClassId, string ClassOccurrenceId,
+    int AcquisitionLevel, string? AcquisitionDecisionId, int? DecisionAcquisitionLevel);
 
 public sealed record ItemOccurrenceMechanicsPresentationView(
     Guid OccurrenceId,
@@ -377,7 +382,15 @@ public sealed record CharacterFeaturePresentationView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyList<DisplayFieldPresentationView>? Effects = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<SourceAttributionPresentationView>? SourceAttributions = null);
+    IReadOnlyList<SourceAttributionPresentationView>? SourceAttributions = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? ParentFeatureId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? ClassOccurrenceId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? AcquisitionDecisionId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    int? DecisionAcquisitionLevel = null);
 
 public sealed record SpellcastingResourcePresentationView(
     string Key,

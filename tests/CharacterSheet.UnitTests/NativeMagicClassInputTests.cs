@@ -45,11 +45,11 @@ public sealed class NativeMagicClassInputTests
         Assert.Null(Replay(Receipt(new { grant.sourceId, grant.grantOccurrenceId,
             grant.targetClassId, grant.targetOccurrenceId, grant.grantedAtClassLevel, methods = new[] { 0 } })));
         var before = Replay()!;
-        var after = input.WithProspectiveMethodGrants(before, receipt.Decisions!, receipt.ClassId, occurrence, 1);
+        var after = input.WithProspectiveClassGrants(before, receipt.Decisions!, receipt.ClassId, occurrence, 1);
         Assert.NotNull(after);
         Assert.Single(after!["methodGrants"]!.AsArray());
         Assert.Empty(before["methodGrants"]!.AsArray());
-        Assert.Null(input.WithProspectiveMethodGrants(after, receipt.Decisions!, receipt.ClassId, occurrence, 1));
-        Assert.Null(input.WithProspectiveMethodGrants(before, receipt.Decisions!, receipt.ClassId, occurrence, 2));
+        Assert.Null(input.WithProspectiveClassGrants(after, receipt.Decisions!, receipt.ClassId, occurrence, 1));
+        Assert.Null(input.WithProspectiveClassGrants(before, receipt.Decisions!, receipt.ClassId, occurrence, 2));
     }
 }

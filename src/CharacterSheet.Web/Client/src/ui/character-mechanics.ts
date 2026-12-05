@@ -269,6 +269,10 @@ export interface CharacterFeatureView {
     sourceConceptKey?: string;
     grantingSourceKind?: string;
     acquisitionLevel?: number;
+    parentFeatureId?: string;
+    classOccurrenceId?: string;
+    acquisitionDecisionId?: string;
+    decisionAcquisitionLevel?: number;
     effects?: readonly DisplayFieldView[];
     sourceAttributions?: readonly SourceAttributionView[];
 }

@@ -175,6 +175,146 @@ Ensure(actualDice?.Status == "resolved" && actualDice.Pools.Single().OccurrenceI
 Console.WriteLine("Exact shared magic/health candidate passed real Core and Sheet projection checks.");
 #endif
 
+#if GENERIC_CLASS_PROJECTION
+// Exercise the same actual native and Sheet contracts on the existing
+// approved comparison class through every progression row.
+Ensure(catalog.TryGetById("class.warlock", out var warlockDefinition), "Warlock unavailable");
+var warlockRows = warlockDefinition!.Definition.GetProperty("definition").GetProperty("progression")
+    .EnumerateArray().ToArray();
+for (var level = 1; level <= 20; level++)
+{
+    var row = warlockRows.Single(r => r.GetProperty("level").GetInt32() == level);
+    var expected = warlockRows.Where(r => r.GetProperty("level").GetInt32() <= level)
+        .SelectMany(r => r.GetProperty("featureGrants").EnumerateArray().Select(f => f.GetString()!))
+        .Distinct(StringComparer.Ordinal).ToArray();
+    var advanced = request with {
+        Advancements = [new("class.warlock", level, occurrence.ToString("D"))],
+        CurrentResources = new Dictionary<string, int> { ["resource.pact-magic"] = 0 }
+    };
+    var actual = new NativeCharacterProjector(catalog).Project(advanced);
+    Ensure(expected.All(actual.FeatureIds.Contains), "Warlock feature progression changed at " + level);
+    Ensure(expected.All(id => actual.GrantedFeatures!.Any(f => f.Id == id &&
+        f.ClassOccurrenceId == occurrence.ToString("D"))), "Warlock feature provenance changed at " + level);
+    var groups = actual.ClassOptionGroups!;
+    Ensure(groups.Single(g => g.GroupKey == "patron").SelectedValues.SequenceEqual(knownOptions.Take(1)) &&
+        groups.Single(g => g.GroupKey == "pact").SelectedValues.SequenceEqual(knownOptions.Skip(1).Take(1)) &&
+        groups.Single(g => g.GroupKey == "invocation").SelectedValues.SequenceEqual(knownOptions.Skip(2)),
+        "Warlock modular selections lost at " + level);
+    var resource = actual.Resources.Single(r => r.Id == "resource.pact-magic");
+    Ensure(resource.Maximum == row.GetProperty("pactSlots").GetInt32() &&
+        resource.SpellLevel == row.GetProperty("pactSlotLevel").GetInt32() &&
+        resource.Current == 0 && resource.Recovery == "short-or-long-rest",
+        "Warlock Pact resource changed at " + level);
+    var access = NativeCharacterSpellAccess.Project(catalog, advanced);
+    var profile = access.ClassProfiles.Single(p => p.OccurrenceId == occurrence.ToString("D"));
+    Ensure(profile.OrdinaryCantripsKnown == row.GetProperty("ordinaryCantripsKnown").GetInt32() &&
+        profile.OrdinarySpellsKnown == row.GetProperty("ordinarySpellsKnown").GetInt32() &&
+        profile.ResourceId == resource.Id && access.FixedClassSpells.Any(spell =>
+            spell.SpellId == "spell.eldritch-blast" && spell.Status == "eligible"),
+        "Warlock casting preview changed at " + level);
+    var advancedBuild = build with { ProgressionEntries = [entry with { Level = level }] };
+    var advancedState = state with { RulesInputs = state.RulesInputs!.Append(
+        new CharacterRulesInputStateView(Guid.NewGuid(), CharacterRulesInputKinds.Resource,
+            "resource.pact-magic", 0, null, null, now, now)).ToArray() };
+    var advancedSheet = await NativeCharacterPresentationBridge.ProjectAsync(gateway, advancedBuild,
+        advancedState, CancellationToken.None);
+    Ensure(expected.All(id => advancedSheet.Mechanics?.Features?.Any(f => f.Key == id &&
+        f.ClassOccurrenceId == occurrence.ToString("D")) == true), "Sheet lost Warlock feature at " + level);
+}
+Console.WriteLine("PASS Warlock modular selection, earned features, spell access and Pact resource levels 1-20");
+
+// A genuinely new category, authored hierarchy and automatic progression,
+// with no new class-specific consumer mapping or synthetic response.
+var futureRoot = Path.Combine(Path.GetTempPath(), "future-class-" + Guid.NewGuid().ToString("N"));
+try
+{
+    var package = Path.Combine(futureRoot, "first-party-001");
+    var native = Path.Combine(package, "native");
+    Directory.CreateDirectory(native);
+    File.WriteAllText(Path.Combine(package, "manifest.json"),
+        """{"id":"first-party-001","kind":"ruleset-package","schemaVersion":1,"nativeRoot":"native/","runtimeContentRoot":"native/","workingRoot":"working/"}""");
+    File.WriteAllText(Path.Combine(native, "class.json"), """
+        [
+          {"id":"class.future","name":"Future","kind":"class","definition":{"hitDie":{"number":1,"faces":8},
+           "progression":[{"level":1,"proficiencyBonus":2,"featureGrants":["feature.future.parent"]},
+            {"level":2,"proficiencyBonus":2,"featureGrants":[]},
+            {"level":3,"proficiencyBonus":2,"featureGrants":["feature.future.child","feature.future.grandchild"]}]}},
+          {"id":"feature.future.parent","name":"Parent","kind":"future-base","parentClass":"class.future","classLevel":1},
+          {"id":"feature.future.child","name":"Child","kind":"future-choice","parentClass":"class.future","classLevel":3,"parentFeatureId":"feature.future.parent"},
+          {"id":"feature.future.grandchild","name":"Improvement","kind":"future-improvement","parentClass":"class.future","classLevel":3,"parentFeatureId":"feature.future.child",
+           "definition":{"equipmentProficiencyGrants":{"fixed":[{"id":"weapon","targetId":"equipment.weapon.future"}],
+            "choices":[{"id":"choice","count":1,"fromCategory":"weapon","fromTypeIds":["equipment.weapon.choice"]}]},
+            "mechanics":{"spellAcquisition":{"target":"selected-class-repertoire","targetClassId":"class.future","acquisitionClassLevel":3,"grantOccurrenceKey":"future-bonus","opportunities":{"acquireSpells":1}}},
+            "actionPresentation":{"kind":"activity","limitedUse":false,"unresolvedReason":"Manual"},
+            "executionDependencies":[{"key":"shared-fixture","reason":"Verified fixture execution required."}] }},
+          {"id":"equipment.weapon.future","name":"Future weapon","kind":"equipment-type","equipmentCategory":"weapon","groupIds":[]},
+          {"id":"item.future","name":"Future weapon","kind":"item","equipmentTypeId":"equipment.weapon.future","inventoryCategory":"weapon","weight":3,"weightUnit":"lb","requiresAttunement":false},
+          {"id":"equipment.weapon.choice","name":"Choice weapon","kind":"equipment-type","equipmentCategory":"weapon","groupIds":[]},
+          {"id":"item.choice","name":"Choice weapon","kind":"item","equipmentTypeId":"equipment.weapon.choice","inventoryCategory":"weapon","weight":3,"weightUnit":"lb","requiresAttunement":false}
+        ]
+        """);
+    var futureCatalog = NativeCatalogLoader.Load(NativeRulesetLayout.Resolve(futureRoot, "first-party-001"));
+    var futureGateway = new RealEngineGateway(futureCatalog);
+    var futureOccurrence = Guid.NewGuid();
+    var futureItem = Guid.NewGuid();
+    var futureCharacter = Guid.NewGuid();
+    var futureBuild = build with { CharacterId = futureCharacter, ProgressionEntries = [
+        entry with { Id = futureOccurrence, RuleConceptKey = "class.future", Level = 1 }] };
+    var futureState = state with { CharacterId = futureCharacter, RulesInputs = [],
+        InventoryItemOccurrences = [new(futureItem, "item.future", now, IsEquipped: true, IsCarried: true)] };
+    var early = await NativeCharacterPresentationBridge.ProjectAsync(futureGateway, futureBuild, futureState, CancellationToken.None);
+    Ensure(early.Mechanics?.Features?.Single().Key == "feature.future.parent", "Future feature granted prematurely");
+    var later = await NativeCharacterPresentationBridge.ProjectAsync(futureGateway,
+        futureBuild with { ProgressionEntries = [futureBuild.ProgressionEntries[0] with { Level = 3 }] },
+        futureState, CancellationToken.None);
+    var futureFeatures = later.Mechanics?.Features;
+    Ensure(futureFeatures?.Count == 3 && futureFeatures.Single(f => f.Key == "feature.future.child").ParentFeatureId ==
+        "feature.future.parent" && futureFeatures.Single(f => f.Key == "feature.future.grandchild").ParentFeatureId ==
+        "feature.future.child", "Future nested hierarchy was discarded");
+    Ensure(later.Mechanics?.Inventory?.ItemOccurrences?.Single().Facts?.Any(f =>
+        f.Key == "equipment-proficiency" && f.Value == "Proficient") == true, "Future equipment qualification was discarded");
+    Ensure(later.Mechanics?.Actions?.Any(a => a.Key == "feature:feature.future.grandchild" &&
+        a.FeatureGrant?.ClassOccurrenceId == futureOccurrence.ToString("D") &&
+        a.FeatureGrant.AcquisitionLevel == 3) == true, "Future authored action or provenance was discarded");
+    Ensure(futureFeatures!.Single(f => f.Key == "feature.future.grandchild").Effects?.Any(e =>
+        e.Key == "execution-dependency.shared-fixture" && e.Value == "Verified fixture execution required.") == true,
+        "Future execution dependency was discarded");
+    var featureChoiceKey = futureOccurrence.ToString("D") + ":feature.future.grandchild:3/choice";
+    var savedChoiceKey = NativeEquipmentChoicePresentation.Prefix + featureChoiceKey + "/1";
+    Ensure(later.Mechanics?.RuleChoices?.Any(c => c.ChoiceKey == savedChoiceKey &&
+        c.State == "incomplete") == true, "Earned feature equipment choice not exposed");
+    var chosenItem = Guid.NewGuid();
+    var chosenState = futureState with {
+        RulesInputs = [new CharacterRulesInputStateView(Guid.NewGuid(), CharacterRulesInputKinds.Choice,
+            savedChoiceKey, null, null, "equipment.weapon.choice", now, now)],
+        InventoryItemOccurrences = [new(chosenItem, "item.choice", now, IsEquipped: true, IsCarried: true)]
+    };
+    var laterBuild = futureBuild with { ProgressionEntries = [futureBuild.ProgressionEntries[0] with { Level = 3 }] };
+    var chosen = await NativeCharacterPresentationBridge.ProjectAsync(futureGateway, laterBuild,
+        chosenState, CancellationToken.None);
+    Ensure(chosen.Mechanics?.RuleChoices?.Any(c => c.ChoiceKey == savedChoiceKey &&
+        c.State == "resolved") == true &&
+        chosen.Mechanics?.Inventory?.ItemOccurrences?.Single().Facts?.Any(f =>
+            f.Key == "equipment-proficiency" && f.Value == "Proficient") == true,
+        "Selected feature equipment choice was not resolved");
+    var invalidState = chosenState with { RulesInputs = [chosenState.RulesInputs![0] with {
+        TextValue = "equipment.weapon.future" }] };
+    var invalid = await NativeCharacterPresentationBridge.ProjectAsync(futureGateway, laterBuild,
+        invalidState, CancellationToken.None);
+    Ensure(invalid.Mechanics?.RuleChoices?.Any(c => c.ChoiceKey == savedChoiceKey &&
+        c.State == "invalid") == true &&
+        invalid.Mechanics?.Inventory?.ItemOccurrences?.Single().Facts?.Any(f =>
+            f.Key == "equipment-proficiency" && f.Value == "Proficient") != true,
+        "Invalid feature choice established proficiency");
+    var futureProjection = new NativeCharacterProjector(futureCatalog).Project(new(futureCatalog.RulesetId,
+        futureCatalog.Fingerprint, abilities, [new("class.future", 3, futureOccurrence.ToString("D"))]));
+    Ensure(futureProjection.EarnedSpellAcquisitionGrants?.Single().SourceId == "feature.future.grandchild",
+        "Future additional spell grant was not derived");
+    Console.WriteLine("PASS future class hierarchy, automatic improvement, equipment, actions, additional acquisition grant");
+}
+finally { Directory.Delete(futureRoot, true); }
+#endif
+
 // Test the current native action contract when supplied by the checked-out
 // kernel. Historical pinned Core revisions legitimately omit it.
 if (Environment.GetEnvironmentVariable("REQUIRE_NATIVE_ACTION_PROJECTION") == "1")

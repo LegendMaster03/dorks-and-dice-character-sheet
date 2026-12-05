@@ -451,6 +451,8 @@ function outstandingCharacterSelections(mechanics: CharacterMechanicsView | null
         choice.state !== "resolved" &&
         (choice.kind === "class-skill-proficiency" ||
             choice.kind === "skill-duplicate-replacement" ||
+            choice.kind === "class-equipment-proficiency" ||
+            choice.kind === "equipment-duplicate-replacement" ||
             (choice.kind === "ability-score" && choice.choiceKey.startsWith("native-asi."))));
 }
 
@@ -1200,7 +1202,13 @@ function renderRulesChoices(
                     pending));
             }
             card.append(controls);
-        } else if (!sourceUnavailable && choice.selectedValue === undefined) {
+        } else if (choice.selectedValue !== undefined) {
+            card.append(createButton(
+                "Clear",
+                "dd-button dd-button--ghost",
+                () => handlers.rules.clearChoice(choice.choiceKey),
+                pending));
+        } else if (!sourceUnavailable) {
             card.append(createInlineState(
                 "Rules Core requires this choice but did not provide selectable options.",
                 "warning"));
