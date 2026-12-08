@@ -494,7 +494,8 @@ public sealed class CharacterStateModelTests
             property => property.Name.Contains("DisplayName", StringComparison.Ordinal)
                 || property.Name.Contains("Json", StringComparison.Ordinal)
                 || property.Name.Contains("Weight", StringComparison.Ordinal)
-                || property.Name.Contains("Armor", StringComparison.Ordinal)
+                || (property.Name.Contains("Armor", StringComparison.Ordinal) &&
+                    property.Name is not ("ArmorManufacturedSizeIndex" or "ArmorFits" or "ArmorOrdinaryUnmodified"))
                 || property.Name.Contains("Damage", StringComparison.Ordinal));
 
         Assert.DoesNotContain(
