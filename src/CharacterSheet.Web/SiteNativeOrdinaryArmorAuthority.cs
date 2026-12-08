@@ -65,6 +65,17 @@ public sealed class SiteNativeOrdinaryArmorAuthority(SiteNativeMagicPlanClient i
                     saved.GetProperty("proposal").GetProperty(name + "Id").GetString() == selected[0].RuleConceptKey;
             }
 
+            // Compare the choice payload with the same persisted source view
+            // used by the presentation service. Source IDs alone do not bind
+            // the selected benefits or duplicate replacements.
+            var savedDraft = CharacterLifeExperienceDraftService.View(root, false);
+            var savedProposal = JsonSerializer.SerializeToElement(savedDraft.Proposal, Wire);
+            var submittedProposal = life.GetProperty("proposal");
+            if (!JsonElement.DeepEquals(submittedProposal.GetProperty("selections"), savedProposal.GetProperty("selections")) ||
+                !JsonElement.DeepEquals(submittedProposal.GetProperty("startingItemIds"), savedProposal.GetProperty("startingItemIds")) ||
+                savedDraft.RulesetId is { } savedRuleset && savedRuleset != context.RulesetId)
+                return null;
+
             IReadOnlyList<NativeClassDecisionHistory> history = [];
             if (context.TrainingProjection?["classDecisionTracks"] is JsonArray { Count: 1 } tracks)
             {

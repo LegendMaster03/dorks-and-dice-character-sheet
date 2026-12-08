@@ -797,11 +797,26 @@ test("attack roll controls consume the matching native modifier and explicit mod
     for (const kind of ["attack-bonus", "spell-attack"]) {
         const untrained = renderActionsPresentation(actions, {
             ...options,
-            projection: { ...projection, mechanics: [{ ...projection.mechanics[0], kind }] },
+            projection: { ...projection,
+                actions: [{ ...projection.actions[0], attackResolution: {
+                    ...projection.actions[0].attackResolution, sourceKind: kind === "attack-bonus" ? "weapon" : "spell"
+                } }],
+                mechanics: [{ ...projection.mechanics[0], kind }] },
             armorRolls: { trainingResolved: true, attackAdjustment: -3, affectedSkills: [] }
         });
         byAttribute(untrained, "data-action-roll-mode", "automatic")[0].dispatchEvent({ type: "click" });
         assert.match(visibleText(byAttribute(untrained, "data-action-roll-result", "sword")[0]), /Advantage.*\+ 5 = \d+/);
+    }
+    const armorRolls = { trainingResolved: true, attackAdjustment: -3, affectedSkills: [] };
+    noRoll(actions, { ...options, armorRolls }); // generic source is not established
+    for (const sourceKind of ["unarmed", "natural"]) {
+        const sourceProjection = { ...projection, actions: [{ ...projection.actions[0],
+            attackResolution: { ...projection.actions[0].attackResolution, sourceKind } }] };
+        for (const restrictions of [armorRolls, { trainingResolved: false, affectedSkills: [] }]) {
+            const exempt = renderActionsPresentation(actions, { ...options, projection: sourceProjection, armorRolls: restrictions });
+            byAttribute(exempt, "data-action-roll-mode", "automatic")[0].dispatchEvent({ type: "click" });
+            assert.match(visibleText(byAttribute(exempt, "data-action-roll-result", "sword")[0]), /Advantage.*\+ 8 = \d+/);
+        }
     }
     noRoll(actions, { ...options, readOnly: true });
     noRoll(actions, { ...options, projection: { ...projection, mechanics: [

@@ -228,6 +228,28 @@ function damage(action: ActionAttackView): string | undefined {
  * authorize an attack roll control. A DC, a display string or an unresolved
  * calculation must never be treated as a modifier.
  */
+/** Generic attack bonuses do not identify a manufactured weapon. Use an
+ * explicit native source or the dedicated spell-attack mechanic; never infer
+ * an unarmed/natural attack's qualification from a name or display label. */
+function armorAttackAdjustment(entry: Entry, options: ActionPresentationOptions): { adjustment: number; reason?: string } {
+    const armor = options.armorRolls;
+    if (!armor || armor.trainingResolved && armor.attackAdjustment === 0) return { adjustment: 0 };
+    const projected = options.projection?.mechanics?.find(value => value.mechanicKey === entry.native?.attackMechanicKey);
+    if (projected?.kind !== "attack-bonus" && projected?.kind !== "spell-attack") return { adjustment: 0 };
+    const source = entry.native?.attackResolution?.sourceKind;
+    if (source === "unarmed" || source === "natural") {
+        if (projected.kind === "spell-attack") return { adjustment: 0, reason: "Attack source unresolved" };
+        return { adjustment: 0 };
+    }
+    if (source !== "weapon" && source !== "spell" && projected.kind !== "spell-attack")
+        return { adjustment: 0, reason: "Attack source unresolved" };
+    if (source === "weapon" && projected.kind === "spell-attack")
+        return { adjustment: 0, reason: "Attack source unresolved" };
+    if (!armor.trainingResolved || !Number.isSafeInteger(armor.attackAdjustment))
+        return { adjustment: 0, reason: "Armor training unresolved" };
+    return { adjustment: armor.attackAdjustment! };
+}
+
 function resolvedAttackRoll(entry: Entry, options: ActionPresentationOptions):
     { modifier: number; mode: D20RollMode } | undefined {
     const native = entry.native;
@@ -242,8 +264,9 @@ function resolvedAttackRoll(entry: Entry, options: ActionPresentationOptions):
         projected.numericValue !== modifier.effectiveValue) return undefined;
     const mode = native.attackResolution?.rollMode?.trim().toLowerCase() as D20RollMode | undefined;
     if (mode === undefined || !D20_ROLL_MODES.includes(mode)) return undefined;
-    if (options.armorRolls && !options.armorRolls.trainingResolved) return undefined;
-    const adjusted = modifier.effectiveValue + (options.armorRolls?.attackAdjustment ?? 0);
+    const armor = armorAttackAdjustment(entry, options);
+    if (armor.reason) return undefined;
+    const adjusted = modifier.effectiveValue + armor.adjustment;
     return Number.isSafeInteger(adjusted) ? { modifier: adjusted, mode } : undefined;
 }
 
@@ -252,8 +275,9 @@ function renderHitCell(entry: Entry, options: ActionPresentationOptions): HTMLTa
     const roll = resolvedAttackRoll(entry, options);
     const displayed = roll && options.armorRolls?.attackAdjustment
         ? String(roll.modifier) : value ? formatMechanicalValue(value) : undefined;
-    if (!roll && entry.attack && options.armorRolls?.trainingResolved === false)
-        return cell("Armor training unresolved", "dd-action-row__hit");
+    const armor = armorAttackAdjustment(entry, options);
+    if (!roll && entry.attack && armor.reason)
+        return cell(armor.reason, "dd-action-row__hit");
     if (roll === undefined) return cell(displayed, "dd-action-row__hit");
 
     const result = createElement("td", "dd-action-row__hit");

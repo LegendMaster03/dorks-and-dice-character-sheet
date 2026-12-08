@@ -104,7 +104,7 @@ internal static class NativeVerifiedTrainingReader
                 resolved["status"]?.GetValue<string>() != "resolved" ||
                 resolved["holdingId"]?.GetValue<string>() != holdingId ||
                 projection["inventory"]?["items"] is not JsonArray items)
-                return new(inputs, null);
+                return new(inputs, armor is null ? null : "unverified-authority:armor-training");
             var item = items.OfType<JsonObject>().SingleOrDefault(value =>
                 value["occurrenceId"]?.GetValue<string>() == holdingId);
             var coverage = item?["equipmentCoverage"] as JsonObject;

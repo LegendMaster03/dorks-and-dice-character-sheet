@@ -1266,6 +1266,8 @@ public static class NativeCharacterPresentationBridge
         var nativeArmor = projection["armorPreview"];
         var nativeShield = projection["shieldPreview"];
         var armorCapability = ReadText(metadata["capabilities"], "verifiedOrdinaryArmorTraining");
+        string? armorAuthorityDiagnostic = null;
+        var independentlyResolvedArmor = false;
         // This is server-owned, revision-bound input assembled from the
         // persisted build, life choices and revalidated Origin, not a browser
         // assertion of the absence of training. Do not sign incomplete sources.
@@ -1281,6 +1283,7 @@ public static class NativeCharacterPresentationBridge
             var authoritative = await NativeVerifiedTrainingReader.ResolveAsync(gateway, build, state, rulesetId,
                 fingerprint, armorOriginRevision, effectiveScores ?? abilities, classEntries, nativeChoices.Ids, cancellationToken, armorPreview,
                 signedArmor ? ordinaryArmorAuthority : null, signedArmor ? decisionPrimary : null);
+            armorAuthorityDiagnostic = authoritative.Diagnostic;
             if (authoritative is { Armor: { } verifiedArmor, ArmorCoverage: { } armorCoverage } &&
                 ReadText(verifiedArmor, "equipmentTypeId") == ReadText(nativeArmor, "equipmentTypeId") &&
                 ReadInt(verifiedArmor, "armorCheckPenalty") == ReadInt(nativeArmor, "armorCheckPenalty") &&
@@ -1295,7 +1298,11 @@ public static class NativeCharacterPresentationBridge
                 foreach (var key in new[] { "status", "proficient", "attackRollAdjustment", "affectedSkillDisadvantage" })
                     refreshed[key] = verifiedArmor[key]?.DeepClone();
                 nativeArmor = refreshed;
+                independentlyResolvedArmor = true;
+                armorAuthorityDiagnostic = null;
             }
+            else
+                armorAuthorityDiagnostic ??= "unverified-authority:armor-training";
         }
         var inventory = inventoryInput is null || state is null ? null :
             NativeInventoryPresentation.Read(projection["inventory"], state.InventoryItemOccurrences, nativeArmor, nativeShield);
@@ -1355,6 +1362,9 @@ public static class NativeCharacterPresentationBridge
         if (manualEquipment) diagnosticCodes.Add("manual-adjudication:equipment");
         if (inventoryInput is not null && inventory is null)
             diagnosticCodes.Add("native-inventory:projection-unavailable");
+        if (armorAuthorityDiagnostic is not null) diagnosticCodes.Add(armorAuthorityDiagnostic);
+        // The owner reply is applied to the worn armor only. Other inventory
+        // and whole-character equipment diagnostics still describe the ordinary projection.
         if (projection["effectiveEquipment"] is JsonObject equipmentProjection &&
             ReadText(equipmentProjection, "coverageScope") != "composed")
             diagnosticCodes.Add("equipment:source-coverage-partial");
@@ -1395,7 +1405,8 @@ public static class NativeCharacterPresentationBridge
         else if (trainingBaseline) diagnosticCodes.Add("baseline:training-composition-pending");
         if (projection["issues"] is JsonArray nativeIssues)
             foreach (var issue in nativeIssues)
-                if (ReadText(issue, "code") is { Length: > 0 } code)
+                if (ReadText(issue, "code") is { Length: > 0 } code &&
+                    !(independentlyResolvedArmor && code == "armor-training-unresolved"))
                     diagnosticCodes.Add("native-projection:" + code);
         var partial = originIntrinsics is { BaseWalkingSpeedFeet: null } ||
             hasCommittedOrigin && (coverage is null || !coverage.AbilityScores ||
