@@ -364,7 +364,16 @@ public sealed record ItemOccurrenceMechanicsPresentationView(
 
 public sealed record InventoryCarryingPresentationView(
     DisplayFieldPresentationView? Carried = null,
-    DisplayFieldPresentationView? Load = null);
+    DisplayFieldPresentationView? Load = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    DisplayFieldPresentationView? Capacity = null,
+    bool EncumbranceEnabled = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? EncumbranceStatus = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    int? SpeedReductionFeet = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<string>? DisadvantagedAbilityIds = null);
 
 public sealed record InventoryOccurrenceSnapshotView(
     Guid Id, string? RuleConceptKey, int Quantity, bool IsCarried,

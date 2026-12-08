@@ -354,6 +354,50 @@ if (typeof(NativeCharacterProjection).GetProperty("ActionProjection") is not nul
     Console.WriteLine("Native action projection reached the active Sheet bridge.");
 }
 
+#if ENCUMBRANCE_PROJECTION
+// Exercise the real wire against the exact encumbrance candidate.
+var loadOrigin = new VerifiedOriginProjectionContext(catalog.RulesetId, catalog.Fingerprint,
+    new VerifiedOriginIntrinsics("humanoid", "medium", 30),
+    CommittedRevision: 1, NumericCoverage: new(true, true, true, true, true, true));
+var loadBuild = build with { MutationRevision = 1 };
+var loadBag = Guid.NewGuid();
+var loadState = state with { CharacterId = build.CharacterId, MutationRevision = 1,
+    InventoryItemOccurrences = [
+        new(loadBag, "item.backpack", now),
+        new(Guid.NewGuid(), "item.backpack", now, Quantity: 30, IsCarried: false, ContainerOccurrenceId: loadBag)],
+    RulesInputs = state.RulesInputs!.Append(new CharacterRulesInputStateView(Guid.NewGuid(),
+        CharacterRulesInputKinds.BooleanFact, NativeInventoryPresentation.EncumbranceOptionKey,
+        null, true, null, now, now)).ToArray() };
+async Task<CharacterMechanicsPresentationView> LoadSheet(CharacterStateView current)
+{
+    var result = await NativeCharacterPresentationBridge.ProjectAsync(gateway, loadBuild, current,
+        CancellationToken.None, hasCommittedOrigin: true, originProjection: loadOrigin,
+        committedOriginRevision: 1, verifiedInputs: new(loadBuild, current, catalog.RulesetId,
+            catalog.Fingerprint, 1, EffectiveAbilityScores: abilities));
+    return result.Mechanics ?? throw new InvalidOperationException("Missing encumbrance presentation.");
+}
+var heavyLoad = await LoadSheet(loadState);
+Ensure(heavyLoad.Inventory?.Carrying is { EncumbranceEnabled: true, EncumbranceStatus: "heavily-encumbered",
+    SpeedReductionFeet: 20 } heavyCarrying && heavyCarrying.Carried?.Value == "155 lb" &&
+    heavyCarrying.Capacity?.Value == "210 lb" &&
+    heavyCarrying.DisadvantagedAbilityIds?.Contains("ability.strength") == true,
+    "Core encumbrance assessment or nested mass did not reach the Sheet.");
+Ensure(heavyLoad.Movement?.Any(m => m.Key == "movement.walk" && m.EffectiveValue is int n && n == 10) == true,
+    "Core walking speed adjustment did not reach the Sheet.");
+var unloaded = await LoadSheet(loadState with { InventoryItemOccurrences = loadState.InventoryItemOccurrences
+    .Select(i => i.Id == loadBag ? i with { IsCarried = false } : i).ToArray() });
+Ensure(unloaded.Inventory?.Carrying is { EncumbranceStatus: "unencumbered" } emptyLoad &&
+    emptyLoad.Carried?.Value == "0 lb" &&
+    unloaded.Movement?.Any(m => m.Key == "movement.walk" && m.EffectiveValue is int n && n == 30) == true,
+    "Stored container did not remove carried load.");
+var off = await LoadSheet(loadState with { RulesInputs = loadState.RulesInputs!
+    .Where(i => i.Key != NativeInventoryPresentation.EncumbranceOptionKey).ToArray() });
+Ensure(off.Inventory?.Carrying?.EncumbranceEnabled == false &&
+    off.Movement?.Any(m => m.Key == "movement.walk" && m.EffectiveValue is int n && n == 30) == true,
+    "Default-disabled encumbrance changed movement.");
+Console.WriteLine("Exact native optional encumbrance and nested inventory contract passed.");
+#endif
+
 #if INVENTORY_PROJECTION
 // Exercise the actual Core request/response wire through the Sheet bridge,
 // not a simulated weight response or UI-only arithmetic.
@@ -1295,6 +1339,8 @@ sealed class RealEngineGateway(NativeCatalogSnapshot catalog) : INativeRulesCore
                 nativeOriginHitPointComposition = typeof(NativeCharacterRequest).GetProperty("OriginHitPointContribution") is not null,
                 inventoryProjection = typeof(NativeCharacterRequest).GetProperty("InventoryOccurrences") is not null
                     ? "occurrence-mass-v1" : null,
+                optionalEncumbrance = typeof(NativeCharacterRequest).GetProperty("Encumbrance") is not null
+                    ? "capacity-load-v1" : null,
                 ordinaryArmorPreview = typeof(NativeCharacterRequest).GetProperty("ArmorPreview") is not null
                     ? (typeof(NativeCharacterRequest).GetProperty("ArmorPreview")!.PropertyType.GetProperty("Fits") is null
                         ? "size-only-v2" : "declared-fit-v1") : null,

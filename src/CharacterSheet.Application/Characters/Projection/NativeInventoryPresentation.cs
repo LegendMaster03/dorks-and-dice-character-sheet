@@ -41,6 +41,13 @@ public static class NativeInventoryPresentation
             : new();
     }
 
+    public const string EncumbranceOptionKey = "native-encumbrance.enabled";
+
+    public sealed record EncumbranceInput(bool Enabled, int? EffectiveCapacitySizeIndex);
+
+    public static EncumbranceInput CreateEncumbranceInput(bool enabled, string? verifiedCapacitySize) =>
+        new(enabled, ReadSizeIndex(verifiedCapacitySize));
+
     private static int? ReadSizeIndex(string? size)
     {
         if (size is null) return null;
@@ -55,7 +62,8 @@ public static class NativeInventoryPresentation
     }
 
     public static InventoryMechanicsPresentationView? Read(JsonNode? node,
-        IReadOnlyList<CharacterInventoryItemOccurrenceView> saved, JsonNode? armorPreview = null, JsonNode? shieldPreview = null)
+        IReadOnlyList<CharacterInventoryItemOccurrenceView> saved, JsonNode? armorPreview = null,
+        JsonNode? shieldPreview = null, JsonNode? encumbrance = null, bool encumbranceEnabled = false)
     {
         if (node is not JsonObject projection || Text(projection, "status") is not ("resolved" or "partial") ||
             projection["items"] is not JsonArray items || items.Count != saved.Count)
@@ -181,11 +189,47 @@ public static class NativeInventoryPresentation
         }
         var total = Decimal(projection, "carriedWeightPounds");
         return new(views,
-            new(new("carried-weight", "Weight carried", total is decimal value ? Weight(value) : "Unavailable"),
-                new("load", "Load", "Load not resolved")),
+            ReadCarrying(total, encumbrance, encumbranceEnabled),
             saved.Select(item => new InventoryOccurrenceSnapshotView(item.Id, item.RuleConceptKey,
                 item.Quantity, item.IsCarried, item.IsEquipped, item.IsAttuned,
                 item.ContainerOccurrenceId, item.ArmorManufacturedSizeIndex, item.ShieldUsableOrdinaryUnmodified)).ToArray());
+    }
+
+    private static InventoryCarryingPresentationView ReadCarrying(decimal? total, JsonNode? node, bool enabled)
+    {
+        var status = node is JsonObject assessment ? Text(assessment, "status") : null;
+        // Never use an assessment from the opposite option state.
+        if (enabled && status is not ("unencumbered" or "encumbered" or "heavily-encumbered" or
+                "assistance-required" or "unresolved" or "invalid-input") ||
+            !enabled && status != "disabled")
+            status = "unavailable";
+        var result = status != "unavailable" ? node as JsonObject : null;
+        decimal? capacity = result is null ? null : Decimal(result, "carryCapacityPounds");
+        int? speed = result?["speedReductionFeet"] is JsonValue speedValue &&
+            speedValue.TryGetValue<int>(out var amount) && amount >= 0 ? amount : null;
+        var disadvantaged = result?["disadvantagedAbilityIds"] is JsonArray abilities
+            ? abilities.OfType<JsonValue>().Select(x => x.TryGetValue<string>(out var id) ? id : null)
+                .Where(x => x is not null).Select(x => x!).Distinct(StringComparer.Ordinal).ToArray()
+            : Array.Empty<string>();
+        // Validate the assessment's shape, without reimplementing its thresholds.
+        if (enabled && status is ("unencumbered" or "encumbered" or "heavily-encumbered") &&
+            (total is null || capacity is null || speed is null ||
+             status == "heavily-encumbered" && disadvantaged.Length == 0))
+            status = "unresolved";
+        if (!enabled || status != "heavily-encumbered") disadvantaged = [];
+        if (status is "unresolved" or "invalid-input" or "unavailable" or "assistance-required") speed = null;
+        var label = !enabled ? "Encumbrance disabled" : status switch
+        {
+            "unencumbered" => "Unencumbered",
+            "encumbered" => "Encumbered",
+            "heavily-encumbered" => "Heavily encumbered",
+            "assistance-required" => "Above carrying capacity — assistance required",
+            _ => "Load not resolved"
+        };
+        return new(new("carried-weight", "Weight carried", total is decimal value ? Weight(value) : "Unavailable"),
+            new("load", "Load", label),
+            capacity is decimal pounds ? new("carrying-capacity", "Carrying capacity", Weight(pounds)) : null,
+            enabled, status, speed, disadvantaged);
     }
 
     private sealed record Coverage(bool? Proficient, SourceAttributionPresentationView[] Sources);

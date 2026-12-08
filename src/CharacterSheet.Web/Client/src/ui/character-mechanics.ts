@@ -219,9 +219,16 @@ export interface ItemOccurrenceMechanicsView {
     sourceAttributions?: readonly SourceAttributionView[];
 }
 
+export const ENCUMBRANCE_OPTION_KEY = "native-encumbrance.enabled";
+
 export interface CarryingLoadView {
     carried?: DisplayFieldView;
     load?: DisplayFieldView;
+    capacity?: DisplayFieldView;
+    encumbranceEnabled?: boolean;
+    encumbranceStatus?: string;
+    speedReductionFeet?: number;
+    disadvantagedAbilityIds?: readonly string[];
     thresholds?: readonly DisplayFieldView[];
     sourceAttributions?: readonly SourceAttributionView[];
 }
@@ -284,6 +291,24 @@ export interface InventoryMechanicsView {
     components?: readonly ComponentMaterialView[];
     procedures?: readonly CharacterProcedureView[];
     crafting?: readonly CraftingProcedureView[];
+}
+
+/** The native payload is valid only for the exact saved inventory occurrences. */
+export function inventorySnapshotMatches(
+    mechanics: InventoryMechanicsView | undefined,
+    occurrences: NonNullable<InventoryMechanicsView["snapshot"]>
+): boolean {
+    if (!mechanics?.snapshot) return false;
+    const previous = new Map(mechanics.snapshot.map(item => [item.id, item]));
+    return previous.size === occurrences.length && occurrences.every(item => {
+        const saved = previous.get(item.id);
+        return saved !== undefined && saved.ruleConceptKey === item.ruleConceptKey &&
+            saved.quantity === item.quantity && saved.isCarried === item.isCarried &&
+            saved.isEquipped === item.isEquipped && saved.isAttuned === item.isAttuned &&
+            (saved.containerOccurrenceId ?? null) === (item.containerOccurrenceId ?? null) &&
+            (saved.armorManufacturedSizeIndex ?? null) === (item.armorManufacturedSizeIndex ?? null) &&
+            (saved.shieldUsableOrdinaryUnmodified ?? null) === (item.shieldUsableOrdinaryUnmodified ?? null);
+    });
 }
 
 export interface CharacterFeatureView {

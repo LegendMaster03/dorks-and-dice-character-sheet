@@ -5,6 +5,7 @@ import { renderCharacterWorkspace } from "../.test-dist/ui/sheet.js";
 import { filterAcquisitionCandidates } from "../.test-dist/features/spells/verified-magic-access.js";
 import { renderInnateLedger } from "../.test-dist/features/spells/innate-ledger.js";
 import { ordinaryCheckTargets, renderContextualCheck, taskCheckEntries } from "../.test-dist/features/checks/ordinary-checks.js";
+import { inventorySnapshotMatches } from "../.test-dist/ui/character-mechanics.js";
 
 class FakeStyle {
     values = new Map();
@@ -2776,4 +2777,34 @@ test("Innate grants share ordinary spell-level groups without combining independ
     assert.equal(byAttribute(byAttribute(rendered, "data-spell-group", "unclassified")[0],
         "data-innate-spell-key", "innate.unknown").length, 1);
     assert.ok(targets.has("innate.one") && targets.has("innate.two"));
+});
+
+
+test("encumbrance check grants use the Core-supplied ability identities and block unresolved load", () => {
+    const mechanics = {
+        savingThrows: [
+            { key: "save.fortitude", label: "Fortitude", effectiveValue: 2, governingAbility: "constitution" },
+            { key: "save.will", label: "Will", effectiveValue: 3, governingAbility: "wisdom" }
+        ],
+        inventory: { carrying: { encumbranceEnabled: true, encumbranceStatus: "heavily-encumbered",
+            disadvantagedAbilityIds: ["ability.strength", "ability.dexterity", "ability.constitution"] } }
+    };
+    const [fortitude, will] = ordinaryCheckTargets(mechanics);
+    assert.equal(fortitude.encumbranceDisadvantage, true);
+    assert.equal(will.encumbranceDisadvantage, undefined);
+    mechanics.inventory.carrying.encumbranceStatus = "unresolved";
+    assert.ok(ordinaryCheckTargets(mechanics).every(target => target.encumbranceRollBlock));
+    mechanics.inventory.carrying.encumbranceEnabled = false;
+    assert.ok(ordinaryCheckTargets(mechanics).every(target => target.encumbranceDisadvantage === undefined &&
+        target.encumbranceRollBlock === undefined));
+});
+
+ test("inventory snapshot comparison rejects changed quantities or carriage", () => {
+    const item = { id: "bag", ruleConceptKey: "item.backpack", quantity: 1, isCarried: true,
+        isEquipped: false, isAttuned: false, containerOccurrenceId: null };
+    const mechanics = { snapshot: [item] };
+    assert.equal(inventorySnapshotMatches(mechanics, [item]), true);
+    assert.equal(inventorySnapshotMatches(mechanics, [{ ...item, quantity: 2 }]), false);
+    assert.equal(inventorySnapshotMatches(mechanics, [{ ...item, isCarried: false }]), false);
+    assert.equal(inventorySnapshotMatches(undefined, [item]), false);
 });

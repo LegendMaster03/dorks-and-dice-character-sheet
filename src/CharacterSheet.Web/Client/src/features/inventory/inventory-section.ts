@@ -10,6 +10,8 @@ import type {
 } from "../../character-state-api.js";
 import {
     findItemOccurrenceMechanics,
+    ENCUMBRANCE_OPTION_KEY,
+    inventorySnapshotMatches,
     type InventoryMechanicsView,
     type MechanicalScalar
 } from "../../ui/character-mechanics.js";
@@ -51,34 +53,57 @@ export function renderInventorySection(
     const editable = !readOnly && !routine.state.readOnly;
     if (routine.mutationError !== undefined &&
         (routine.mutationErrorKind?.startsWith("inventory-") === true ||
-            routine.mutationErrorKind?.startsWith("currency-") === true)) {
+            routine.mutationErrorKind?.startsWith("currency-") === true ||
+            routine.mutationErrorKind === "rules-input-update")) {
         content.append(createInlineState(routine.mutationError, "error"));
     }
 
     const occurrences = routine.state.inventoryItemOccurrences;
+    const encumbranceEnabled = routine.state.rulesInputs?.some(input =>
+        input.kind === "booleanFact" && input.key === ENCUMBRANCE_OPTION_KEY && input.booleanValue === true) === true;
+    if (mechanics?.carrying?.encumbranceEnabled !== undefined &&
+        mechanics.carrying.encumbranceEnabled !== encumbranceEnabled) mechanics = undefined;
     const wearerSizeIndex = sizeIndex(wearerSize);
     // The presentation request may still be refreshing after a successful
     // inventory mutation. Do not attach its previous total to new quantities.
-    if (mechanics?.snapshot !== undefined) {
-        const previous = new Map(mechanics.snapshot.map(item => [item.id, item]));
-        if (previous.size !== occurrences.length || occurrences.some(item => {
-            const saved = previous.get(item.id);
-            return saved === undefined || saved.ruleConceptKey !== item.ruleConceptKey ||
-                saved.quantity !== item.quantity || saved.isCarried !== item.isCarried ||
-                saved.isEquipped !== item.isEquipped || saved.isAttuned !== item.isAttuned ||
-                (saved.containerOccurrenceId ?? null) !== (item.containerOccurrenceId ?? null) ||
-                (saved.armorManufacturedSizeIndex ?? null) !== (item.armorManufacturedSizeIndex ?? null) ||
-                (saved.shieldUsableOrdinaryUnmodified ?? null) !== (item.shieldUsableOrdinaryUnmodified ?? null);
-        })) mechanics = undefined;
-    }
+    if (mechanics?.snapshot !== undefined && !inventorySnapshotMatches(mechanics, occurrences))
+        mechanics = undefined;
     const workspace = toolbarHost?.parentElement ?? content;
     workspace.setAttribute("data-inventory-character", routine.state.characterId);
     const overview = createElement("div", "dd-inventory-overview");
     const load = createElement("div", "dd-inventory-overview__load");
     load.append(createElement("span", "dd-inventory-caption", "Weight carried"),
         createElement("strong", "dd-inventory-overview__weight", mechanics?.carrying?.carried?.value ?? "Unavailable"),
-        createElement("span", "dd-inventory-caption", mechanics?.carrying?.load?.value ?? "Load not resolved"),
+        createElement("span", "dd-inventory-caption", mechanics?.carrying?.load?.value ?? (encumbranceEnabled ? "Load not resolved" : "Encumbrance disabled")),
         ...(mechanics?.snapshot !== undefined ? [createElement("span", "dd-inventory-caption", "Currency weight excluded")] : []));
+    const carrying = mechanics?.carrying;
+    if (carrying?.capacity)
+        load.append(createElement("span", "dd-inventory-caption", "Capacity: " + carrying.capacity.value));
+    if (encumbranceEnabled && (carrying?.speedReductionFeet ?? 0) > 0)
+        load.append(createElement("span", "dd-inventory-caption", "Speed −" + carrying!.speedReductionFeet + " ft"));
+    if (encumbranceEnabled && carrying?.disadvantagedAbilityIds?.length)
+        load.append(createElement("span", "dd-inventory-caption", "Disadvantage on applicable physical rolls"));
+    const option = createElement("label", "dd-inventory-caption");
+    const checkbox = createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = encumbranceEnabled;
+    checkbox.disabled = !editable || pending || handlers.setEncumbranceEnabled === undefined;
+    checkbox.setAttribute("data-encumbrance-toggle", "true");
+    checkbox.addEventListener("change", () => {
+        const next = checkbox.checked;
+        checkbox.disabled = true;
+        const save = handlers.setEncumbranceEnabled;
+        if (!save) return;
+        void save(next).then(saved => {
+            if (!saved) checkbox.checked = encumbranceEnabled;
+        }).catch(() => {
+            checkbox.checked = encumbranceEnabled;
+        }).finally(() => {
+            checkbox.disabled = !editable;
+        });
+    });
+    option.append(checkbox, createElement("span", "", "Use optional encumbrance"));
+    load.append(option);
     const balances = routine.state.currencyBalances ?? [];
     const currency = renderCurrencyBalances(routine, editable, pending, handlers);
     const currencyButton = inventoryDisclosureButton("inventory-currency", "Currency", currency);
