@@ -90,6 +90,24 @@ public static class NativeInventoryPresentation
                 facts.Add(new("item-type", "Item category", Text(item, "inventoryCategory")!));
             if (item["requiresAttunement"] is JsonValue attunement && attunement.TryGetValue<bool>(out var required))
                 facts.Add(new("requires-attunement", "Requires attunement", required ? "Yes" : "No"));
+            if (Text(item, "inventoryCategory") == "armor" && item["armorHandlingReference"] is JsonObject handling)
+            {
+                AddDuration("donning", "armor-donning", "Donning (reference)");
+                AddDuration("assistedDonning", "armor-assisted-donning", "Assisted donning (reference)");
+                AddDuration("removal", "armor-removal", "Removal (reference)");
+                AddDuration("assistedRemoval", "armor-assisted-removal", "Assisted removal (reference)");
+
+                void AddDuration(string property, string key, string label)
+                {
+                    if (handling[property] is not JsonObject duration ||
+                        duration["value"] is not JsonValue number || !number.TryGetValue<int>(out var value) ||
+                        value <= 0 || Text(duration, "unit") is not ("minute" or "second" or "action"))
+                        return;
+                    var unit = Text(duration, "unit")!;
+                    facts.Add(new(key, label, value.ToString(CultureInfo.InvariantCulture) + " " + unit +
+                        (value == 1 ? "" : "s")));
+                }
+            }
             if (occurrence.IsEquipped && Text(item, "inventoryCategory") == "armor" &&
                 armorPreview is JsonObject armor)
             {

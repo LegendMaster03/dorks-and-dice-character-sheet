@@ -39,6 +39,23 @@ public sealed class NativeInventoryPresentationTests
     }
 
     [Fact]
+    public void ArmorHandlingFactsAreDisplayedBeforeEquipping()
+    {
+        var node = Result();
+        var item = node["items"]![0]!.AsObject();
+        item["inventoryCategory"] = "armor";
+        item["equipmentCategory"] = "armor";
+        item["equipmentTypeId"] = "equipment.armor.chain-mail";
+        item["armorHandlingReference"] = JsonNode.Parse("""
+            {"donning":{"value":4,"unit":"minute"},"assistedDonning":{"value":120,"unit":"second"},
+             "removal":{"value":1,"unit":"minute"},"assistedRemoval":{"value":30,"unit":"second"}}
+            """);
+        var facts = Assert.Single(NativeInventoryPresentation.Read(node, [Item])!.ItemOccurrences!).Facts!;
+        Assert.Contains(facts, fact => fact.Key == "armor-donning" && fact.Value == "4 minutes");
+        Assert.Contains(facts, fact => fact.Key == "armor-assisted-removal" && fact.Value == "30 seconds");
+    }
+
+    [Fact]
     public void NativeWeightAndTypeAreDisplayedWithoutSheetArithmetic()
     {
         var result = NativeInventoryPresentation.Read(Result(), [Item]);

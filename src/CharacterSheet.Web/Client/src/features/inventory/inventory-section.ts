@@ -184,6 +184,11 @@ export function renderInventorySection(
                 toggle.setAttribute("aria-label", `Equipped: ${label}`);
                 toggle.addEventListener("change", () => {
                     if (pending || toggle.disabled) return;
+                    if (armor && toggle.checked !== occurrence.isEquipped &&
+                        !confirmArmorCompletion(toggle.checked, metadata)) {
+                        toggle.checked = occurrence.isEquipped;
+                        return;
+                    }
                     handlers.updateInventoryItem(occurrence.id, {
                         quantity: occurrence.quantity, isCarried: occurrence.isCarried,
                         isEquipped: toggle.checked, isAttuned: occurrence.isAttuned,
@@ -287,6 +292,19 @@ function isEquipment(occurrence: CharacterInventoryItemOccurrenceResponse,
     const type = (itemFact(metadata, "item-type") ?? "").toLowerCase();
     const category = (itemFact(metadata, "equipment-category") ?? "").toLowerCase();
     return ["armor", "shield", "weapon"].some(key => type === key || category === key);
+}
+
+// The Sheet is a manual character state editor, not an encounter clock.
+// Never present this confirmation as settled Action or work evidence.
+function confirmArmorCompletion(equipped: boolean,
+    metadata: ReturnType<typeof findItemOccurrenceMechanics>): boolean {
+    const operation = equipped ? "donning" : "removal";
+    const duration = itemFact(metadata, equipped ? "armor-donning" : "armor-removal");
+    const assisted = itemFact(metadata, equipped ? "armor-assisted-donning" : "armor-assisted-removal");
+    const reference = duration ? " Ordinary reference: " + duration +
+        (assisted ? "; assisted: " + assisted : "") + "." : " Consult the applicable armor duration.";
+    return window.confirm("Confirm " + operation + " has been completed in game." + reference +
+        " This records manual equipment state; it does not spend Actions or advance game time.");
 }
 
 function isShieldItem(occurrence: CharacterInventoryItemOccurrenceResponse,
@@ -624,6 +642,7 @@ function renderOccurrenceStateEditor(
                         ? "This item does not require attunement." : "";
             quantity.setCustomValidity(invalid);
             if (invalid) { quantity.reportValidity(); return; }
+            if (armor && equippedNow !== occurrence.isEquipped && !confirmArmorCompletion(equippedNow, metadata)) return;
             const input: CharacterInventoryItemOccurrenceStateInput = {
                 quantity: parsed,
                 isCarried: carried.input.checked,

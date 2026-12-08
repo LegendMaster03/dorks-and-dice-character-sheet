@@ -2414,6 +2414,14 @@ test("compact inventory groups occurrences, filters known equipment, and preserv
     assert.equal(byAttribute(row("armor"), "popover", "auto").length, 1);
     assert.equal(byAttribute(row("armor"), "popovertarget", "inventory-item-armor").length, 2);
     const toggle = byClass(row("armor"), "dd-inventory-equip-toggle")[0];
+    const priorConfirm = window.confirm;
+    try {
+        window.confirm = message => { assert.match(message, /Confirm donning has been completed in game/); return false; };
+        toggle.checked = true;
+        toggle.dispatchEvent({ type: "change" });
+        assert.equal(toggle.checked, false);
+        assert.equal(saved.length, 0);
+    } finally { window.confirm = priorConfirm; }
     toggle.checked = true;
     toggle.dispatchEvent({ type: "change" });
     assert.deepEqual(saved, [["armor", { quantity: 1, isCarried: true, isEquipped: true, isAttuned: false, containerOccurrenceId: null,
