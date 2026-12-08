@@ -206,12 +206,12 @@ def run_browser():
                     result = request(page, label + "-add-" + key, inventory_url, "POST", {"conceptKey": key})
                     return next(i["id"] for i in result["inventoryItemOccurrences"]
                                 if i["ruleConceptKey"] == key)
-                def equip(item, enabled, armor=False, fits=True):
+                def equip(item, enabled, armor=False, fits=True, expected=200):
                     data = {"quantity": 1, "isCarried": True, "isEquipped": enabled,
                             "isAttuned": False, "containerOccurrenceId": None}
                     if armor:
                         data.update(armorManufacturedSizeIndex=0, armorFits=fits, armorOrdinaryUnmodified=True)
-                    request(page, label + "-equip-" + item, inventory_url + "/" + item, "PUT", data)
+                    request(page, label + "-equip-" + item, inventory_url + "/" + item, "PUT", data, expected=expected)
                 club = add_item("baseitem.club")
                 sword = add_item("baseitem.longsword")
                 mail = add_item("baseitem.chain-mail")
@@ -271,11 +271,11 @@ def run_browser():
                 after = request(page, label + "-after-rolls", api + "/state")
                 after_revision = request(page, label + "-after-rolls-access", api + "/state/magic/access")["revision"]
                 event(label + "-ordinary-rolls-no-mutation", before == after and before_revision == after_revision)
-                equip(plate, True, armor=True, fits=False)
-                mechanics = request(page, label + "-invalid-fit", api + "/presentation")["mechanics"]
-                event(label + "-invalid-fit-withholds-accuracy", all(
-                    (a.get("ordinaryAccuracy") or {}).get("status") != "resolved"
-                    for a in mechanics["actions"] if a.get("sourceOccurrenceId")))
+                # Persisted inventory rejects invalid fit, rather than saving
+                # the impossible state. The Core contract probe separately
+                # covers unresolved projection for a supplied invalid fit.
+                equip(plate, True, armor=True, fits=False, expected=400)
+                verify_accuracy("rejected-invalid-fit", -3)
                 equip(plate, False, armor=True)
                 verify_accuracy("removed", 0)
                 page.reload()
