@@ -638,6 +638,64 @@ Ensure(grappledSheet.Status == "partial" &&
     "Character Sheet must show Core-computed Grappled movement 0 while retaining native Orc base speed 30.");
 
 
+#if ARMOR_PROJECTION
+// Same Character Sheet bridge, real published catalog, real Core calculation.
+// The fixture supplies already-verified primary/Origin facts, not browser authority.
+var armorOrigin = new VerifiedOriginProjectionContext(catalog.RulesetId, catalog.Fingerprint,
+    new VerifiedOriginIntrinsics(orcIntrinsics.CreatureType.Value, "medium", 30),
+    CommittedRevision: 1, NumericCoverage: new(true, true, true, true, true, true));
+var armorId = Guid.NewGuid();
+var heavyShieldId = Guid.NewGuid();
+var armorBaselineState = state with { CharacterId = build.CharacterId, InventoryItemOccurrences = [
+    new(armorId, "baseitem.chain-mail", now, ArmorManufacturedSizeIndex: 0, ArmorFits: true, ArmorOrdinaryUnmodified: true),
+    new(heavyShieldId, "baseitem.heavy-shield", now, ShieldUsableOrdinaryUnmodified: true)
+] };
+async Task<CharacterMechanicsPresentationView> ArmorSheet(CharacterStateView current)
+{
+    var result = await NativeCharacterPresentationBridge.ProjectAsync(gateway, build, current,
+        CancellationToken.None, hasCommittedOrigin: true, originProjection: armorOrigin,
+        committedOriginRevision: 1, verifiedInputs: new(build, current, catalog.RulesetId,
+            catalog.Fingerprint, 1, DefenseContributions: new Dictionary<string, int> { ["size"] = 0 },
+            EffectiveAbilityScores: abilities));
+    return result.Mechanics ?? throw new InvalidOperationException("Armor projection absent: " + result.Status);
+}
+int Defense(CharacterMechanicsPresentationView mechanics, string key) =>
+    (int)mechanics.Defenses!.Single(d => d.Key == key).EffectiveValue;
+var naked = await ArmorSheet(armorBaselineState);
+var equippedArmorState = armorBaselineState with { InventoryItemOccurrences = armorBaselineState.InventoryItemOccurrences
+    .Select(i => i.Id == armorId ? i with { IsEquipped = true } : i).ToArray() };
+var mailSheet = await ArmorSheet(equippedArmorState);
+foreach (var (key, delta) in new[] { ("ac.base", 0), ("ac.normal", 4), ("ac.flat-footed", 6),
+    ("ac.touch", -2), ("ac.touch-flat-footed", -2) })
+    Ensure(Defense(mailSheet, key) == Defense(naked, key) + delta, "Sheet armor AC delta: " + key);
+var bothState = equippedArmorState with { InventoryItemOccurrences = equippedArmorState.InventoryItemOccurrences
+    .Select(i => i.Id == heavyShieldId ? i with { IsEquipped = true } : i).ToArray() };
+var both = await ArmorSheet(bothState);
+foreach (var (key, delta) in new[] { ("ac.base", 0), ("ac.normal", 7), ("ac.flat-footed", 9),
+    ("ac.touch", -2), ("ac.touch-flat-footed", -2) })
+    Ensure(Defense(both, key) == Defense(naked, key) + delta, "Sheet combined AC delta: " + key);
+Ensure(both.Movement?.Any(m => m.Key == "movement.walk" && m.EffectiveValue is int feet && feet == 20) == true,
+    "Combined movement adjustment did not reach Sheet.");
+Ensure(both.Inventory?.ItemOccurrences?.Single(i => i.OccurrenceId == armorId).Facts?
+    .Any(f => f.Key == "armor-check-penalty" && f.Value == "-3") == true,
+    "Authored ACP did not reach Sheet.");
+Ensure(naked.Inventory?.ItemOccurrences?.Single(i => i.OccurrenceId == armorId).Facts?
+    .Any(f => f.Key == "armor-donning" && f.Value == "4 minutes") == true,
+    "Reference duration missing before donning.");
+Ensure(both.Inventory?.ItemOccurrences?.Single(i => i.OccurrenceId == heavyShieldId).Facts?
+    .Any(f => f.Key == "shield-contribution" && f.Value == "+3") == true,
+    "Shield contribution did not reach Sheet.");
+var removedArmor = await ArmorSheet(armorBaselineState);
+Ensure(Defense(removedArmor, "ac.normal") == Defense(naked, "ac.normal"),
+    "Removal failed to restore base defense projection.");
+var invalidFit = await ArmorSheet(bothState with { InventoryItemOccurrences = bothState.InventoryItemOccurrences
+    .Select(i => i.Id == armorId ? i with { ArmorManufacturedSizeIndex = 2 } : i).ToArray() });
+Ensure(invalidFit.Defenses?.Any(d => d.Key == "ac.normal") != true &&
+    Defense(invalidFit, "ac.base") == Defense(naked, "ac.base"),
+    "Invalid armor fit must withhold derived AC without losing intrinsic Base AC.");
+Console.WriteLine("PASS exact ordinary armor + shield Sheet bridge, handling references, removal and invalid fit");
+#endif
+
 // Human's mandatory native Origin choices are not invented or bypassed. A
 // profile object in an incomplete result is not an authorized active Origin.
 var humanOrigin = new NativeOriginConstructionEngine(catalog).Evaluate(
@@ -1037,6 +1095,10 @@ sealed class RealEngineGateway(NativeCatalogSnapshot catalog) : INativeRulesCore
                 nativeOriginHitPointComposition = typeof(NativeCharacterRequest).GetProperty("OriginHitPointContribution") is not null,
                 inventoryProjection = typeof(NativeCharacterRequest).GetProperty("InventoryOccurrences") is not null
                     ? "occurrence-mass-v1" : null,
+                ordinaryArmorPreview = typeof(NativeCharacterRequest).GetProperty("ArmorPreview") is not null
+                    ? "declared-fit-v1" : null,
+                ordinaryShieldPreview = typeof(NativeCharacterRequest).GetProperty("ShieldPreview") is not null
+                    ? "declared-single-shield-v1" : null,
 #if MAGIC_SHARED_FOUNDATION
                 spellcastingPreview = "read-only-source-scoped-subset"
 #else

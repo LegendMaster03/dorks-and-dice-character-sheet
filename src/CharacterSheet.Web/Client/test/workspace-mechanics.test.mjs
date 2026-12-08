@@ -2385,7 +2385,9 @@ test("compact inventory groups occurrences, filters known equipment, and preserv
         isEquipped: false, isAttuned: false, containerOccurrenceId: null, ...extra
     });
     const items = [
-        occurrence("armor", "Armor"),
+        occurrence("armor", "Armor", { ruleConceptKey: "baseitem.chain-mail", customName: null,
+            armorManufacturedSizeIndex: 0, armorFits: true, armorOrdinaryUnmodified: true }),
+        occurrence("unfitted", "Unfitted armor", { ruleConceptKey: "baseitem.leather-armor", customName: null }),
         occurrence("stack", "Stack of swords", { quantity: 2 }),
         occurrence("bag", "Bag"),
         occurrence("rope", "Rope", { containerOccurrenceId: "bag" }),
@@ -2394,8 +2396,9 @@ test("compact inventory groups occurrences, filters known equipment, and preserv
     ];
     const saved = [];
     const data = { inventory: { itemOccurrences: [
-        { occurrenceId: "armor", facts: [{ key: "armor-role", label: "Armor Role", value: "armor" },
+        { occurrenceId: "armor", facts: [{ key: "equipment-category", label: "Equipment category", value: "armor" },
             { key: "weight", label: "Weight", value: "10 lb." }] },
+        { occurrenceId: "unfitted", facts: [{ key: "equipment-category", label: "Equipment category", value: "armor" }] },
         { occurrenceId: "stack", facts: [{ key: "equipment-category", label: "Equipment category", value: "weapon" }] }
     ] } };
     const rendered = renderCharacterWorkspace(character, builder, routine(items, {}, false),
@@ -2411,9 +2414,23 @@ test("compact inventory groups occurrences, filters known equipment, and preserv
     assert.equal(byAttribute(row("armor"), "popover", "auto").length, 1);
     assert.equal(byAttribute(row("armor"), "popovertarget", "inventory-item-armor").length, 2);
     const toggle = byClass(row("armor"), "dd-inventory-equip-toggle")[0];
+    const priorConfirm = window.confirm;
+    try {
+        window.confirm = message => { assert.match(message, /Confirm donning has been completed in game/); return false; };
+        toggle.checked = true;
+        toggle.dispatchEvent({ type: "change" });
+        assert.equal(toggle.checked, false);
+        assert.equal(saved.length, 0);
+    } finally { window.confirm = priorConfirm; }
     toggle.checked = true;
     toggle.dispatchEvent({ type: "change" });
-    assert.deepEqual(saved, [["armor", { quantity: 1, isCarried: true, isEquipped: true, isAttuned: false, containerOccurrenceId: null }]]);
+    assert.deepEqual(saved, [["armor", { quantity: 1, isCarried: true, isEquipped: true, isAttuned: false, containerOccurrenceId: null,
+        armorManufacturedSizeIndex: 0, armorFits: true, armorOrdinaryUnmodified: true }]]);
+    const unfittedToggle = byClass(row("unfitted"), "dd-inventory-equip-toggle")[0];
+    assert.equal(unfittedToggle.disabled, true);
+    unfittedToggle.checked = true;
+    unfittedToggle.dispatchEvent({ type: "change" });
+    assert.equal(saved.length, 1);
     const stackToggle = byClass(row("stack"), "dd-inventory-equip-toggle")[0];
     assert.equal(stackToggle.disabled, true);
     stackToggle.checked = true;

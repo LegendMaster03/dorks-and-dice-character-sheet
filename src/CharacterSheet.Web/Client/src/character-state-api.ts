@@ -59,6 +59,10 @@ export interface CharacterInventoryItemOccurrenceResponse {
     isAttuned: boolean;
     containerOccurrenceId: string | null;
     updatedAt: string;
+    armorManufacturedSizeIndex?: number | null;
+    armorFits?: boolean | null;
+    armorOrdinaryUnmodified?: boolean | null;
+    shieldUsableOrdinaryUnmodified?: boolean | null;
 }
 
 export interface CharacterInventoryItemOccurrenceStateInput {
@@ -67,6 +71,10 @@ export interface CharacterInventoryItemOccurrenceStateInput {
     isEquipped: boolean;
     isAttuned: boolean;
     containerOccurrenceId?: string | null;
+    armorManufacturedSizeIndex?: number | null;
+    armorFits?: boolean | null;
+    armorOrdinaryUnmodified?: boolean | null;
+    shieldUsableOrdinaryUnmodified?: boolean | null;
 }
 
 export interface CharacterInventoryConsumptionInput {

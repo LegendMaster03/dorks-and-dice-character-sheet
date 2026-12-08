@@ -155,6 +155,18 @@ partial class CharacterSheetDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("CharacterSheet.Domain.Characters.CharacterInventoryItemOccurrence", b =>
         {
+            b.Property<int?>("ArmorManufacturedSizeIndex")
+                .HasColumnType("integer");
+
+            b.Property<bool?>("ArmorFits")
+                .HasColumnType("boolean");
+
+            b.Property<bool?>("ArmorOrdinaryUnmodified")
+                .HasColumnType("boolean");
+
+            b.Property<bool?>("ShieldUsableOrdinaryUnmodified")
+                .HasColumnType("boolean");
+
             b.Property<Guid>("Id")
                 .HasColumnType("uuid");
 

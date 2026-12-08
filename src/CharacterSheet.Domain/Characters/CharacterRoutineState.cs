@@ -81,6 +81,13 @@ public sealed class CharacterInventoryItemOccurrence
 
     public Guid? ContainerOccurrenceId { get; private set; }
 
+    // Actual manufactured size and wearer-specific owner declarations; not
+    // verified fit or a grant of armor mechanics.
+    public int? ArmorManufacturedSizeIndex { get; private set; }
+    public bool? ArmorFits { get; private set; }
+    public bool? ArmorOrdinaryUnmodified { get; private set; }
+    public bool? ShieldUsableOrdinaryUnmodified { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public DateTimeOffset UpdatedAt { get; private set; }
@@ -113,6 +120,31 @@ public sealed class CharacterInventoryItemOccurrence
         {
             UpdatedAt = changedAt;
         }
+    }
+
+    internal void ReplaceShieldDeclaration(bool? usableOrdinaryUnmodified)
+    {
+        if (usableOrdinaryUnmodified is not null &&
+            (RuleConceptKey is null || Quantity != 1 || ArmorManufacturedSizeIndex is not null))
+            throw new ArgumentException("Shield usability requires one linked shield occurrence without an armor fit declaration.");
+        ShieldUsableOrdinaryUnmodified = usableOrdinaryUnmodified;
+    }
+
+    internal void ReplaceArmorFit(int? manufacturedSizeIndex, bool? fits, bool? ordinaryUnmodified)
+    {
+        if (manufacturedSizeIndex is null && fits is null && ordinaryUnmodified is null)
+        {
+            ArmorManufacturedSizeIndex = null;
+            ArmorFits = null;
+            ArmorOrdinaryUnmodified = null;
+            return;
+        }
+        if (RuleConceptKey is null || Quantity != 1 || manufacturedSizeIndex is null ||
+            fits is null || ordinaryUnmodified is null)
+            throw new ArgumentException("Armor fit requires one linked item and a complete size, fit and composition declaration.");
+        ArmorManufacturedSizeIndex = manufacturedSizeIndex;
+        ArmorFits = fits;
+        ArmorOrdinaryUnmodified = ordinaryUnmodified;
     }
 
     private static string RequireCustomName(string value)

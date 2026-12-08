@@ -593,11 +593,21 @@ public static class NativeCharacterPresentationBridge
             ReadText(metadata["capabilities"], "inventoryProjection") == "occurrence-mass-v1"
                 ? NativeInventoryPresentation.CreateInput(state.InventoryItemOccurrences)
                 : null;
+        var armorPreview = inventoryInput is not null && state is not null &&
+            ReadText(metadata["capabilities"], "ordinaryArmorPreview") == "declared-fit-v1"
+                ? NativeInventoryPresentation.CreateArmorPreview(state.InventoryItemOccurrences, originIntrinsics?.Size)
+                : null;
+        var shieldPreview = inventoryInput is not null && state is not null &&
+            ReadText(metadata["capabilities"], "ordinaryShieldPreview") == "declared-single-shield-v1"
+                ? NativeInventoryPresentation.CreateShieldPreview(state.InventoryItemOccurrences)
+                : null;
         var request = JsonSerializer.SerializeToElement(new
         {
             rulesetId,
             fingerprint,
             inventoryOccurrences = inventoryInput,
+            armorPreview,
+            shieldPreview,
             classEquipmentSelections = NativeEquipmentChoicePresentation.ReadSelections(state),
             equipmentDuplicateSelections = NativeEquipmentChoicePresentation.ReadDuplicateSelections(state),
             savedLifeExperiences = savedSourceResult is null ? null :
@@ -1252,8 +1262,20 @@ public static class NativeCharacterPresentationBridge
         var lifeFeatures = ReadLifeFeatures(savedSourceResult);
         var establishedFeatures = classFeatures is null && lifeFeatures is null
             ? null : (classFeatures ?? []).Concat(lifeFeatures ?? []).ToArray();
+        var nativeArmor = projection["armorPreview"];
+        var nativeShield = projection["shieldPreview"];
         var inventory = inventoryInput is null || state is null ? null :
-            NativeInventoryPresentation.Read(projection["inventory"], state.InventoryItemOccurrences);
+            NativeInventoryPresentation.Read(projection["inventory"], state.InventoryItemOccurrences, nativeArmor, nativeShield);
+        var projectedEquipment = new HashSet<Guid>();
+        if (armorPreview is not null && ReadText(nativeArmor, "status") is "resolved" or "training-unresolved" &&
+            Guid.TryParseExact(ReadText(nativeArmor, "holdingId"), "D", out var projectedArmor))
+            projectedEquipment.Add(projectedArmor);
+        if (shieldPreview is not null && ReadText(nativeShield, "status") == "resolved" &&
+            Guid.TryParseExact(ReadText(nativeShield, "holdingId"), "D", out var projectedShield))
+            projectedEquipment.Add(projectedShield);
+        if (state is not null)
+            manualEquipment = state.InventoryItemOccurrences.Any(item =>
+                item.IsAttuned || item.IsEquipped && !projectedEquipment.Contains(item.Id));
         var actions = NativeActionPresentation.Read(projection["actionProjection"], classFeatures, inventory);
         var mechanics = new CharacterMechanicsPresentationView(
             Actions: actions?.Actions,

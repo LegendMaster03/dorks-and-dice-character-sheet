@@ -10,6 +10,77 @@ public sealed class NativeInventoryPresentationTests
         new(Id, "baseitem.longsword", DateTimeOffset.UnixEpoch, Quantity: 2);
 
     [Fact]
+    public void ArmorPreviewSendsSavedFitAndVerifiedWearerSizeWithoutStatistics()
+    {
+        var armor = Item with { RuleConceptKey = "baseitem.chain-mail", Quantity = 1, IsEquipped = true,
+            ArmorManufacturedSizeIndex = 1, ArmorFits = true, ArmorOrdinaryUnmodified = true };
+        var declaration = NativeInventoryPresentation.CreateArmorPreview([armor], "large");
+        Assert.Equal(Id.ToString("D"), declaration.HoldingId);
+        Assert.Equal(1, declaration.ManufacturedSizeIndex);
+        Assert.Equal(1, declaration.WearerSizeIndex);
+        Assert.True(declaration.Fits);
+        Assert.True(declaration.OrdinaryUnmodified);
+        Assert.Null(NativeInventoryPresentation.CreateArmorPreview([armor], null).WearerSizeIndex);
+        Assert.Null(NativeInventoryPresentation.CreateArmorPreview([armor with { IsEquipped = false }], "large").HoldingId);
+        Assert.Null(NativeInventoryPresentation.CreateArmorPreview([armor, armor with { Id = Guid.NewGuid() }], "large").HoldingId);
+        Assert.Equal(12, NativeInventoryPresentation.CreateArmorPreview([armor], "size.index.12").WearerSizeIndex);
+    }
+
+    [Fact]
+    public void NonMediumArmorReferenceMassIsNotPresentedAsActualMass()
+    {
+        var armor = Item with { Quantity = 1, RuleConceptKey = "baseitem.chain-mail",
+            ArmorManufacturedSizeIndex = 1, ArmorFits = true, ArmorOrdinaryUnmodified = true };
+        var input = Assert.Single(NativeInventoryPresentation.CreateInput([armor]));
+        Assert.Equal(1, input.ArmorManufacturedSizeIndex);
+        var node = Result();
+        node["status"] = "partial";
+        node["carriedWeightPounds"] = null;
+        var item = node["items"]![0]!.AsObject();
+        item["definitionId"] = armor.RuleConceptKey;
+        item["equipmentCategory"] = "armor";
+        item["inventoryCategory"] = "armor";
+        item["equipmentTypeId"] = "equipment.armor.chain-mail";
+        item["status"] = "partial";
+        item["unitWeightPounds"] = null;
+        item["armorReferenceWeightPounds"] = 40;
+        var result = NativeInventoryPresentation.Read(node, [armor])!;
+        Assert.Equal("Unavailable", result.Carrying!.Carried!.Value);
+        var facts = Assert.Single(result.ItemOccurrences!).Facts!;
+        Assert.DoesNotContain(facts, f => f.Key == "weight");
+        Assert.Contains(facts, f => f.Key == "armor-reference-weight" && f.Value == "40 lb");
+    }
+
+    [Fact]
+    public void ShieldPreviewUsesOnlyAnExactEquippedDeclaredOccurrence()
+    {
+        var shield = Item with { RuleConceptKey = "baseitem.heavy-shield", Quantity = 1,
+            IsEquipped = true, ShieldUsableOrdinaryUnmodified = true };
+        var declaration = NativeInventoryPresentation.CreateShieldPreview([shield]);
+        Assert.Equal(Id.ToString("D"), declaration.HoldingId);
+        Assert.True(declaration.UsableOrdinaryUnmodified);
+        Assert.Null(NativeInventoryPresentation.CreateShieldPreview([shield with { IsEquipped = false }]).HoldingId);
+        Assert.Null(NativeInventoryPresentation.CreateShieldPreview([shield, shield with { Id = Guid.NewGuid() }]).HoldingId);
+    }
+
+    [Fact]
+    public void ArmorHandlingFactsAreDisplayedBeforeEquipping()
+    {
+        var node = Result();
+        var item = node["items"]![0]!.AsObject();
+        item["inventoryCategory"] = "armor";
+        item["equipmentCategory"] = "armor";
+        item["equipmentTypeId"] = "equipment.armor.chain-mail";
+        item["armorHandlingReference"] = JsonNode.Parse("""
+            {"donning":{"value":4,"unit":"minute"},"assistedDonning":{"value":120,"unit":"second"},
+             "removal":{"value":1,"unit":"minute"},"assistedRemoval":{"value":30,"unit":"second"}}
+            """);
+        var facts = Assert.Single(NativeInventoryPresentation.Read(node, [Item])!.ItemOccurrences!).Facts!;
+        Assert.Contains(facts, fact => fact.Key == "armor-donning" && fact.Value == "4 minutes");
+        Assert.Contains(facts, fact => fact.Key == "armor-assisted-removal" && fact.Value == "30 seconds");
+    }
+
+    [Fact]
     public void NativeWeightAndTypeAreDisplayedWithoutSheetArithmetic()
     {
         var result = NativeInventoryPresentation.Read(Result(), [Item]);
