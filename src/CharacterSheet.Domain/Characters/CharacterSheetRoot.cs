@@ -1081,7 +1081,8 @@ public sealed class CharacterSheetRoot
             throw new ArgumentException("Shield usability requires one linked shield occurrence without an armor fit declaration.");
         if (isEquipped && (armorManufacturedSizeIndex is not null || occurrence.ArmorManufacturedSizeIndex is not null))
         {
-            if (armorManufacturedSizeIndex is null || armorFits != true || armorOrdinaryUnmodified != true || isAttuned)
+            if (armorManufacturedSizeIndex is null || armorFits != true || armorOrdinaryUnmodified != true ||
+                isAttuned || !isCarried || containerOccurrenceId is not null)
                 throw new ArgumentException("Equipped ordinary armor requires an individual, compatible, unmodified suit.");
             if (InventoryItemOccurrences.Any(item =>
                 item.Id != occurrence.Id && item.IsEquipped && item.ArmorManufacturedSizeIndex is not null))
@@ -1089,7 +1090,7 @@ public sealed class CharacterSheetRoot
         }
         if (isEquipped && (shieldUsableOrdinaryUnmodified is not null || occurrence.ShieldUsableOrdinaryUnmodified is not null))
         {
-            if (shieldUsableOrdinaryUnmodified != true || isAttuned)
+            if (shieldUsableOrdinaryUnmodified != true || isAttuned || !isCarried || containerOccurrenceId is not null)
                 throw new ArgumentException("Confirm the equipped ordinary shield is usable.");
             if (InventoryItemOccurrences.Any(item =>
                 item.Id != occurrence.Id && item.IsEquipped && item.ShieldUsableOrdinaryUnmodified is not null))

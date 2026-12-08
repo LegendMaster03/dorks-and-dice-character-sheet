@@ -25,6 +25,16 @@ public sealed class CharacterStateModelTests
                 shieldUsableOrdinaryUnmodified: true));
         Assert.Throws<ArgumentException>(() =>
             root.UpdateInventoryItemOccurrence(mail.Id, 1, true, true, false, null, now, 0, true, false));
+        Assert.Throws<ArgumentException>(() =>
+            root.UpdateInventoryItemOccurrence(mail.Id, 1, false, true, false, null, now, 0, true, true));
+        Assert.Throws<ArgumentException>(() =>
+            root.UpdateInventoryItemOccurrence(mail.Id, 1, true, true, false, plate.Id, now, 0, true, true));
+        Assert.Throws<ArgumentException>(() =>
+            root.UpdateInventoryItemOccurrence(heavyShield.Id, 1, false, true, false, null, now,
+                shieldUsableOrdinaryUnmodified: true));
+        Assert.Throws<ArgumentException>(() =>
+            root.UpdateInventoryItemOccurrence(heavyShield.Id, 1, true, true, false, lightShield.Id, now,
+                shieldUsableOrdinaryUnmodified: true));
         Assert.True(mail.IsEquipped);
         Assert.True(heavyShield.IsEquipped);
         Assert.False(plate.IsEquipped);
