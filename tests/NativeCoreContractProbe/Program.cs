@@ -867,7 +867,43 @@ var contradictoryArmor = await ArmorSheet(equippedArmorState);
 Ensure(contradictoryArmor.ArmorRolls is { TrainingResolved: false, AttackAdjustment: null },
     "Contradictory proficiency and numerical training must not reach roll controls.");
 gateway.ArmorTrainingResponse = null;
-Console.WriteLine("PASS exact ordinary armor + shield Sheet bridge, handling references, removal and invalid fit");
+
+// Real Core source composition through the normal Sheet owner path. Only
+// transport is in-process; no invented qualification total or grant list.
+var ownerOrigin = new NativeOriginConstructionEngine(catalog).Evaluate(new(
+    new NativeOriginProposal("armor-owner-probe", NativeOriginIntent.Direct,
+        new("rule.creature-origination", "biological"), [], [], [], SelectedSpeciesId: "species.orc")));
+Ensure(ownerOrigin.Status == NativeOriginConstructionStatus.Authorized, "Fixture Origin must be authorized.");
+var ownerBackground = Guid.NewGuid();
+var ownerUpbringing = Guid.NewGuid();
+var ownerBuild = armorBuild with { UpbringingId = "upbringing.street-raised", FoundationalSelections =
+    [new(ownerBackground, "background", "background.explorer", now, now)] };
+var ownerWire = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+var ownerLife = new NativeSavedLifeExperienceInput(new("upbringing.street-raised", "background.explorer",
+    new Dictionary<string, IReadOnlyList<string>>
+    {
+        ["upbringing.street-raised/street-raised-community-competency"] = ["cooking"],
+        ["background.explorer/explorer-field-competency"] = ["inscription"]
+    }), ownerUpbringing, ownerBackground);
+var scopedAuthority = new RealArmorOwnerProbe(catalog, JsonSerializer.SerializeToElement(ownerOrigin.Profile, ownerWire));
+gateway.SignedArmorCapability = true;
+async Task<CharacterMechanicsPresentationView> SignedArmorSheet(NativeSavedLifeExperienceInput life)
+{
+    var saved = JsonSerializer.SerializeToNode(new { catalog.RulesetId, catalog.Fingerprint,
+        result = NativeSavedLifeExperienceSources.Resolve(catalog, life), ownerSavedLifeExperiences = life }, ownerWire)!.AsObject();
+    var outcome = await NativeCharacterPresentationBridge.ProjectAsync(gateway, ownerBuild, equippedArmorState,
+        CancellationToken.None, hasCommittedOrigin: true, originProjection: armorOrigin, committedOriginRevision: 1,
+        savedLifeTraining: saved, ordinaryArmorAuthority: scopedAuthority);
+    return outcome.Mechanics ?? throw new InvalidOperationException("Owner armor presentation unavailable.");
+}
+var signedUntrained = await SignedArmorSheet(ownerLife);
+Ensure(signedUntrained.ArmorRolls is { TrainingResolved: true, AttackAdjustment: -3 } &&
+    scopedAuthority.Calls == 1, "Normal owner path must resolve actual complete Warlock nonproficiency.");
+var incompleteOwnerArmor = await SignedArmorSheet(ownerLife with { Proposal = ownerLife.Proposal with { Selections = null } });
+Ensure(incompleteOwnerArmor.ArmorRolls is { TrainingResolved: false, AttackAdjustment: null },
+    "Incomplete source choices must not become a verified zero.");
+gateway.SignedArmorCapability = false;
+Console.WriteLine("PASS exact ordinary armor + shield Sheet bridge, handling references, removal, invalid fit and owner composition");
 #endif
 
 #if FUNCTIONAL_A_PROJECTION
@@ -1157,12 +1193,35 @@ sealed class OrdinarySourceContext : INativeLifeExperienceContextAuthority
 }
 #endif
 
+#if ARMOR_PROJECTION
+sealed class RealArmorOwnerProbe(NativeCatalogSnapshot catalog, JsonElement origin) : INativeOrdinaryArmorAuthority
+{
+    private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
+    public int Calls { get; private set; }
+    public Task<JsonNode?> ResolveAsync(NativeClassDecisionPrimarySnapshot context, CancellationToken token)
+    {
+        Calls++;
+        var primary = context.Primary.Deserialize<NativeCharacterRequest>(Wire)!;
+        var projection = NativeOrdinaryArmorOwnerProjection.Complete(catalog, primary,
+            new NativeCharacterProjector(catalog).Project(primary, token), origin);
+        return Task.FromResult(projection is null ? null : JsonSerializer.SerializeToNode(new
+        {
+            contractVersion = 1, catalog.RulesetId, catalog.Fingerprint,
+            context.CharacterId, context.OriginRevision, context.CharacterRevision,
+            committed = false, effectiveMechanicsReady = false, supportedScope = "verified-ordinary-armor-training",
+            result = new { status = "resolved", composedPrimary = primary, projection }
+        }, Wire));
+    }
+}
+#endif
+
 sealed class RealEngineGateway(NativeCatalogSnapshot catalog) : INativeRulesCoreGateway
 {
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
     public IReadOnlyList<string> LastSelectedOptions { get; private set; } = [];
 #if ARMOR_PROJECTION
     public Func<NativeCharacterRequest, object>? ArmorTrainingResponse { get; set; }
+    public bool SignedArmorCapability { get; set; }
     private NativeCharacterRequest? lastCharacterRequest;
 
     public Task<JsonNode> ResolveNativeCharacterTrainingAsync(JsonElement request, CancellationToken ct) =>
@@ -1184,7 +1243,8 @@ sealed class RealEngineGateway(NativeCatalogSnapshot catalog) : INativeRulesCore
                 ordinaryArmorPreview = typeof(NativeCharacterRequest).GetProperty("ArmorPreview") is not null
                     ? "declared-fit-v1" : null,
 #if ARMOR_PROJECTION
-                verifiedOrdinaryArmorTraining = ArmorTrainingResponse is null ? "unavailable" : "owner-revision-v1",
+                verifiedOrdinaryArmorTraining = SignedArmorCapability ? "signed-owner-equipment-v1" :
+                    ArmorTrainingResponse is null ? "unavailable" : "owner-revision-v1",
 #endif
                 ordinaryShieldPreview = typeof(NativeCharacterRequest).GetProperty("ShieldPreview") is not null
                     ? "declared-single-shield-v1" : null,
