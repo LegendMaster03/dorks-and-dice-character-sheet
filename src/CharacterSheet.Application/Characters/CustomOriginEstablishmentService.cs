@@ -7,12 +7,6 @@ using CharacterSheet.Domain.Characters;
 
 namespace CharacterSheet.Application.Characters;
 
-public interface IBiologicalCreationEvidenceIssuer
-{
-    string? Issue(Guid characterId, long characterRevision, long draftRevision,
-        string rulesetId, string fingerprint, JsonElement proposal);
-}
-
 /// <summary>
 /// Initial custom Origin establishment. The same detached plan can be consumed
 /// by the whole-character transaction. No Class, Life Experiences, inventory,
@@ -21,7 +15,7 @@ public interface IBiologicalCreationEvidenceIssuer
 public sealed class CustomOriginEstablishmentService(
     ISiteCharacterAccessGateway site, ICharacterBuildStore builds,
     ICharacterOriginDraftStore drafts, ICharacterAuthorizedOriginStore origins,
-    INativeRulesCoreGateway core, IBiologicalCreationEvidenceIssuer evidence, TimeProvider clock)
+    INativeRulesCoreGateway core, TimeProvider clock)
 {
     public sealed record Result(CharacterEstablishmentStatus Status,
         long? OriginRevision = null, IReadOnlyList<string>? Issues = null);
@@ -170,14 +164,10 @@ public sealed class CustomOriginEstablishmentService(
                 if (contributors.EnumerateArray().Any(c =>
                     !EnumIs(Property(Property(c, "source"), "kind"), "Native", 0)))
                     return Block("verified-parent-authority-required");
-                var proof = evidence.Issue(id, root.MutationRevision, draft.Revision,
-                    draft.RulesetId, draft.Fingerprint!, proposal);
-                // Older deployments may still supply a credential. Native-only
-                // evaluation in current Core does not require one.
                 response = await core.PreviewVerifiedBiologicalOriginAsync(JsonSerializer.SerializeToElement(new
                 {
                     characterId = id, rulesetId = draft.RulesetId, fingerprint = draft.Fingerprint,
-                    proposal, creationEvidence = proof
+                    proposal
                 }), ct);
             }
             else return Block("unsupported-custom-origin");

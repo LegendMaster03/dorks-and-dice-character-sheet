@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CharacterSheet.Application.RulesCore;
 using CharacterSheet.Application.Persistence;
+using CharacterSheet.Application.Site;
 
 namespace CharacterSheet.Application.Characters;
 
@@ -17,7 +18,10 @@ public sealed class CharacterPresentationService(
     ICharacterMutationRevisionReader? mutationRevisions = null,
     CharacterLifeExperienceDraftService? lifeExperiences = null,
     INativeClassDecisionAuthority? classDecisionAuthority = null,
-    INativeOrdinaryArmorAuthority? ordinaryArmorAuthority = null)
+    ISiteCharacterAccessGateway? siteAccess = null,
+    ICharacterBuildStore? savedBuilds = null,
+    ICharacterStateStore? savedStates = null,
+    ICharacterAuthorizedOriginStore? savedOrigins = null)
 {
     public async Task<CharacterPresentationResult> GetAsync(
         Guid characterId,
@@ -207,6 +211,15 @@ public sealed class CharacterPresentationService(
         NativeCharacterPresentationBridge.Outcome projection;
         try
         {
+            NativeSavedTrainingSnapshot? savedTrainingSources = null;
+            if (verifiedOrigin is not null && origin.SavedState is { } sourceOrigin &&
+                build is { ReadOnly: false, MutationRevision: long trainingRevision } &&
+                state is { ReadOnly: false } && state.MutationRevision == trainingRevision &&
+                savedLifeTraining is not null && siteAccess is not null && savedBuilds is not null &&
+                savedStates is not null && savedOrigins is not null)
+                savedTrainingSources = await NativeVerifiedTrainingReader.LoadSavedSourcesAsync(characterId,
+                    trainingRevision, sourceOrigin.Revision, siteAccess, savedBuilds, savedStates, savedOrigins,
+                    cancellationToken);
             projection = await NativeCharacterPresentationBridge.ProjectAsync(
                 nativeRulesCoreGateway, build, state, cancellationToken,
                 hasCommittedOrigin: origin.SavedState is not null,
@@ -216,7 +229,7 @@ public sealed class CharacterPresentationService(
                 savedLifeTraining: savedLifeTraining,
                 taskTrainingKey: taskTrainingKey, taskAbility: taskAbility,
                 classDecisionAuthority: classDecisionAuthority, resourceAction: resourceAction,
-                ordinaryArmorAuthority: ordinaryArmorAuthority);
+                savedTrainingSources: savedTrainingSources);
             diagnostics.AddRange(projection.Diagnostics ?? []);
         }
         catch (Exception exception) when (exception is RulesCoreGatewayException

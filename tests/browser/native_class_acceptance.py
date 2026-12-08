@@ -1,13 +1,12 @@
 """Exact candidate, disposable browser/Site/Sheet/Core/PostgreSQL acceptance.
 
 All build and gameplay writes use ordinary authenticated owner APIs or controls.
-Do not run against deployed services. A generated local signing key is used
-only by the two fixture services; no synthetic earned receipts are installed.
+Do not run against deployed services. No service-to-service signing keys or
+synthetic earned receipts are installed. This is an acceptance regression for
+the established Site-delegated deployment architecture.
 """
-import base64
 import json
 import os
-import secrets
 import uuid
 from playwright.sync_api import expect, sync_playwright
 import pillar2_acceptance as fixture
@@ -17,7 +16,11 @@ event, request = fixture.expect_event, fixture.request_on_page
 
 
 def run_browser():
-    os.environ["CharacterAuthority__MagicSigningKey"] = base64.b64encode(secrets.token_bytes(32)).decode()
+    # Deliberately clear inherited signing configuration as well as avoiding
+    # fixture-generated secrets. The tested features must work without them.
+    for key in ("CharacterAuthority__MagicSigningKey", "CharacterAuthority__RestSigningKey",
+                "CharacterAuthority__LifeExperiencesSigningKey", "OriginCreationAuthority__SharedKey"):
+        os.environ.pop(key, None)
     os.environ["CharacterAuthority__OpenSpellAccess"] = "false"
     os.environ["CharacterAuthority__SpellAcquisitionWindow"] = "current-earned-level"
     os.environ["CharacterAuthority__OrdinaryAdvancementBalancePolicy"] = "preserve-remaining"
@@ -136,7 +139,9 @@ def run_browser():
             # after its specialization milestone and after unrelated writes.
             qualified_item = None
             if specialization in ("slow-cooking", "fast-food"):
-                item_key = "baseitem.chain-mail" if specialization == "slow-cooking" else "baseitem.greataxe"
+                # Chain Mail is medium armor in the current catalog and Bard already trains it.
+                # Full Plate is heavy and isolates the Slow Cooking level-three grant.
+                item_key = "baseitem.plate-armor" if specialization == "slow-cooking" else "baseitem.greataxe"
                 inventory = request(page, label + "-item-add", api + "/state/inventory", "POST", {"conceptKey": item_key})
                 qualified_item = next(i["id"] for i in inventory["inventoryItemOccurrences"] if i["ruleConceptKey"] == item_key)
 
@@ -179,7 +184,9 @@ def run_browser():
                         coverage = next(f["value"] for f in facts["facts"] if f["key"] == "equipment-proficiency")
                         attributed = any(a["label"] == specialization_id for a in facts.get("sourceAttributions", []))
                         event(label + "-equipment-coverage-" + str(level),
-                              coverage == ("Proficient" if level >= 3 else "Unresolved") and attributed == (level >= 3), facts)
+                              coverage == ("Proficient" if level >= 3 else "Unresolved") and attributed == (level >= 3),
+                              {"coverage": coverage, "specializationAttribution": attributed,
+                               "sourceAttributions": facts.get("sourceAttributions", [])})
                 return access
 
             def acquire(access, opportunity, spell, suffix):

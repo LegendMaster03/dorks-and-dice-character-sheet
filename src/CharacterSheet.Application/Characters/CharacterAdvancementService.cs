@@ -62,7 +62,8 @@ public sealed record CharacterAdvancementPlanView(
     [property: System.Text.Json.Serialization.JsonIgnore] Guid? ProposedOccurrenceId = null,
     [property: System.Text.Json.Serialization.JsonIgnore] JsonNode? ClassDecisionResponse = null,
     [property: System.Text.Json.Serialization.JsonIgnore] bool DraftDecisionConfiguration = false,
-    [property: System.Text.Json.Serialization.JsonIgnore] NativeClassDecisionPrimarySnapshot? DecisionPrimary = null);
+    [property: System.Text.Json.Serialization.JsonIgnore] NativeClassDecisionPrimarySnapshot? DecisionPrimary = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] bool NativeMagicPlanningAvailable = false);
 
 public sealed record CharacterAdvancementPreviewResult(
     CharacterAdvancementAccessStatus Status,
@@ -161,7 +162,7 @@ public sealed class CharacterAdvancementService(
                     Message: "Native class eligibility or hit point gain remains unresolved.");
             var managed = (state.RulesInputs ?? []).Any(r => CharacterNativeMagicKeys.IsManaged(r.Key));
             if (request.ConfigureCurrentLevel && preview.Plan.StartingClass && preview.Plan.CurrentClassLevel == 1 &&
-                !managed && initialMagic is { IsConfigured: true } && receiptStore is not null && presentation is not null)
+                !managed && plan.NativeMagicPlanningAvailable && initialMagic is { IsConfigured: true } && receiptStore is not null && presentation is not null)
             {
                 var startingRoot = await buildStore.GetAsync(characterId, cancellationToken);
                 var earned = await receiptStore.GetEarnedClassLevelReceiptsAsync(characterId, cancellationToken);
@@ -216,7 +217,7 @@ public sealed class CharacterAdvancementService(
                     }
                 }
             }
-            if (magicAdvancement is { IsConfigured: true } && !request.ConfigureCurrentLevel)
+            if (plan.NativeMagicPlanningAvailable && magicAdvancement is { IsConfigured: true } && !request.ConfigureCurrentLevel)
             {
                 if (state.MutationRevision is not >= 0)
                     return new(CharacterAdvancementAccessStatus.InvalidRequest, plan,
@@ -394,6 +395,7 @@ public sealed class CharacterAdvancementService(
             metadata["capabilities"]?["advancementEligibility"]?.GetValue<string>() != "supported-subset")
             throw new RulesCoreGatewayException("Native class eligibility is not available.");
 
+        var nativeMagicPlanningAvailable = metadata["capabilities"]?["verifiedMagicPlanning"]?.GetValue<string>() == "owner-revision-v1";
         var catalog = await native.SearchNativeOptionsAsync(
             fingerprint, "class", classId, 100, 0, cancellationToken);
         if (Text(catalog, "rulesetId") != rulesetId ||
@@ -794,7 +796,7 @@ public sealed class CharacterAdvancementService(
         // verified advancement. Historical characters and deployments without
         // the configured native authority retain their existing path.
         if (!request.ConfigureCurrentLevel && classes.Length == 1 && classes[0].Level == 1 &&
-            initialMagic is { IsConfigured: true } && receiptStore is not null &&
+            nativeMagicPlanningAvailable && initialMagic is { IsConfigured: true } && receiptStore is not null &&
             (await buildStore.GetAsync(build.CharacterId, cancellationToken))?.CreationCandidate == true &&
             (await receiptStore.GetEarnedClassLevelReceiptsAsync(build.CharacterId, cancellationToken)).Count == 0)
             blockers.Add(new RulesCoreCharacterProjectionConflictView(
@@ -835,7 +837,8 @@ public sealed class CharacterAdvancementService(
             Changes: changes, NativeFingerprint: fingerprint,
             RequiresResolvedDecisions: requiresResolvedDecisions,
             ProposedOccurrenceId: proposedOccurrence, ClassDecisionResponse: classDecisionResponse,
-            DraftDecisionConfiguration: draftDecisionConfiguration, DecisionPrimary: decisionPrimary);
+            DraftDecisionConfiguration: draftDecisionConfiguration, DecisionPrimary: decisionPrimary,
+            NativeMagicPlanningAvailable: nativeMagicPlanningAvailable);
     }
 
     private async Task<IReadOnlyList<RulesCoreCharacterChoiceView>> LoadNativeClassChoicesAsync(

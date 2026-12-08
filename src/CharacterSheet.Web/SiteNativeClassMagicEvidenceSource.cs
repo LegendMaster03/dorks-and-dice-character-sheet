@@ -17,9 +17,9 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
 {
     private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
     private static JsonElement Element(object value) => JsonSerializer.SerializeToElement(value, Wire);
-    // A configured signing key opts into this native advancement path; no
-    // implicit default balance or acquisition-window policy.
-    public bool AdvancementConfigured => !string.IsNullOrWhiteSpace(configuration["CharacterAuthority:MagicSigningKey"]);
+    // Native advancement uses the established delegated service. Actual
+    // balance and acquisition policies remain separate, explicitly selected rules.
+    public bool AdvancementConfigured => true;
     public bool IsConfigured => AdvancementConfigured;
     private bool? OpenAccess => bool.TryParse(configuration["CharacterAuthority:OpenSpellAccess"], out var enabled) ? enabled : null;
     public bool AcquisitionUsesCurrentLevel => AcquisitionConfigured;

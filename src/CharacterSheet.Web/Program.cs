@@ -93,7 +93,6 @@ builder.Services.AddScoped<ICharacterBuildStore, PostgresCharacterBuildStore>();
 builder.Services.AddScoped<ICharacterLifeExperienceDraftStore, PostgresCharacterLifeExperienceDraftStore>();
 builder.Services.AddScoped<CharacterLifeExperienceDraftService>();
 builder.Services.AddScoped<CharacterLifeExperienceNativePlans>();
-builder.Services.AddScoped<ILifeExperiencePlanEvidenceIssuer, SiteLifeExperiencePlanEvidenceIssuer>();
 builder.Services.AddScoped<ICharacterOriginDraftStore, PostgresCharacterOriginDraftStore>();
 // Internal-only authorized Origin storage; there is deliberately no direct
 // controller or browser endpoint capable of calling CommitVerifiedAsync.
@@ -133,19 +132,16 @@ builder.Services.AddScoped<CharacterOriginInitialActivationService>();
 builder.Services.AddScoped<CustomOriginEstablishmentService>();
 builder.Services.AddScoped<IConstructOperatingStore, PostgresConstructOperatingStore>();
 builder.Services.AddScoped<CharacterConstructOperatingService>();
-builder.Services.AddScoped<IBiologicalCreationEvidenceIssuer, BiologicalCreationEvidenceIssuer>();
 builder.Services.AddScoped<CharacterAdvancementService>();
 builder.Services.AddScoped<CharacterStateService>();
 builder.Services.AddScoped<CharacterStartingEquipmentService>();
 builder.Services.AddScoped<CharacterArtService>();
 builder.Services.AddScoped<CharacterRecoveryService>();
 builder.Services.AddScoped<NativeCharacterResourceService>();
-builder.Services.AddScoped<ICompletedRestEvidenceIssuer, SiteCompletedRestEvidenceIssuer>();
 builder.Services.AddScoped<NativeCharacterRestService>();
 builder.Services.AddScoped<INativeRestMagicComposer, SiteNativeRestMagicComposer>();
 builder.Services.AddScoped<SiteNativeMagicPlanClient>();
 builder.Services.AddScoped<INativeClassDecisionAuthority, SiteNativeClassDecisionAuthority>();
-builder.Services.AddScoped<INativeOrdinaryArmorAuthority, SiteNativeOrdinaryArmorAuthority>();
 builder.Services.AddScoped<SiteNativeMagicRollService>();
 builder.Services.AddScoped<SiteNativeClassMagicEvidenceSource>();
 builder.Services.AddScoped<INativeMagicVerifiedEvidenceSource>(services => services.GetRequiredService<SiteNativeClassMagicEvidenceSource>());

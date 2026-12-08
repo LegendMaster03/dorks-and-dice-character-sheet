@@ -20,9 +20,7 @@ internal static class NativeClassDecisionProbe
     public static void Run(string root)
     {
         var catalog = NativeCatalogLoader.Load(NativeRulesetLayout.Resolve(root, "first-party-001"));
-        var signingKey = RandomNumberGenerator.GetBytes(32);
         var actor = Guid.NewGuid();
-        const long now = 10000;
         var abilities = new Dictionary<string, int> { ["strength"] = 10, ["dexterity"] = 14,
             ["constitution"] = 14, ["intelligence"] = 12, ["wisdom"] = 12, ["charisma"] = 16 };
         foreach (var (expression, specialization) in new[] {
@@ -41,7 +39,7 @@ internal static class NativeClassDecisionProbe
             var spells = new List<CharacterSpellAcquisitionReceipt>();
             var savedInputs = new List<CharacterRulesInputStateView>();
             CharacterInventoryItemOccurrenceView[] inventoryItems = [
-                new(Guid.NewGuid(), "baseitem.chain-mail", DateTimeOffset.UnixEpoch),
+                new(Guid.NewGuid(), "baseitem.plate-armor", DateTimeOffset.UnixEpoch),
                 new(Guid.NewGuid(), "baseitem.greataxe", DateTimeOffset.UnixEpoch, IsEquipped: true, IsCarried: true),
                 new(Guid.NewGuid(), "baseitem.longbow", DateTimeOffset.UnixEpoch),
                 new(Guid.NewGuid(), "baseitem.longsword", DateTimeOffset.UnixEpoch)
@@ -72,25 +70,16 @@ internal static class NativeClassDecisionProbe
                 {
                     var history = NativeClassDecisionHistoryReader.Read(target, receipts, accepted);
                     Check(history is not null, expression + " receipt history " + target.TargetLevel);
-                    var evidence = new NativeClassDecisionEvidence(SignedNativeClassDecisionAuthority.Purpose,
+                    var evidence = new NativeClassDecisionRequest(
                         actor, character, target.CharacterRevision, target.OriginRevision, catalog.RulesetId,
                         catalog.Fingerprint, classId, target.ExistingOccurrenceId, occurrence, target.TargetLevel,
                         target.Selections, primary, history!.Select(h => new NativeEarnedDecisionHistory(h.ClassLevel,
                             h.Decisions.Select(d => new NativeBardAcquisitionDecision(d.DecisionId, d.Outcome)).ToArray())).ToArray(),
-                        now, now + 120, target.Operation);
-                    var bytes = JsonSerializer.SerializeToUtf8Bytes(evidence, Wire);
-                    var request = new NativeClassDecisionRequest(character, target.CharacterRevision,
-                        target.OriginRevision, catalog.RulesetId, catalog.Fingerprint, classId, target.ExistingOccurrenceId,
-                        occurrence, target.TargetLevel, target.Selections,
-                        new(Convert.ToBase64String(bytes), Convert.ToHexString(HMACSHA256.HashData(signingKey, bytes))),
                         target.Operation);
-                    var verified = SignedNativeClassDecisionAuthority.VerifyEvidence(actor, request, catalog.RulesetId,
-                        catalog.Fingerprint, signingKey, now);
-                    Check(verified is not null, "valid signed acquisition evidence");
-                    Check(SignedNativeClassDecisionAuthority.VerifyEvidence(actor,
-                        request with { CharacterRevision = target.CharacterRevision + 1 }, catalog.RulesetId,
-                        catalog.Fingerprint, signingKey, now) is null, "stale signed evidence rejected");
-                    return SignedNativeClassDecisionAuthority.Resolve(catalog, verified!, default);
+                    var verified = NativeClassDecisionPlanner.Validate(actor, evidence, catalog.RulesetId, catalog.Fingerprint);
+                    Check(verified is not null, "valid owner acquisition context");
+                    Check(NativeClassDecisionPlanner.Validate(Guid.NewGuid(), evidence, catalog.RulesetId, catalog.Fingerprint) is null, "wrong actor rejected");
+                    return NativeClassDecisionPlanner.Resolve(catalog, verified!, default);
                 }
                 var result = Plan(context);
                 if (level == 3)
@@ -248,20 +237,15 @@ internal static class NativeClassDecisionProbe
                     "artistic-expression.bard." + expression, "wrong method source");
                 Check((methodState.AdditionalGrants?.Count ?? 0) ==
                     (specialization == "patisserie" && level >= 3 ? 1 : 0), "additional spell grant receipt replay");
-                var magic = new NativeMagicEvidencePayload(SignedNativeMagicAuthority.Purpose, actor, character,
-                    revision + 1, catalog.RulesetId, catalog.Fingerprint, "read:" + level, "access", now, now + 120,
+                var magic = new NativeMagicPlanRequest(actor, character,
+                    revision + 1, catalog.RulesetId, catalog.Fingerprint, "read:" + level, "access",
                     Acquisition: new NativeSpellAcquisitionContext(actor.ToString("D"), revision + 1,
                         primary, methodState, character.ToString("D")));
-                T ResolveMagic<T>(NativeMagicEvidencePayload evidence) where T : class
+                T ResolveMagic<T>(NativeMagicPlanRequest evidence) where T : class
                 {
-                    var bytes = JsonSerializer.SerializeToUtf8Bytes(evidence, Wire);
-                    var request = new NativeMagicPlanRequest(character, evidence.CharacterRevision, catalog.RulesetId,
-                        catalog.Fingerprint, evidence.EventId, evidence.Operation,
-                        new(Convert.ToBase64String(bytes), Convert.ToHexString(HMACSHA256.HashData(signingKey, bytes))));
-                    var verified = SignedNativeMagicAuthority.VerifyEvidence(actor, request, catalog.RulesetId,
-                        catalog.Fingerprint, signingKey, now);
+                    var verified = NativeMagicPlanner.Validate(actor, evidence, catalog.RulesetId, catalog.Fingerprint);
                     Check(verified is not null, "verified magic evidence");
-                    return SignedNativeMagicAuthority.Resolve(catalog, verified!) as T
+                    return NativeMagicPlanner.Resolve(catalog, verified!) as T
                         ?? throw new InvalidOperationException("Unexpected magic response");
                 }
                 var access = ResolveMagic<NativeVerifiedSpellAccessResult>(magic);

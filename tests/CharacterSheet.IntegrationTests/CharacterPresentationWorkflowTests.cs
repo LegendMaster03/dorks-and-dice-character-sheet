@@ -1,5 +1,5 @@
+using CharacterSheet.Application.Site;
 using System.Net;
-using System.Security.Cryptography;
 using CharacterSheet.Web;
 using Microsoft.AspNetCore.Http;
 using System.Net.Http.Json;
@@ -376,14 +376,9 @@ public sealed class CharacterPresentationWorkflowTests
     }
 
     [Fact]
-    public async Task OrdinaryArmorSignerUsesPersistedFoundationalSelectionsAndRejectsChangedChoices()
+    public async Task SavedTrainingReaderUsesPersistedFoundationalSelectionsAndRejectsChangedChoices()
     {
-        var key = Enumerable.Range(1, 32).Select(i => (byte)i).ToArray();
-        using var factory = new PresentationFactory
-        {
-            ArmorSigningKey = Convert.ToBase64String(key),
-            Native = new NativeGateway { EnableArmorSigning = true }
-        };
+        using var factory = new PresentationFactory();
         var id = Guid.NewGuid();
         factory.Context = Context(new ToolHostCharacterContext(id, "Tester", "Active", null, []));
         using (var initialized = await factory.SendHostedAsync(HttpMethod.Post, $"/api/characters/{id:D}/sheet"))
@@ -429,7 +424,14 @@ public sealed class CharacterPresentationWorkflowTests
         accessor.HttpContext = http;
         try
         {
-            var authority = services.GetRequiredService<INativeOrdinaryArmorAuthority>();
+            var states = services.GetRequiredService<ICharacterStateStore>();
+            var originStore = services.GetRequiredService<ICharacterAuthorizedOriginStore>();
+            var access = services.GetRequiredService<ISiteCharacterAccessGateway>();
+            var sources = await NativeVerifiedTrainingReader.LoadSavedSourcesAsync(id, root.MutationRevision,
+                origin.Revision, access, builds, states, originStore, default);
+            Assert.NotNull(sources);
+            Task<JsonNode?> Resolve(NativeClassDecisionPrimarySnapshot context) =>
+                NativeVerifiedTrainingReader.ResolveSavedSourcesAsync(factory.Native, context, sources!, default);
             NativeClassDecisionPrimarySnapshot Input(IReadOnlyDictionary<string, string[]> selections) =>
                 new(id, root.MutationRevision, origin.Revision, ruleset, fingerprint,
                     JsonSerializer.SerializeToElement(new
@@ -443,23 +445,22 @@ public sealed class CharacterPresentationWorkflowTests
                             proposal = life.Proposal with { Selections = selections }
                         }
                     }, wire), false);
-            var accepted = await authority.ResolveAsync(Input(choices), default);
+            var accepted = await Resolve(Input(choices));
             Assert.NotNull(accepted);
-            var signed = Assert.IsType<JsonObject>(factory.Native.ArmorRequest?["ordinaryArmorEvidence"]);
-            var bytes = Convert.FromBase64String(signed["payload"]!.GetValue<string>());
-            Assert.Equal(Convert.ToHexStringLower(HMACSHA256.HashData(key, bytes)), signed["signature"]!.GetValue<string>());
-            using var payload = JsonDocument.Parse(bytes);
-            Assert.Equal(factory.Context.User.Id, payload.RootElement.GetProperty("actorId").GetString());
-            Assert.Equal(root.MutationRevision, payload.RootElement.GetProperty("characterRevision").GetInt64());
-            Assert.Equal("dorks-and-dice:ordinary-armor-training:v1", payload.RootElement.GetProperty("purpose").GetString());
+            var savedSources = Assert.IsType<JsonObject>(factory.Native.ArmorRequest?["savedSources"]);
+            Assert.Null(factory.Native.ArmorRequest?["ordinaryArmorEvidence"]);
+            Assert.Null(savedSources["signature"]);
+            Assert.Equal(root.MutationRevision, factory.Native.ArmorRequest!["characterRevision"]!.GetValue<long>());
+            Assert.NotNull(savedSources["originProfile"]);
             var altered = new Dictionary<string, string[]>(choices)
             {
                 ["upbringing.street-raised/street-raised-community-competency"] = ["disguise"]
             };
-            Assert.Null(await authority.ResolveAsync(Input(altered), default));
-            Assert.Null(await authority.ResolveAsync(Input(choices) with { CharacterRevision = root.MutationRevision - 1 }, default));
+            Assert.Null(await Resolve(Input(altered)));
+            Assert.Null(await Resolve(Input(choices) with { CharacterRevision = root.MutationRevision - 1 }));
             http.Items["CharacterSheet.ToolHostAuthenticationContext"] = Context();
-            Assert.Null(await authority.ResolveAsync(Input(choices), default));
+            Assert.Null(await NativeVerifiedTrainingReader.LoadSavedSourcesAsync(id, root.MutationRevision,
+                origin.Revision, access, builds, states, originStore, default));
             Assert.Equal(1, factory.Native.ArmorCalls);
         }
         finally { accessor.HttpContext = null; }
@@ -474,13 +475,10 @@ public sealed class CharacterPresentationWorkflowTests
         private readonly PostgresTestDatabase _database = PostgresTestDatabase.Create();
         public ToolHostAuthenticationContext Context { get; set; } = Context();
         public NativeGateway Native { get; init; } = new();
-        public string? ArmorSigningKey { get; init; }
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseSetting("ConnectionStrings:CharacterSheet", _database.ConnectionString);
-            if (ArmorSigningKey is not null)
-                builder.UseSetting("CharacterAuthority:MagicSigningKey", ArmorSigningKey);
             builder.ConfigureServices(services =>
             {
                 services.RemoveAll<IToolHostAuthenticationClient>();
@@ -668,7 +666,6 @@ public sealed class CharacterPresentationWorkflowTests
         public string? LastClassId { get; private set; }
         public int? LastBaseWalkSpeed { get; private set; }
         public int OriginPreviewCalls { get; private set; }
-        public bool EnableArmorSigning { get; init; }
         public int ArmorCalls { get; private set; }
         public JsonNode? ArmorRequest { get; private set; }
 
@@ -686,8 +683,7 @@ public sealed class CharacterPresentationWorkflowTests
             return Task.FromResult(JsonSerializer.SerializeToNode(new {
                 contractVersion = 1, rulesetId = "first-party-001",
                 fingerprint = ReportedFingerprint ?? Fingerprint, capabilities = new {
-                    characterProjection = true,
-                    verifiedMagicPlanning = EnableArmorSigning ? "signed-owner-evidence-v1" : "unavailable"
+                    characterProjection = true
                 }
             })!);
         }

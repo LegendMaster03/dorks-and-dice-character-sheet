@@ -65,32 +65,23 @@ try
     var caster = characterId.ToString("D");
     var occurrenceId = Guid.NewGuid();
     var occurrence = occurrenceId.ToString("D");
-    var key = RandomNumberGenerator.GetBytes(32);
     var wire = new JsonSerializerOptions(JsonSerializerDefaults.Web);
     var fingerprint = catalog.Fingerprint;
     var ruleset = catalog.RulesetId;
-    const long now = 10000;
     var timestamp = DateTimeOffset.UtcNow;
 
     JsonNode Node(object value) => JsonSerializer.SerializeToNode(value, value.GetType(), wire)!;
-    NativeMagicEvidencePayload Envelope(string eventId, string operation, long revision) =>
-        new(SignedNativeMagicAuthority.Purpose, actor, characterId, revision, ruleset, fingerprint,
-            eventId, operation, now, now + 120);
-    NativeMagicPlanRequest Sign(NativeMagicEvidencePayload evidence)
+    NativeMagicPlanRequest Envelope(string eventId, string operation, long revision) =>
+        new(actor, characterId, revision, ruleset, fingerprint,
+            eventId, operation);
+    T Plan<T>(NativeMagicPlanRequest evidence) where T : class
     {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(evidence, wire);
-        return new(characterId, evidence.CharacterRevision, ruleset, fingerprint, evidence.EventId,
-            evidence.Operation, new(Convert.ToBase64String(bytes), Convert.ToHexString(HMACSHA256.HashData(key, bytes))));
-    }
-    T Plan<T>(NativeMagicEvidencePayload evidence) where T : class
-    {
-        var request = Sign(evidence);
-        Check(SignedNativeMagicAuthority.VerifyEvidence(Guid.NewGuid(), request, ruleset, fingerprint, key, now) is null, "wrong actor");
-        Check(SignedNativeMagicAuthority.VerifyEvidence(actor, request with { CharacterRevision = evidence.CharacterRevision + 1 },
-            ruleset, fingerprint, key, now) is null, "wrong revision");
-        var verified = SignedNativeMagicAuthority.VerifyEvidence(actor, request, ruleset, fingerprint, key, now)
-            ?? throw new InvalidOperationException("Signed evidence rejected: " + evidence.Operation);
-        return SignedNativeMagicAuthority.Resolve(catalog, verified) as T
+        var request = evidence;
+        Check(NativeMagicPlanner.Validate(Guid.NewGuid(), request, ruleset, fingerprint) is null, "wrong actor");
+        Check(NativeMagicPlanner.Validate(actor, request with { CharacterRevision = -1 }, ruleset, fingerprint) is null, "invalid revision");
+        var verified = NativeMagicPlanner.Validate(actor, request, ruleset, fingerprint)
+            ?? throw new InvalidOperationException("Native plan input rejected: " + evidence.Operation);
+        return NativeMagicPlanner.Resolve(catalog, verified) as T
             ?? throw new InvalidOperationException("Wrong result type: " + evidence.Operation);
     }
 
@@ -217,12 +208,12 @@ try
             "saving-throw", [3], "save:save.fortitude");
         var evidence = Envelope("modifier", "modifier", 9) with {
             Lifecycle = established, ModifierBindings = [binding], ModifierCommand = modifierRoll };
-        var verified = SignedNativeMagicAuthority.VerifyEvidence(actor, Sign(evidence), ruleset, fingerprint, key, now)
+        var verified = NativeMagicPlanner.Validate(actor, evidence, ruleset, fingerprint)
             ?? throw new InvalidOperationException("Modifier evidence not accepted");
         var approved = new HashSet<string> { blessId + "|save:save.fortitude" };
-        Check(((NativeMagicModifierResult)SignedNativeMagicAuthority.Resolve(catalog, verified)).Status == "unresolved",
+        Check(((NativeMagicModifierResult)NativeMagicPlanner.Resolve(catalog, verified)).Status == "unresolved",
             "unreviewed contextual modifier");
-        var applied = (NativeMagicModifierResult)SignedNativeMagicAuthority.Resolve(catalog, verified, approved);
+        var applied = (NativeMagicModifierResult)NativeMagicPlanner.Resolve(catalog, verified, approved);
         Check(applied.Addition == 3, "actual C/D contextual modifier");
         // The same actual C/D scope also participates in verified rest
         // recovery; stage all correlated effects and clock before one commit.
@@ -261,11 +252,11 @@ try
             Lifecycle = established, LifecycleCommand = end }).Snapshot!;
         var endEvidence = evidence with { Lifecycle = ended, ModifierCommand = modifierRoll with {
             ScopeRevision = ended.Revision, Rolls = null } };
-        var endVerified = SignedNativeMagicAuthority.VerifyEvidence(actor, Sign(endEvidence), ruleset, fingerprint, key, now)!;
-        Check(((NativeMagicModifierResult)SignedNativeMagicAuthority.Resolve(catalog, endVerified, approved)).Addition == 0,
+        var endVerified = NativeMagicPlanner.Validate(actor, endEvidence, ruleset, fingerprint)!;
+        Check(((NativeMagicModifierResult)NativeMagicPlanner.Resolve(catalog, endVerified, approved)).Addition == 0,
             "terminated modifier does not contribute");
     }
-    Console.WriteLine("PASS: exact signed A acquisition/access, staged B/C payment and " +
+    Console.WriteLine("PASS: native A acquisition/access, staged B/C payment and " +
         (published ? "published Cure Wounds" : "fixture temporary HP") +
         ", D scope transition; Sheet translators consume actual Core output.");
 }
