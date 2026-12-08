@@ -182,7 +182,9 @@ def run_browser():
                         coverage = next(f["value"] for f in facts["facts"] if f["key"] == "equipment-proficiency")
                         attributed = any(a["label"] == specialization_id for a in facts.get("sourceAttributions", []))
                         event(label + "-equipment-coverage-" + str(level),
-                              coverage == ("Proficient" if level >= 3 else "Unresolved") and attributed == (level >= 3), facts)
+                              coverage == ("Proficient" if level >= 3 else "Unresolved") and attributed == (level >= 3),
+                              {"coverage": coverage, "specializationAttribution": attributed,
+                               "sourceAttributions": facts.get("sourceAttributions", [])})
                 return access
 
             def acquire(access, opportunity, spell, suffix):
