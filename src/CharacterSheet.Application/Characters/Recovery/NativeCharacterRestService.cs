@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CharacterSheet.Application.RulesCore;
+using CharacterSheet.Application.Persistence;
 using CharacterSheet.Domain.Characters;
 
 namespace CharacterSheet.Application.Characters;
@@ -14,7 +15,7 @@ public sealed record NativeCharacterRestCommitResult(string Status, CharacterSta
 /// current state are accepted from the client. No public route is registered.
 /// </summary>
 public sealed class NativeCharacterRestService(CharacterStateService states, INativeRulesCoreGateway core,
-    ICompletedRestEvidenceIssuer? evidenceIssuer = null, INativeRestMagicComposer? magic = null)
+    ICharacterStateStore? store = null, INativeRestMagicComposer? magic = null)
 {
     public Task<NativeCharacterRestCommitResult> CommitAsync(Guid characterId,
         string restEventId, CancellationToken cancellationToken = default) =>
@@ -48,19 +49,17 @@ public sealed class NativeCharacterRestService(CharacterStateService states, INa
                 metadata["fingerprint"]?.GetValue<string>() is not { Length: 64 } fingerprint ||
                 !fingerprint.All(c => char.IsAsciiHexDigitLower(c)))
                 return new("native-rest-unavailable");
-            CompletedRestSignedEvidence? authorityEvidence = null;
-            if (completed is not null)
-            {
-                if (evidenceIssuer is null || completed.CharacterRevision != state.MutationRevision.Value ||
-                    completed.Fingerprint != fingerprint || completed.RulesetId != "first-party-001")
-                    return new("rest-evidence-unavailable");
-                authorityEvidence = await evidenceIssuer.IssueAsync(characterId, completed, cancellationToken);
-                if (authorityEvidence is null) return new("rest-evidence-unavailable");
-            }
+            if (completed is null || store is null || completed.CharacterRevision != state.MutationRevision.Value ||
+                completed.Fingerprint != fingerprint || completed.RulesetId != "first-party-001")
+                return new("rest-evidence-unavailable");
+            var root = await store.GetAsync(characterId, cancellationToken);
+            if (root is null || !MatchesSavedState(root, completed))
+                return new("rest-evidence-unavailable");
             var request = JsonSerializer.SerializeToElement(new
             {
                 characterId, characterRevision = state.MutationRevision.Value,
-                rulesetId = "first-party-001", fingerprint, restEventId, authorityEvidence
+                rulesetId = "first-party-001", fingerprint, restEventId,
+                context = completed.Context, command = completed.Command
             }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
             var response = await core.PlanVerifiedNativeRestAsync(request, cancellationToken);
             var translated = NativeCharacterRestPlanTranslator.Translate(state, fingerprint, restEventId, response);
@@ -95,6 +94,124 @@ public sealed class NativeCharacterRestService(CharacterStateService states, INa
         catch (ArgumentException) { return new("invalid-native-response"); }
         catch (NotSupportedException) { return new("native-rest-unavailable"); }
     }
+
+    // Compare the persisted before-state, not a new mechanical projection.
+    // Core independently resolves the transition. The supported commit slice
+    // is living, positive HP with fully initialized class occurrence pools.
+    public static bool MatchesSavedState(CharacterSheetRoot root, VerifiedCompletedRestSnapshot completed)
+    {
+        if (root is null || completed is null || root.CharacterId == Guid.Empty ||
+            root.MutationRevision != completed.CharacterRevision ||
+            completed.CharacterRevision is < 0 or long.MaxValue ||
+            completed.RulesetId != "first-party-001" ||
+            completed.Fingerprint is not { Length: 64 } fingerprint || !fingerprint.All(char.IsAsciiHexDigitLower) ||
+            !Id(completed.RestEventId) || root.CurrentHitPoints is not > 0 ||
+            root.DeathSaveSuccesses != 0 || root.DeathSaveFailures != 0 ||
+            root.RulesInputs.Any(i => CharacterNativeHealthKeys.IsLegacyDice(i.Key) ||
+                CharacterNativeHealthKeys.IsLegacyTemporary(i.Key)))
+            return false;
+        var context = completed.Context;
+        var command = completed.Command;
+        if (Text(context, "restEventId") != completed.RestEventId ||
+            Long(command, "expectedRevision") != completed.CharacterRevision ||
+            !Object(context, "health", out var health) ||
+            Text(health, "ownerId") != root.CharacterId.ToString("D") ||
+            Long(health, "revision") != root.MutationRevision ||
+            Int(health, "currentHitPoints") != root.CurrentHitPoints ||
+            Flag(health, "dead") != false || Flag(health, "stableAtZero") != false ||
+            !Object(context, "character", out var projection) ||
+            Text(projection, "rulesetId") != completed.RulesetId ||
+            Text(projection, "fingerprint") != fingerprint ||
+            Int(projection, "contractVersion") != 1 ||
+            Text(projection, "status") is not ("partial" or "resolved") ||
+            !Array(health, "hitDice", out var dice) || dice.GetArrayLength() is < 1 or > 100 ||
+            !Array(projection, "resources", out var ordinary) || ordinary.GetArrayLength() > 200)
+            return false;
+        var balances = root.RulesInputs.Where(i => i.Kind == CharacterRulesInputKind.Resource)
+            .ToDictionary(i => i.Key, i => i.IntegerValue, StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var pool in dice.EnumerateArray())
+        {
+            if (!Object(pool, "entitlement", out var entitlement) ||
+                !Guid.TryParseExact(Text(entitlement, "occurrenceId"), "D", out var id) || id == Guid.Empty ||
+                !seen.Add(CharacterNativeHealthKeys.HitDie(id)) ||
+                !balances.TryGetValue(CharacterNativeHealthKeys.HitDie(id), out var remaining) ||
+                remaining is not >= 0 || Int(pool, "remaining") != remaining)
+                return false;
+        }
+        if (seen.Count != balances.Keys.Count(k => k.StartsWith(CharacterNativeHealthKeys.HitDiePrefix,
+            StringComparison.Ordinal))) return false;
+        var grant = root.RulesInputs.SingleOrDefault(i => i.Kind == CharacterRulesInputKind.StringFact &&
+            i.Key == CharacterNativeHealthKeys.TemporaryGrant)?.TextValue;
+        var temp = balances.GetValueOrDefault(CharacterNativeHealthKeys.TemporaryHitPoints);
+        if (Object(health, "temporaryHitPoints", out var temporary))
+        {
+            if (!Id(grant) || Text(temporary, "grantId") != grant || temp is not > 0 ||
+                Int(temporary, "remaining") != temp) return false;
+        }
+        else if (grant is not null || temp is not (null or 0) ||
+            health.TryGetProperty("temporaryHitPoints", out var rawTemp) && rawTemp.ValueKind != JsonValueKind.Null)
+            return false;
+        // Recheck the actual managed envelope,
+        // including unchanged usage history, before planning the rest.
+        var magic = root.RulesInputs.Where(i => CharacterNativeMagicKeys.IsManaged(i.Key)).ToArray();
+        bool hasOrdinary = Object(context, "ordinaryCasting", out var casting);
+        if (magic.Length > 0)
+        {
+            if (magic.Length != 1 || magic[0].Key != CharacterOrdinaryCastingState.Key ||
+                magic[0].Kind != CharacterRulesInputKind.StringFact ||
+                magic[0].TextValue is not string encoded || !hasOrdinary ||
+                root.RulesInputs.Any(i => CharacterOrdinaryCastingState.IsLegacyOrdinary(i.Key)))
+                return false;
+            try
+            {
+                if (!NativeOrdinaryCastingPlanTranslator.MatchesProjection(
+                    CharacterOrdinaryCastingState.Decode(encoded),
+                    System.Text.Json.Nodes.JsonNode.Parse(casting.GetRawText())))
+                    return false;
+            }
+            catch (Exception e) when (e is ArgumentException or JsonException or InvalidOperationException)
+            { return false; }
+        }
+        else if (context.TryGetProperty("ordinaryCasting", out var unexpected) &&
+            unexpected.ValueKind != JsonValueKind.Null)
+            return false;
+
+        foreach (var resource in ordinary.EnumerateArray())
+        {
+            var id = Text(resource, "id");
+            if (hasOrdinary && CharacterOrdinaryCastingState.IsLegacyOrdinary(id))
+                continue;
+            if (!Id(id) || !id!.StartsWith("resource.", StringComparison.Ordinal) ||
+                CharacterNativeHealthKeys.IsManaged(id) || !seen.Add(id) ||
+                !balances.TryGetValue(id, out var current) || current is not >= 0 ||
+                Int(resource, "current") != current)
+                return false;
+        }
+        // Do not omit an independent independent saved balance.
+        return balances.Keys.All(key => CharacterNativeHealthKeys.IsManaged(key) || seen.Contains(key));
+    }
+
+    private static bool Id(string? id) => !string.IsNullOrWhiteSpace(id) && id.Length <= 160 &&
+        id == id.Trim() && !id.Any(char.IsControl);
+    private static bool Property(JsonElement value, string key, out JsonElement member)
+    {
+        member = default;
+        return value.ValueKind == JsonValueKind.Object && value.TryGetProperty(key, out member);
+    }
+    private static bool Object(JsonElement value, string key, out JsonElement member) =>
+        Property(value, key, out member) && member.ValueKind == JsonValueKind.Object;
+    private static bool Array(JsonElement value, string key, out JsonElement member) =>
+        Property(value, key, out member) && member.ValueKind == JsonValueKind.Array;
+    private static string? Text(JsonElement value, string key) =>
+        Property(value, key, out var member) && member.ValueKind == JsonValueKind.String ? member.GetString() : null;
+    private static long? Long(JsonElement value, string key) =>
+        Property(value, key, out var member) && member.ValueKind == JsonValueKind.Number && member.TryGetInt64(out var n) ? n : null;
+    private static int? Int(JsonElement value, string key) =>
+        Property(value, key, out var member) && member.ValueKind == JsonValueKind.Number && member.TryGetInt32(out var n) ? n : null;
+    private static bool? Flag(JsonElement value, string key) =>
+        Property(value, key, out var member) && member.ValueKind is JsonValueKind.True or JsonValueKind.False ? member.GetBoolean() : null;
+
 }
 
 public sealed record NativeCharacterRestBatchResult(CharacterVerifiedIntegerBatch? Batch = null,
