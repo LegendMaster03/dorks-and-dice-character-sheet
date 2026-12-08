@@ -6,6 +6,8 @@ services:
     environment:
       ConnectionStrings__CharacterSheet: "${ConnectionStrings__CharacterSheet:?ConnectionStrings__CharacterSheet must be configured}"
       ToolHost__BaseUrl: "http://dorks-and-dice-site:8080"
+      # Use the same authority key as the public Rules Core service.
+      CharacterAuthority__MagicSigningKey: "${CharacterAuthority__MagicSigningKey:-}"
       CharacterArt__StoragePath: "/var/lib/dorks-and-dice-character-sheet/art"
     volumes:
       - character-sheet-art:/var/lib/dorks-and-dice-character-sheet/art
