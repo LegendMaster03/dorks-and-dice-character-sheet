@@ -98,10 +98,23 @@ internal static class NativeVerifiedTrainingReader
             var item = items.OfType<JsonObject>().SingleOrDefault(value =>
                 value["occurrenceId"]?.GetValue<string>() == holdingId);
             var coverage = item?["equipmentCoverage"] as JsonObject;
-            return coverage?["scope"]?.GetValue<string>() == "composed" &&
-                coverage["status"]?.GetValue<string>() == "resolved"
-                ? new(inputs, null, resolved, coverage)
-                : new(inputs, null);
+            // A complete scope must include the numerical level and consistent
+            // binary consequences for the very same linked armor occurrence.
+            // Never execute a partially populated or contradictory response.
+            if (coverage is null ||
+                coverage["scope"]?.GetValue<string>() != "composed" ||
+                coverage["status"]?.GetValue<string>() != "resolved" ||
+                coverage["trainingLevel"]?.GetValue<int>() is not int level || level < 0 ||
+                item?["equipmentTypeId"]?.GetValue<string>() != resolved["equipmentTypeId"]?.GetValue<string>() ||
+                resolved["equipmentTypeId"]?.GetValue<string>() is not { Length: > 0 } ||
+                coverage["proficient"]?.GetValue<bool>() != (level > 0) ||
+                resolved["proficient"]?.GetValue<bool>() != (level > 0) ||
+                resolved["affectedSkillDisadvantage"]?.GetValue<bool>() != (level == 0) ||
+                resolved["attackRollAdjustment"]?.GetValue<int>() is not int adjustment ||
+                resolved["armorCheckPenalty"]?.GetValue<int>() is not int penalty ||
+                adjustment != (level == 0 ? penalty : 0))
+                return new(inputs, "invalid-native-response:armor-training");
+            return new(inputs, null, resolved, coverage);
         }
         catch (RulesCoreGatewayException error)
         {

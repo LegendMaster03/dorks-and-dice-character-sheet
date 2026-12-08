@@ -787,6 +787,29 @@ Ensure(naked.Inventory?.ItemOccurrences?.Single(i => i.OccurrenceId == armorId).
 Ensure(both.Inventory?.ItemOccurrences?.Single(i => i.OccurrenceId == heavyShieldId).Facts?
     .Any(f => f.Key == "shield-contribution" && f.Value == "+3") == true,
     "Shield contribution did not reach Sheet.");
+var shieldOnly = await ArmorSheet(bothState with { InventoryItemOccurrences = bothState.InventoryItemOccurrences
+    .Select(i => i.Id == armorId ? i with { IsEquipped = false } : i).ToArray() });
+Ensure(Defense(shieldOnly, "ac.normal") == Defense(naked, "ac.normal") + 3 &&
+    shieldOnly.Movement?.Any(m => m.Key == "movement.walk" && m.EffectiveValue is int feet && feet == 25) == true,
+    "Removing armor alone must preserve the shield contribution.");
+var plate = await ArmorSheet(equippedArmorState with { InventoryItemOccurrences = equippedArmorState.InventoryItemOccurrences
+    .Select(i => i.Id == armorId ? i with { RuleConceptKey = "baseitem.plate-armor" } : i).ToArray() });
+foreach (var (key, delta) in new[] { ("ac.base", 0), ("ac.normal", 7), ("ac.flat-footed", 9),
+    ("ac.touch", -2), ("ac.touch-flat-footed", -2) })
+    Ensure(Defense(plate, key) == Defense(naked, key) + delta, "Sheet Full Plate AC delta: " + key);
+Ensure(plate.Movement?.Any(m => m.Key == "movement.walk" && m.EffectiveValue is int feet && feet == 20) == true,
+    "Full Plate speed adjustment did not reach Sheet.");
+foreach (var size in new[] { -1, 1 })
+{
+    var resized = await ArmorSheet(equippedArmorState with { InventoryItemOccurrences = equippedArmorState.InventoryItemOccurrences
+        .Select(i => i.Id == armorId ? i with { ArmorManufacturedSizeIndex = size } : i).ToArray() });
+    Ensure(Defense(resized, "ac.normal") == Defense(mailSheet, "ac.normal"),
+        "Compatible adjacent sizes must not change armor protection.");
+    var facts = resized.Inventory!.ItemOccurrences!.Single(i => i.OccurrenceId == armorId).Facts!;
+    Ensure(facts.Any(f => f.Key == "armor-reference-weight" && f.Value == "40 lb") &&
+        !facts.Any(f => f.Key == "weight") && resized.Inventory.Carrying?.Carried?.Value == "Unavailable",
+        "Non-Medium armor must retain its reference mass without inventing carried mass.");
+}
 var removedArmor = await ArmorSheet(armorBaselineState);
 Ensure(Defense(removedArmor, "ac.normal") == Defense(naked, "ac.normal"),
     "Removal failed to restore base defense projection.");
@@ -798,6 +821,7 @@ Ensure(invalidFit.Defenses?.Values.Any(d => d.Key == "ac.normal") != true &&
 Ensure(mailSheet.ArmorRolls is { TrainingResolved: false, AttackAdjustment: null },
     "A missing known grant must not establish nonproficiency.");
 var boundRevision = 0;
+var contradictoryTraining = false;
 // Model the existing verified endpoint's return after an owner authority has
 // independently supplied a complete (empty) qualification set for the fixture.
 gateway.ArmorTrainingResponse = primary =>
@@ -821,7 +845,11 @@ gateway.ArmorTrainingResponse = primary =>
                 primary.SelectedOptions, primary.ArmorPreview, primary.InventoryOccurrences,
                 skills = new { }, competencies = new { }
             },
-            projection = verified with { EffectiveEquipment = verified.EffectiveEquipment! with { CoverageScope = "composed" } }
+            projection = verified with
+            {
+                EffectiveEquipment = verified.EffectiveEquipment! with { CoverageScope = "composed" },
+                ArmorPreview = contradictoryTraining ? verified.ArmorPreview! with { Proficient = true } : verified.ArmorPreview
+            }
         }
     };
 };
@@ -834,6 +862,10 @@ Ensure(untrainedArmor.ArmorRolls is { TrainingResolved: true, AttackAdjustment: 
     restrictions.AffectedSkills.Contains("skill.climb") && !restrictions.AffectedSkills.Contains("skill.hide") &&
     Defense(untrainedArmor, "ac.normal") == Defense(mailSheet, "ac.normal"),
     "Verified zero must enable attack ACP and disadvantage on affected Skills without changing physical effects.");
+contradictoryTraining = true;
+var contradictoryArmor = await ArmorSheet(equippedArmorState);
+Ensure(contradictoryArmor.ArmorRolls is { TrainingResolved: false, AttackAdjustment: null },
+    "Contradictory proficiency and numerical training must not reach roll controls.");
 gateway.ArmorTrainingResponse = null;
 Console.WriteLine("PASS exact ordinary armor + shield Sheet bridge, handling references, removal and invalid fit");
 #endif

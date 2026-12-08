@@ -1269,7 +1269,7 @@ public static class NativeCharacterPresentationBridge
             ReadText(metadata["capabilities"], "verifiedOrdinaryArmorTraining") == "owner-revision-v1")
         {
             var authoritative = await NativeVerifiedTrainingReader.ResolveAsync(gateway, build, state, rulesetId,
-                fingerprint, armorOriginRevision, abilities, classEntries, nativeChoices.Ids, cancellationToken, armorPreview);
+                fingerprint, armorOriginRevision, effectiveScores ?? abilities, classEntries, nativeChoices.Ids, cancellationToken, armorPreview);
             if (authoritative is { Armor: { } verifiedArmor, ArmorCoverage: { } armorCoverage } &&
                 ReadText(verifiedArmor, "equipmentTypeId") == ReadText(nativeArmor, "equipmentTypeId") &&
                 ReadInt(verifiedArmor, "armorCheckPenalty") == ReadInt(nativeArmor, "armorCheckPenalty") &&
