@@ -46,13 +46,13 @@ public sealed class CompletedRestMagicEvidenceTests
         VerifiedCompletedRestSnapshot Evidence() => new("rest", root.MutationRevision,
             "first-party-001", fingerprint, JsonSerializer.SerializeToElement(context),
             JsonSerializer.SerializeToElement(new { expectedRevision = root.MutationRevision }));
-        Assert.True(SiteCompletedRestEvidenceIssuer.MatchesSavedState(root, Evidence()));
+        Assert.True(NativeCharacterRestService.MatchesSavedState(root, Evidence()));
         context["ordinaryCasting"]!["highTierMask"] = 0;
-        Assert.False(SiteCompletedRestEvidenceIssuer.MatchesSavedState(root, Evidence()));
+        Assert.False(NativeCharacterRestService.MatchesSavedState(root, Evidence()));
         context["ordinaryCasting"]!["highTierMask"] = 1;
         context["character"]!["resources"]!.AsArray().RemoveAt(0);
-        Assert.False(SiteCompletedRestEvidenceIssuer.MatchesSavedState(root, Evidence()));
+        Assert.False(NativeCharacterRestService.MatchesSavedState(root, Evidence()));
         context["ordinaryCasting"] = null;
-        Assert.False(SiteCompletedRestEvidenceIssuer.MatchesSavedState(root, Evidence()));
+        Assert.False(NativeCharacterRestService.MatchesSavedState(root, Evidence()));
     }
 }
