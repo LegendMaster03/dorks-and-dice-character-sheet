@@ -162,7 +162,7 @@ public static class NativeCharacterPresentationBridge
         string? taskAbility = null,
         INativeClassDecisionAuthority? classDecisionAuthority = null,
         NativeBoundResourceAction? resourceAction = null,
-        INativeOrdinaryArmorAuthority? ordinaryArmorAuthority = null)
+        NativeSavedTrainingSnapshot? savedTrainingSources = null)
     {
         ArgumentNullException.ThrowIfNull(gateway);
         ArgumentNullException.ThrowIfNull(build);
@@ -1270,9 +1270,9 @@ public static class NativeCharacterPresentationBridge
         var independentlyResolvedArmor = false;
         // This is server-owned, revision-bound input assembled from the
         // persisted build, life choices and revalidated Origin, not a browser
-        // assertion of the absence of training. Do not sign incomplete sources.
-        var signedArmor = armorCapability == "signed-owner-equipment-v1" &&
-            ordinaryArmorAuthority is not null && decisionPrimary is not null &&
+        // assertion of the absence of training. Do not compose incomplete sources.
+        var savedArmorSources = armorCapability == "owner-sources-v1" &&
+            savedTrainingSources is not null && decisionPrimary is not null &&
             originIntrinsics is not null && !unknownFoundation && !manualRuleBaseline &&
             !unknownTraining && !manualConditions && savedSourceResult is not null &&
             classEntries.Length == 1 && resourceAction is null;
@@ -1282,20 +1282,20 @@ public static class NativeCharacterPresentationBridge
         var armorStatus = ReadText(nativeArmor, "status");
         var needsArmorTraining = armorHolding is not null && armorStatus == "training-unresolved";
         var ordinaryAttackSupported = ReadText(metadata["capabilities"], "ordinaryAttackAccuracy") ==
-            "signed-owner-spell-basis-v1";
+            "owner-source-spell-basis-v1";
         // Do not certify an ability baseline that omitted Origin effects or
         // outstanding advancement decisions.
         var completeAttackInputs = ordinaryAttackSupported && !abilityUnresolved &&
             !classAbilityAllocationUnresolved && !unmodeledNativeConditions;
-        var needsAttackTraining = signedArmor && ordinaryAttackSupported && armorPreview is not null &&
+        var needsAttackTraining = savedArmorSources && ordinaryAttackSupported && armorPreview is not null &&
             armorStatus is ("no-armor" or "resolved" or "training-unresolved");
         if (state is not null && committedOriginRevision is long armorOriginRevision &&
-            (needsArmorTraining && (armorCapability == "owner-revision-v1" || signedArmor) || needsAttackTraining))
+            (needsArmorTraining && (armorCapability == "owner-revision-v1" || savedArmorSources) || needsAttackTraining))
         {
             var authoritative = await NativeVerifiedTrainingReader.ResolveAsync(gateway, build, state, rulesetId,
                 fingerprint, armorOriginRevision, effectiveScores ?? abilities, classEntries, nativeChoices.Ids, cancellationToken, armorPreview,
-                signedArmor ? ordinaryArmorAuthority : null,
-                signedArmor ? decisionPrimary! with { AttackInputsComplete = completeAttackInputs } : null);
+                savedArmorSources ? savedTrainingSources : null,
+                savedArmorSources ? decisionPrimary! with { AttackInputsComplete = completeAttackInputs } : null);
             armorAuthorityDiagnostic = authoritative.Diagnostic;
             if (armorHolding is null && armorStatus == "no-armor")
             {
