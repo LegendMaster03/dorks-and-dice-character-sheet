@@ -485,7 +485,8 @@ public static class NativeCharacterPresentationBridge
                 CharacterRulesInputKinds.KnownSpell or
                 CharacterRulesInputKinds.Choice) &&
                 !(input.Kind == CharacterRulesInputKinds.BooleanFact &&
-                    (input.Key == CharacterStartingEquipmentReceipt.Key || input.Key == "inspiration")) &&
+                    (input.Key == CharacterStartingEquipmentReceipt.Key || input.Key == "inspiration" ||
+                     input.Key == NativeInventoryPresentation.EncumbranceOptionKey)) &&
                 !(input.Kind == CharacterRulesInputKinds.IntegerFact && IsManualDefenseKey(input.Key))) == true;
         var unmodeledSelections = routineStateUnavailable || unknownFoundation ||
             unmodeledNativeConditions;
@@ -602,11 +603,20 @@ public static class NativeCharacterPresentationBridge
             ReadText(metadata["capabilities"], "ordinaryShieldPreview") == "declared-single-shield-v1"
                 ? NativeInventoryPresentation.CreateShieldPreview(state.InventoryItemOccurrences)
                 : null;
+        var encumbranceEnabled = state?.RulesInputs?.Any(input =>
+            input.Kind == CharacterRulesInputKinds.BooleanFact &&
+            input.Key == NativeInventoryPresentation.EncumbranceOptionKey && input.BooleanValue == true) == true;
+        var encumbrance = inventoryInput is not null &&
+            ReadText(metadata["capabilities"], "optionalEncumbrance") == "capacity-load-v1"
+                ? NativeInventoryPresentation.CreateEncumbranceInput(encumbranceEnabled,
+                    abilityUnresolved ? null : originIntrinsics?.Size)
+                : null;
         var request = JsonSerializer.SerializeToElement(new
         {
             rulesetId,
             fingerprint,
             inventoryOccurrences = inventoryInput,
+            encumbrance,
             armorPreview,
             shieldPreview,
             classEquipmentSelections = NativeEquipmentChoicePresentation.ReadSelections(state),
@@ -1167,7 +1177,8 @@ public static class NativeCharacterPresentationBridge
                     item.Id, item.ComponentIds!, Composition: item.Composition)).ToArray());
         var trainingBaseline = calculatedTraining.Entries.Any(entry => entry.TrainingDependency is not null);
         var resolvedWalkingSpeed = originIntrinsics?.BaseWalkingSpeedFeet is null || routineStateUnavailable ||
-            unmodeledNativeConditions
+            unmodeledNativeConditions || encumbranceEnabled &&
+                ReadText(projection["encumbrance"], "status") is not ("unencumbered" or "encumbered" or "heavily-encumbered")
             ? null : Numeric(values, "movement.walk");
         var defenses = new List<DefensePresentationView>();
         if (defenseContributions is not null && !allocationWithholdsValues)
@@ -1286,7 +1297,8 @@ public static class NativeCharacterPresentationBridge
         // Do not certify an ability baseline that omitted Origin effects or
         // outstanding advancement decisions.
         var completeAttackInputs = ordinaryAttackSupported && !abilityUnresolved &&
-            !classAbilityAllocationUnresolved && !unmodeledNativeConditions;
+            !classAbilityAllocationUnresolved && !unmodeledNativeConditions &&
+            (!encumbranceEnabled || encumbrance is not null);
         var needsAttackTraining = savedArmorSources && ordinaryAttackSupported && armorPreview is not null &&
             armorStatus is ("no-armor" or "resolved" or "training-unresolved");
         if (state is not null && committedOriginRevision is long armorOriginRevision &&
@@ -1326,7 +1338,8 @@ public static class NativeCharacterPresentationBridge
                 armorAuthorityDiagnostic ??= "unverified-authority:armor-training";
         }
         var inventory = inventoryInput is null || state is null ? null :
-            NativeInventoryPresentation.Read(projection["inventory"], state.InventoryItemOccurrences, nativeArmor, nativeShield);
+            NativeInventoryPresentation.Read(projection["inventory"], state.InventoryItemOccurrences, nativeArmor, nativeShield,
+                projection["encumbrance"], encumbranceEnabled);
         var projectedEquipment = new HashSet<Guid>();
         if (armorPreview is not null && ReadText(nativeArmor, "status") is "resolved" or "training-unresolved" &&
             Guid.TryParseExact(ReadText(nativeArmor, "holdingId"), "D", out var projectedArmor))

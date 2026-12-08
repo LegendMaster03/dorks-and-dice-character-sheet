@@ -6,6 +6,7 @@ import { renderInnateLedger } from "./features/spells/innate-ledger.js";
 import { resolveNativeOrdinaryCheckMode } from "./rules-core-native-api.js";
 import { loadCharacterPresentation } from "./character-presentation-api.js";
 import { ordinaryCheckTargets } from "./features/checks/ordinary-checks.js";
+import { ENCUMBRANCE_OPTION_KEY } from "./ui/character-mechanics.js";
 import "./styles.css";
 import { createInitialState } from "./app-state.js";
 import {
@@ -408,6 +409,10 @@ function renderWorkspace(
             resolveOrdinaryCheckMode: (target, fearVisibility) => {
                 if (state.routine.status !== "ready" || state.routine.state === null)
                     return Promise.reject(new Error("Character conditions are unavailable. Reload the sheet."));
+                const enabled = state.routine.state.rulesInputs?.some(input =>
+                    input.kind === "booleanFact" && input.key === ENCUMBRANCE_OPTION_KEY && input.booleanValue === true) === true;
+                if (enabled !== (target.encumbranceEnabled === true))
+                    return Promise.reject(new Error("Encumbrance is refreshing. Reload the character projection before rolling."));
                 return resolveNativeOrdinaryCheckMode(environment,
                     state.routine.state.conditions.map(condition => condition.ruleConceptKey), target, fearVisibility);
             },
@@ -544,6 +549,9 @@ function renderWorkspace(
                         classLevel)
             },
             routine: {
+                setEncumbranceEnabled: enabled =>
+                    rulesInputWorkflow.setBooleanFact(character.characterId, ENCUMBRANCE_OPTION_KEY, enabled,
+                        { resolveReferences: false }),
                 setInspiration: inspired =>
                     rulesInputWorkflow.setBooleanFact(
                         character.characterId,

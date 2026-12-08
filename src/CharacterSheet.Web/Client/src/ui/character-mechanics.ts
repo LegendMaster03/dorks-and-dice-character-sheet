@@ -219,9 +219,16 @@ export interface ItemOccurrenceMechanicsView {
     sourceAttributions?: readonly SourceAttributionView[];
 }
 
+export const ENCUMBRANCE_OPTION_KEY = "native-encumbrance.enabled";
+
 export interface CarryingLoadView {
     carried?: DisplayFieldView;
     load?: DisplayFieldView;
+    capacity?: DisplayFieldView;
+    encumbranceEnabled?: boolean;
+    encumbranceStatus?: string;
+    speedReductionFeet?: number;
+    disadvantagedAbilityIds?: readonly string[];
     thresholds?: readonly DisplayFieldView[];
     sourceAttributions?: readonly SourceAttributionView[];
 }

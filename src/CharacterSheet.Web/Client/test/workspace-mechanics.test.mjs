@@ -2777,3 +2777,23 @@ test("Innate grants share ordinary spell-level groups without combining independ
         "data-innate-spell-key", "innate.unknown").length, 1);
     assert.ok(targets.has("innate.one") && targets.has("innate.two"));
 });
+
+
+test("encumbrance check grants use the Core-supplied ability identities and block unresolved load", () => {
+    const mechanics = {
+        savingThrows: [
+            { key: "save.fortitude", label: "Fortitude", effectiveValue: 2, governingAbility: "constitution" },
+            { key: "save.will", label: "Will", effectiveValue: 3, governingAbility: "wisdom" }
+        ],
+        inventory: { carrying: { encumbranceEnabled: true, encumbranceStatus: "heavily-encumbered",
+            disadvantagedAbilityIds: ["ability.strength", "ability.dexterity", "ability.constitution"] } }
+    };
+    const [fortitude, will] = ordinaryCheckTargets(mechanics);
+    assert.equal(fortitude.encumbranceDisadvantage, true);
+    assert.equal(will.encumbranceDisadvantage, undefined);
+    mechanics.inventory.carrying.encumbranceStatus = "unresolved";
+    assert.ok(ordinaryCheckTargets(mechanics).every(target => target.encumbranceRollBlock));
+    mechanics.inventory.carrying.encumbranceEnabled = false;
+    assert.ok(ordinaryCheckTargets(mechanics).every(target => target.encumbranceDisadvantage === undefined &&
+        target.encumbranceRollBlock === undefined));
+});

@@ -17,6 +17,9 @@ export interface OrdinaryCheckTarget {
     ability?: string;
     armorDisadvantage?: boolean;
     armorRollBlock?: string;
+    encumbranceEnabled?: boolean;
+    encumbranceDisadvantage?: boolean;
+    encumbranceRollBlock?: string;
 }
 export type OrdinaryCheckMode = "normal" | "advantage" | "disadvantage";
 export type ResolveMagicRoll = (target: OrdinaryCheckTarget) => Promise<NativeMagicRollContribution>;
@@ -73,7 +76,17 @@ export function ordinaryCheckTargets(mechanics: CharacterMechanicsView | null): 
                     affected > 0 ? { armorDisadvantage: true } : {}) });
         }
     }
-    return result;
+    const carrying = mechanics?.inventory?.carrying;
+    if (!carrying?.encumbranceEnabled) return result;
+    const resolved = ["unencumbered", "encumbered", "heavily-encumbered"].includes(carrying.encumbranceStatus ?? "");
+    const affected = carrying.disadvantagedAbilityIds ?? [];
+    return result.map(target => {
+        const ability = target.ability?.startsWith("ability.") ? target.ability : "ability." + target.ability;
+        return { ...target, encumbranceEnabled: true,
+            ...(!resolved || affected.length > 0 && !target.ability
+                ? { encumbranceRollBlock: "Resolve carried load or determine the applicable roll mode." }
+                : affected.includes(ability) ? { encumbranceDisadvantage: true } : {}) };
+    });
 }
 
 /** A Skill task ability is contextual, never a separately saved character statistic. */

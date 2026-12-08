@@ -100,6 +100,37 @@ public sealed class NativeInventoryPresentationTests
     }
 
     [Fact]
+    public void EncumbranceConsumesOnlyCoreAssessmentAndSavedOption()
+    {
+        var input = NativeInventoryPresentation.CreateEncumbranceInput(true, "size.large");
+        Assert.True(input.Enabled);
+        Assert.Equal(1, input.EffectiveCapacitySizeIndex);
+        Assert.Null(NativeInventoryPresentation.CreateEncumbranceInput(true, null).EffectiveCapacitySizeIndex);
+        var assessment = JsonNode.Parse("""
+            {"status":"heavily-encumbered","carryCapacityPounds":150,"speedReductionFeet":20,
+             "disadvantagedAbilityIds":["ability.strength","ability.dexterity","ability.constitution"]}
+            """);
+        var view = NativeInventoryPresentation.Read(Result(), [Item],
+            encumbrance: assessment, encumbranceEnabled: true)!.Carrying!;
+        Assert.Equal("150 lb", view.Capacity!.Value);
+        Assert.Equal("Heavily encumbered", view.Load!.Value);
+        Assert.Equal(20, view.SpeedReductionFeet);
+        Assert.Contains("ability.strength", view.DisadvantagedAbilityIds!);
+        // The consumer renders Core's result, even if the synthetic fixture
+        // total is different; it does not calculate a second threshold.
+        var disabled = NativeInventoryPresentation.Read(Result(), [Item],
+            encumbrance: assessment)!.Carrying!;
+        Assert.False(disabled.EncumbranceEnabled);
+        Assert.Equal("Encumbrance disabled", disabled.Load!.Value);
+        Assert.Empty(disabled.DisadvantagedAbilityIds!);
+        var unresolved = NativeInventoryPresentation.Read(Result(), [Item],
+            encumbranceEnabled: true)!.Carrying!;
+        Assert.Equal("unavailable", unresolved.EncumbranceStatus);
+        Assert.Equal("Load not resolved", unresolved.Load!.Value);
+        Assert.Null(unresolved.SpeedReductionFeet);
+    }
+
+    [Fact]
     public void UnavailableMassAndMismatchedIdentityStayUnavailable()
     {
         var node = Result();
