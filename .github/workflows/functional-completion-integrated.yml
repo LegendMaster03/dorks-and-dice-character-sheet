@@ -128,7 +128,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: ${{ fromJSON(github.head_ref == 'fix/consolidate-native-mechanics-20261207' && '["default","cooking","painting","singing","warlock","ordinary-attacks"]' || github.head_ref == 'feature/ordinary-attack-projection-20261207' && '["ordinary-attacks"]' || github.head_ref == 'feature/generic-class-projection-20261203' && '["cooking","painting","singing","warlock"]' || '["default"]') }}
+        group: ${{ fromJSON(github.head_ref == 'feature/size-only-armor-fit-20261208' && '["default","ordinary-attacks"]' || github.head_ref == 'fix/consolidate-native-mechanics-20261207' && '["default","cooking","painting","singing","warlock","ordinary-attacks"]' || github.head_ref == 'feature/ordinary-attack-projection-20261207' && '["ordinary-attacks"]' || github.head_ref == 'feature/generic-class-projection-20261203' && '["cooking","painting","singing","warlock"]' || '["default"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
