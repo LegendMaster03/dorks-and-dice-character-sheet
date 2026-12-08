@@ -21,7 +21,7 @@ public sealed record LifeExperienceNativePlan(bool Ready, string Status,
 /// </summary>
 public sealed class CharacterLifeExperienceNativePlans(
     CharacterLifeExperienceDraftService drafts, ICharacterAuthorizedOriginStore origins,
-    INativeRulesCoreGateway rules, ILifeExperiencePlanEvidenceIssuer evidenceIssuer)
+    INativeRulesCoreGateway rules)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -71,15 +71,16 @@ public sealed class CharacterLifeExperienceNativePlans(
             JsonNode response;
             if (operation == "plan")
             {
-                var evidence = await evidenceIssuer.IssueAsync(characterId, revision, originRevision,
-                    draft.RulesetId, draft.Fingerprint, draft.Proposal, cancellationToken);
-                if (evidence is null)
+                if (draft.UpbringingSelectionId is not Guid upbringing || upbringing == Guid.Empty ||
+                    draft.BackgroundSelectionId is not Guid background || background == Guid.Empty ||
+                    upbringing == background || !CharacterLifeExperienceDraftService.ValidProposal(draft.Proposal))
                     return Block("life-experience-source-authority-unavailable", originRevision);
                 response = await rules.VerifyNativeLifeExperiencePlanAsync(JsonSerializer.SerializeToElement(new
                 {
                     characterId, originRevision = originRevision, characterRevision = revision,
                     draft.RulesetId, draft.Fingerprint, proposal = draft.Proposal,
-                    authorityEvidence = evidence
+                    acquisition = true,
+                    savedSources = new { upbringingSelectionId = upbringing, backgroundSelectionId = background }
                 }, JsonOptions), cancellationToken);
             }
             else if (operation == "training")
