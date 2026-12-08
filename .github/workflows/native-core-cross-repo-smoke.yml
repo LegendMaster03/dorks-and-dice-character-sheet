@@ -51,8 +51,8 @@ jobs:
           --
           "$GITHUB_WORKSPACE/rules-core/data/rulesets"
 
-      - name: Exercise real signed ordinary accuracy across the exact paired revisions
-        if: github.head_ref == 'fix/consolidate-native-mechanics-20261207' || github.head_ref == 'feature/ordinary-attack-projection-20261207'
+      - name: Exercise real native ordinary accuracy across the exact paired revisions
+        if: github.event_name == 'push' || github.head_ref == 'fix/consolidate-native-mechanics-20261207' || github.head_ref == 'feature/ordinary-attack-projection-20261207'
         run: >-
           dotnet run
           --project tests/NativeCoreContractProbe/NativeCoreContractProbe.csproj
@@ -65,11 +65,12 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: LegendMaster03/dorks-and-dice-rules-core
-          ref: ${{ github.head_ref == 'fix/consolidate-native-mechanics-20261207' && '3b64bbe16ed5917acd6277b704b4c5b034705fb3' || 'a1d106a3ee04054c7b970530ae5af60a3cbb5ca3' }}
+          ref: ${{ github.head_ref == 'fix/consolidate-native-mechanics-20261207' && '3b64bbe16ed5917acd6277b704b4c5b034705fb3' || 'main' }}
           path: armor-rules-core
           persist-credentials: false
-      - name: Verify the checked-out ordinary armor revision
-        run: test "$(git -C armor-rules-core rev-parse HEAD)" = "${{ github.head_ref == 'fix/consolidate-native-mechanics-20261207' && '3b64bbe16ed5917acd6277b704b4c5b034705fb3' || 'a1d106a3ee04054c7b970530ae5af60a3cbb5ca3' }}"
+      - name: Verify the exact paired ordinary armor revision
+        if: github.head_ref == 'fix/consolidate-native-mechanics-20261207'
+        run: test "$(git -C armor-rules-core rev-parse HEAD)" = "3b64bbe16ed5917acd6277b704b4c5b034705fb3"
       - name: Exercise exact ordinary armor and shield through Sheet
         run: >-
           dotnet run
@@ -80,7 +81,7 @@ jobs:
           "$GITHUB_WORKSPACE/armor-rules-core/data/rulesets"
 
       - name: Exercise generic future class and complete Warlock progression
-        if: github.head_ref == 'fix/consolidate-native-mechanics-20261207' || github.head_ref == 'feature/generic-class-projection-20261203'
+        if: github.event_name == 'push' || github.head_ref == 'fix/consolidate-native-mechanics-20261207' || github.head_ref == 'feature/generic-class-projection-20261203'
         run: >-
           dotnet run
           --project tests/NativeCoreContractProbe/NativeCoreContractProbe.csproj
@@ -103,14 +104,14 @@ jobs:
         if: github.head_ref == 'feature/native-magic-consumer-execution-20261202'
         run: test "$(git -C rules-core rev-parse HEAD)" = "5f93d1a0aba3904866abe9ab8b2ad112ae375f0f"
       - name: Exercise actual integrated magic planners and Sheet translation
-        if: github.head_ref == 'fix/consolidate-native-mechanics-20261207' || github.head_ref == 'feature/native-magic-consumer-execution-20261202' || github.head_ref == 'feature/generic-class-projection-20261203'
+        if: github.event_name == 'push' || github.head_ref == 'fix/consolidate-native-mechanics-20261207' || github.head_ref == 'feature/native-magic-consumer-execution-20261202' || github.head_ref == 'feature/generic-class-projection-20261203'
         run: >-
           dotnet run
           --project tests/NativeMagicExecutionProbe/NativeMagicExecutionProbe.csproj
           -p:RulesCoreCheckout="$GITHUB_WORKSPACE/rules-core"
 
       - name: Exercise actual published Cure Wounds through the integrated magic planners
-        if: github.head_ref == 'fix/consolidate-native-mechanics-20261207' || github.head_ref == 'feature/native-magic-consumer-execution-20261202' || github.head_ref == 'feature/generic-class-projection-20261203'
+        if: github.event_name == 'push' || github.head_ref == 'fix/consolidate-native-mechanics-20261207' || github.head_ref == 'feature/native-magic-consumer-execution-20261202' || github.head_ref == 'feature/generic-class-projection-20261203'
         run: >-
           dotnet run
           --project tests/NativeMagicExecutionProbe/NativeMagicExecutionProbe.csproj
@@ -122,7 +123,7 @@ jobs:
         if: github.head_ref == 'feature/core-defined-repertoire-candidates-20261202'
         run: test "$(git -C rules-core rev-parse HEAD)" = "d6d800f198d4f730423ad382b0d14aefccf69a8c"
       - name: Published Bard progression through native Core plans and Sheet receipts
-        if: github.head_ref == 'fix/consolidate-native-mechanics-20261207' || github.head_ref == 'feature/core-defined-repertoire-candidates-20261202' || github.head_ref == 'feature/generic-class-projection-20261203'
+        if: github.event_name == 'push' || github.head_ref == 'fix/consolidate-native-mechanics-20261207' || github.head_ref == 'feature/core-defined-repertoire-candidates-20261202' || github.head_ref == 'feature/generic-class-projection-20261203'
         run: >-
           dotnet run
           --project tests/NativeMagicExecutionProbe/NativeMagicExecutionProbe.csproj
