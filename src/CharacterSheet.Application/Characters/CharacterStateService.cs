@@ -26,7 +26,7 @@ public sealed record CharacterInventoryItemOccurrenceView(
     Guid? ContainerOccurrenceId = null,
     DateTimeOffset? UpdatedAt = null,
     string? CustomName = null,
-    int? ArmorManufacturedSizeIndex = null, bool? ArmorFits = null, bool? ArmorOrdinaryUnmodified = null, bool? ShieldUsableOrdinaryUnmodified = null);
+    int? ArmorManufacturedSizeIndex = null, bool? ShieldUsableOrdinaryUnmodified = null);
 
 public sealed record CharacterNoteView(
     Guid Id,
@@ -352,7 +352,7 @@ public sealed class CharacterStateService(
         bool isAttuned,
         Guid? containerOccurrenceId,
         CancellationToken cancellationToken = default,
-        int? armorManufacturedSizeIndex = null, bool? armorFits = null, bool? armorOrdinaryUnmodified = null, bool? shieldUsableOrdinaryUnmodified = null) =>
+        int? armorManufacturedSizeIndex = null, bool? shieldUsableOrdinaryUnmodified = null) =>
         MutateAsync(
             characterId,
             (changedAt, token) => stateStore.UpdateInventoryItemOccurrenceAsync(
@@ -364,7 +364,7 @@ public sealed class CharacterStateService(
                 isAttuned,
                 containerOccurrenceId,
                 changedAt,
-                token, armorManufacturedSizeIndex, armorFits, armorOrdinaryUnmodified, shieldUsableOrdinaryUnmodified),
+                token, armorManufacturedSizeIndex, shieldUsableOrdinaryUnmodified),
             cancellationToken);
 
     public Task<CharacterStateResult> RemoveInventoryItemOccurrenceAsync(
@@ -710,7 +710,7 @@ public sealed class CharacterStateService(
                     value.IsAttuned,
                     value.ContainerOccurrenceId,
                     value.UpdatedAt,
-                    value.CustomName, value.ArmorManufacturedSizeIndex, value.ArmorFits, value.ArmorOrdinaryUnmodified, value.ShieldUsableOrdinaryUnmodified))
+                    value.CustomName, value.ArmorManufacturedSizeIndex, value.ShieldUsableOrdinaryUnmodified))
                 .ToArray(),
             root.Notes
                 .OrderBy(value => value.CreatedAt)

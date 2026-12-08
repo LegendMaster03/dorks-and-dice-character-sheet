@@ -1032,7 +1032,7 @@ public sealed class CharacterSheetRoot
         bool isAttuned,
         Guid? containerOccurrenceId,
         DateTimeOffset changedAt, int? armorManufacturedSizeIndex = null,
-        bool? armorFits = null, bool? armorOrdinaryUnmodified = null, bool? shieldUsableOrdinaryUnmodified = null)
+        bool? shieldUsableOrdinaryUnmodified = null)
     {
         if (occurrenceId == Guid.Empty)
         {
@@ -1071,19 +1071,20 @@ public sealed class CharacterSheetRoot
             }
         }
 
-        // Validate the complete declaration before modifying the tracked occurrence.
-        if ((armorManufacturedSizeIndex is not null || armorFits is not null || armorOrdinaryUnmodified is not null) &&
-            (occurrence.RuleConceptKey is null || quantity != 1 || armorManufacturedSizeIndex is null ||
-                armorFits is null || armorOrdinaryUnmodified is null))
-            throw new ArgumentException("Armor fit requires one linked item and a complete declaration.");
+        // Size is a property of the item, not its current equipped state.
+        // Routine edits which omit size retain an existing override.
+        armorManufacturedSizeIndex ??= occurrence.ArmorManufacturedSizeIndex;
+        // Null means the catalog default; Core evaluates compatibility.
+        if (armorManufacturedSizeIndex is not null &&
+            (occurrence.RuleConceptKey is null || quantity != 1))
+            throw new ArgumentException("Manufactured size requires one linked armor occurrence.");
         if (shieldUsableOrdinaryUnmodified is not null &&
             (occurrence.RuleConceptKey is null || quantity != 1 || armorManufacturedSizeIndex is not null))
             throw new ArgumentException("Shield usability requires one linked shield occurrence without an armor fit declaration.");
         if (isEquipped && (armorManufacturedSizeIndex is not null || occurrence.ArmorManufacturedSizeIndex is not null))
         {
-            if (armorManufacturedSizeIndex is null || armorFits != true || armorOrdinaryUnmodified != true ||
-                isAttuned || !isCarried || containerOccurrenceId is not null)
-                throw new ArgumentException("Equipped ordinary armor requires an individual, compatible, unmodified suit.");
+            if (quantity != 1 || !isCarried || containerOccurrenceId is not null)
+                throw new ArgumentException("Equipped armor requires an individual carried suit outside a container.");
             if (InventoryItemOccurrences.Any(item =>
                 item.Id != occurrence.Id && item.IsEquipped && item.ArmorManufacturedSizeIndex is not null))
                 throw new ArgumentException("Remove the equipped armor before equipping another suit.");
@@ -1103,7 +1104,7 @@ public sealed class CharacterSheetRoot
             isAttuned,
             containerOccurrenceId,
             changedAt);
-        occurrence.ReplaceArmorFit(armorManufacturedSizeIndex, armorFits, armorOrdinaryUnmodified);
+        occurrence.ReplaceArmorSize(armorManufacturedSizeIndex);
         occurrence.ReplaceShieldDeclaration(shieldUsableOrdinaryUnmodified);
         Touch(changedAt);
         return occurrence;

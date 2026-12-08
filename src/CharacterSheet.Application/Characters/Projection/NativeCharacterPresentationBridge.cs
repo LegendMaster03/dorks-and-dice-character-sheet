@@ -595,7 +595,7 @@ public static class NativeCharacterPresentationBridge
                 ? NativeInventoryPresentation.CreateInput(state.InventoryItemOccurrences)
                 : null;
         var armorPreview = inventoryInput is not null && state is not null &&
-            ReadText(metadata["capabilities"], "ordinaryArmorPreview") == "declared-fit-v1"
+            ReadText(metadata["capabilities"], "ordinaryArmorPreview") == "size-only-v2"
                 ? NativeInventoryPresentation.CreateArmorPreview(state.InventoryItemOccurrences, originIntrinsics?.Size)
                 : null;
         var shieldPreview = inventoryInput is not null && state is not null &&
@@ -1278,7 +1278,7 @@ public static class NativeCharacterPresentationBridge
             classEntries.Length == 1 && resourceAction is null;
         JsonObject? verifiedActions = null;
         JsonObject? verifiedSpellAccuracy = null;
-        var armorHolding = armorPreview?.HoldingId;
+        var armorHolding = ReadText(nativeArmor, "holdingId");
         var armorStatus = ReadText(nativeArmor, "status");
         var needsArmorTraining = armorHolding is not null && armorStatus == "training-unresolved";
         var ordinaryAttackSupported = ReadText(metadata["capabilities"], "ordinaryAttackAccuracy") ==
@@ -1295,7 +1295,8 @@ public static class NativeCharacterPresentationBridge
             var authoritative = await NativeVerifiedTrainingReader.ResolveAsync(gateway, build, state, rulesetId,
                 fingerprint, armorOriginRevision, effectiveScores ?? abilities, classEntries, nativeChoices.Ids, cancellationToken, armorPreview,
                 savedArmorSources ? savedTrainingSources : null,
-                savedArmorSources ? decisionPrimary! with { AttackInputsComplete = completeAttackInputs } : null);
+                savedArmorSources ? decisionPrimary! with { AttackInputsComplete = completeAttackInputs } : null,
+                projectedArmorHoldingId: armorHolding);
             armorAuthorityDiagnostic = authoritative.Diagnostic;
             if (armorHolding is null && armorStatus == "no-armor")
             {

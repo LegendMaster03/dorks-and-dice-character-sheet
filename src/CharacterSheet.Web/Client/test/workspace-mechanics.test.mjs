@@ -50,8 +50,8 @@ class FakeElement {
         return true;
     }
     focus() { this.focused = true; }
-    setCustomValidity() {}
-    reportValidity() { return true; }
+    setCustomValidity(message) { this.validationMessage = message; }
+    reportValidity() { this.validityReported = true; return !this.validationMessage; }
 }
 globalThis.document = { createElement: tagName => new FakeElement(tagName) };
 globalThis.window = { confirm: () => true };
@@ -2405,7 +2405,7 @@ test("compact inventory groups occurrences, filters known equipment, and preserv
     });
     const items = [
         occurrence("armor", "Armor", { ruleConceptKey: "baseitem.chain-mail", customName: null,
-            armorManufacturedSizeIndex: 0, armorFits: true, armorOrdinaryUnmodified: true }),
+            armorManufacturedSizeIndex: 0 }),
         occurrence("unfitted", "Unfitted armor", { ruleConceptKey: "baseitem.leather-armor", customName: null }),
         occurrence("stack", "Stack of swords", { quantity: 2 }),
         occurrence("bag", "Bag"),
@@ -2440,16 +2440,13 @@ test("compact inventory groups occurrences, filters known equipment, and preserv
     assert.ok(byTag(size, "option").some(option => option.textContent === "Large" && option.value === "1"));
     const priorConfirm = window.confirm;
     try {
-        window.confirm = message => { assert.match(message, /Confirm donning has been completed in game/); return false; };
+        window.confirm = () => { throw new Error("Equipment must not require confirmation"); };
         toggle.checked = true;
         toggle.dispatchEvent({ type: "change" });
-        assert.equal(toggle.checked, false);
-        assert.equal(saved.length, 0);
+        assert.equal(toggle.checked, true);
     } finally { window.confirm = priorConfirm; }
-    toggle.checked = true;
-    toggle.dispatchEvent({ type: "change" });
     assert.deepEqual(saved, [["armor", { quantity: 1, isCarried: true, isEquipped: true, isAttuned: false, containerOccurrenceId: null,
-        armorManufacturedSizeIndex: 0, armorFits: true, armorOrdinaryUnmodified: true }]]);
+        armorManufacturedSizeIndex: 0 }]]);
     const unfittedToggle = byClass(row("unfitted"), "dd-inventory-equip-toggle")[0];
     assert.equal(unfittedToggle.disabled, true);
     unfittedToggle.checked = true;
@@ -2476,6 +2473,50 @@ test("compact inventory groups occurrences, filters known equipment, and preserv
     assert.match(visibleText(rendered), /Weight carried\s+Unavailable/);
     const currency = byClass(rendered, "dd-inventory-currency")[0];
     assert.equal(currency.getAttribute("popover"), "auto");
+});
+
+test("armor editor defaults to catalog size, validates the size control, and equips without declarations", () => {
+    const item = { id: "mail", ruleConceptKey: "baseitem.chain-mail", customName: null,
+        quantity: 1, isCarried: true, isEquipped: false, isAttuned: false, containerOccurrenceId: null };
+    const data = { characterMetadata: [{ key: "origin.base-size", label: "Base Size", effectiveValue: "medium" }],
+        inventory: { itemOccurrences: [{ occurrenceId: "mail", facts: [
+            { key: "equipment-category", label: "Equipment category", value: "armor" },
+            { key: "armor-manufactured-size-index", label: "Manufactured size index", value: "0" }
+        ] }] } };
+    const saved = [];
+    const rendered = renderCharacterWorkspace(character, builder, routine([item], {}, false),
+        "inventory", false, "view", guidedBuilder, null, data,
+        { ...handlers, routine: { ...handlers.routine, updateInventoryItem(id, input) { saved.push([id, input]); } } });
+    const row = byAttribute(rendered, "data-inventory-occurrence-id", "mail")[0];
+    const editor = byAttribute(row, "data-inventory-state-editor", "mail")[0];
+    const controls = byTag(editor, "input");
+    const quantity = controls.find(input => input.type === "number");
+    const equipped = byTag(editor, "label").find(label => visibleText(label) === "Equipped");
+    const equippedCheck = byTag(equipped, "input")[0];
+    const size = byTag(editor, "select")[0];
+    const save = byTag(editor, "button").find(button => button.textContent === "Save item state");
+    assert.equal(size.value, "0");
+    assert.equal(byClass(row, "dd-inventory-equip-toggle")[0].disabled, false);
+    assert.doesNotMatch(visibleText(editor), /Fits this character|Ordinary, unmodified armor/);
+    equippedCheck.checked = true;
+    size.value = "2";
+    save.dispatchEvent({ type: "click" });
+    assert.match(size.validationMessage, /within one size category/);
+    assert.equal(size.validityReported, true);
+    assert.equal(quantity.validationMessage, "");
+    assert.equal(saved.length, 0);
+    size.value = "1";
+    size.dispatchEvent({ type: "change" });
+    const priorConfirm = window.confirm;
+    try {
+        window.confirm = () => { throw new Error("Equipment must not require confirmation"); };
+        save.dispatchEvent({ type: "click" });
+    } finally { window.confirm = priorConfirm; }
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0][1].armorManufacturedSizeIndex, 1);
+    assert.equal(saved[0][1].isEquipped, true);
+    assert.equal("armorFits" in saved[0][1], false);
+    assert.equal("armorOrdinaryUnmodified" in saved[0][1], false);
 });
 
  test("native inventory does not display a previous carrying total after saved quantity changes", () => {

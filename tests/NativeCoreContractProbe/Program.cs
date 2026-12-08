@@ -749,7 +749,7 @@ var armorId = Guid.NewGuid();
 var heavyShieldId = Guid.NewGuid();
 var armorBuild = build with { MutationRevision = 1 };
 var armorBaselineState = state with { CharacterId = build.CharacterId, MutationRevision = 1, InventoryItemOccurrences = [
-    new(armorId, "baseitem.chain-mail", now, ArmorManufacturedSizeIndex: 0, ArmorFits: true, ArmorOrdinaryUnmodified: true),
+    new(armorId, "baseitem.chain-mail", now, ArmorManufacturedSizeIndex: 0),
     new(heavyShieldId, "baseitem.heavy-shield", now, ShieldUsableOrdinaryUnmodified: true)
 ] };
 async Task<CharacterMechanicsPresentationView> ArmorSheet(CharacterStateView current)
@@ -1296,7 +1296,8 @@ sealed class RealEngineGateway(NativeCatalogSnapshot catalog) : INativeRulesCore
                 inventoryProjection = typeof(NativeCharacterRequest).GetProperty("InventoryOccurrences") is not null
                     ? "occurrence-mass-v1" : null,
                 ordinaryArmorPreview = typeof(NativeCharacterRequest).GetProperty("ArmorPreview") is not null
-                    ? "declared-fit-v1" : null,
+                    ? (typeof(NativeCharacterRequest).GetProperty("ArmorPreview")!.PropertyType.GetProperty("Fits") is null
+                        ? "size-only-v2" : "declared-fit-v1") : null,
 #if ARMOR_PROJECTION || ORDINARY_ATTACK_PROJECTION
                 verifiedOrdinaryArmorTraining = SavedSourcesCapability ? "owner-sources-v1" :
                     ArmorTrainingResponse is null ? "unavailable" : "owner-revision-v1",

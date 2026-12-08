@@ -17,19 +17,18 @@ public static class NativeInventoryPresentation
             item.ContainerOccurrenceId?.ToString("D"), item.ArmorManufacturedSizeIndex)).ToArray();
 
     public sealed record ArmorPreviewInput(string? HoldingId = null,
-        int? ManufacturedSizeIndex = null, int? WearerSizeIndex = null,
-        bool? Fits = null, bool? OrdinaryUnmodified = null);
+        int? ManufacturedSizeIndex = null, int? WearerSizeIndex = null);
 
-    // Selection is an owner declaration, not a classification or a rules
-    // calculation. Core independently checks the equipped catalog item.
+    // Core derives the actual worn armor from inventory and uses its
+    // authored default size when no instance override has been saved.
     public static ArmorPreviewInput CreateArmorPreview(
         IReadOnlyList<CharacterInventoryItemOccurrenceView> items, string? verifiedWearerSize)
     {
         var declared = items.Where(i => i.IsEquipped && i.ArmorManufacturedSizeIndex is not null).ToArray();
-        if (declared.Length != 1) return new();
+        if (declared.Length != 1) return new(WearerSizeIndex: ReadSizeIndex(verifiedWearerSize));
         var armor = declared[0];
         return new(armor.Id.ToString("D"), armor.ArmorManufacturedSizeIndex,
-            ReadSizeIndex(verifiedWearerSize), armor.ArmorFits, armor.ArmorOrdinaryUnmodified);
+            ReadSizeIndex(verifiedWearerSize));
     }
 
     public sealed record ShieldPreviewInput(string? HoldingId = null, bool? UsableOrdinaryUnmodified = null);
@@ -92,6 +91,9 @@ public static class NativeInventoryPresentation
                 facts.Add(new("item-type", "Item category", Text(item, "inventoryCategory")!));
             if (item["requiresAttunement"] is JsonValue attunement && attunement.TryGetValue<bool>(out var required))
                 facts.Add(new("requires-attunement", "Requires attunement", required ? "Yes" : "No"));
+            if (Text(item, "inventoryCategory") == "armor" &&
+                item["armorManufacturedSizeIndex"] is JsonValue size && size.TryGetValue<int>(out var manufacturedSize))
+                facts.Add(new("armor-manufactured-size-index", "Manufactured size index", manufacturedSize.ToString(CultureInfo.InvariantCulture)));
             if (Text(item, "inventoryCategory") == "armor" && item["armorHandlingReference"] is JsonObject handling)
             {
                 AddDuration("donning", "armor-donning", "Donning (reference)");
@@ -126,11 +128,11 @@ public static class NativeInventoryPresentation
                         disadvantage.TryGetValue<bool>(out var applies) && applies)
                         facts.Add(new("armor-skill-roll-restriction", "Affected physical Skill checks", "Disadvantage"));
                     facts.Add(new("armor-fit-status", "Armor projection", armorStatus == "resolved"
-                        ? "Declared fit; resolved training" : "Declared fit; training unresolved"));
+                        ? "Compatible size; resolved training" : "Compatible size; training unresolved"));
                 }
                 else if (armorStatus == "unresolved")
                     facts.Add(new("armor-fit-status", "Armor projection",
-                        Text(armor, "reason") ?? "Review the equipped armor and fit declaration."));
+                        Text(armor, "reason") ?? "Review the equipped armor and manufactured size."));
 
                 void AddArmorFact(string property, string key, string label, string suffix = "")
                 {
@@ -183,8 +185,7 @@ public static class NativeInventoryPresentation
                 new("load", "Load", "Load not resolved")),
             saved.Select(item => new InventoryOccurrenceSnapshotView(item.Id, item.RuleConceptKey,
                 item.Quantity, item.IsCarried, item.IsEquipped, item.IsAttuned,
-                item.ContainerOccurrenceId, item.ArmorManufacturedSizeIndex, item.ArmorFits,
-                item.ArmorOrdinaryUnmodified, item.ShieldUsableOrdinaryUnmodified)).ToArray());
+                item.ContainerOccurrenceId, item.ArmorManufacturedSizeIndex, item.ShieldUsableOrdinaryUnmodified)).ToArray());
     }
 
     private sealed record Coverage(bool? Proficient, SourceAttributionPresentationView[] Sources);
