@@ -44,7 +44,8 @@ public sealed class NativeInventoryPresentationTests
         item["status"] = "partial";
         item["unitWeightPounds"] = null;
         item["armorReferenceWeightPounds"] = 40;
-        var result = NativeInventoryPresentation.Read(node, [armor])!;
+        // The bridge consumes a parsed native JSON response, not a CLR-backed integer node.
+        var result = NativeInventoryPresentation.Read(JsonNode.Parse(node.ToJsonString()), [armor])!;
         Assert.Equal("Unavailable", result.Carrying!.Carried!.Value);
         var facts = Assert.Single(result.ItemOccurrences!).Facts!;
         Assert.DoesNotContain(facts, f => f.Key == "weight");

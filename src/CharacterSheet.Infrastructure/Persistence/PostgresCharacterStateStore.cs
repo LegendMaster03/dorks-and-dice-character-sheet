@@ -912,6 +912,19 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         CancellationToken cancellationToken = default,
         int? armorManufacturedSizeIndex = null, bool? armorFits = null, bool? armorOrdinaryUnmodified = null, bool? shieldUsableOrdinaryUnmodified = null)
     {
+        // Serialize equipment edits before reading the aggregate. Two
+        // independent occurrence updates otherwise both see no worn suit
+        // (or shield) and both commit, despite the domain duplicate check.
+        if (dbContext.ChangeTracker.HasChanges())
+            throw new InvalidOperationException("Inventory state update requires a settled character context.");
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var locked = await dbContext.CharacterSheets.FromSqlInterpolated(
+            $"""SELECT * FROM character_sheet_roots WHERE "CharacterId" = {characterId} FOR UPDATE""")
+            .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        if (locked is null) return null;
+        // Discard unchanged tracked snapshots so the locked read includes
+        // the first writer's persisted equipment and current root revision.
+        dbContext.ChangeTracker.Clear();
         var root = await GetTrackedAsync(characterId, cancellationToken);
         if (root is null)
         {
@@ -927,6 +940,8 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
             containerOccurrenceId,
             changedAt, armorManufacturedSizeIndex, armorFits, armorOrdinaryUnmodified, shieldUsableOrdinaryUnmodified);
         await dbContext.SaveChangesAsync(cancellationToken);
+        await dbContext.Entry(root).ReloadAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return root;
     }
 

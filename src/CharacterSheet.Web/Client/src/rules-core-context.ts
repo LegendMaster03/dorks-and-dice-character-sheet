@@ -16,6 +16,7 @@ export interface RulesCoreCharacterAttackResolutionView {
     targetDefenseKey?: string | null;
     rollMode: string;
     targetStateKeys: readonly string[];
+    sourceKind?: "weapon" | "spell" | "unarmed" | "natural" | null;
 }
 
 export interface RulesCoreCharacterMechanicContributionContextView {

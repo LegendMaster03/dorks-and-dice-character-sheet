@@ -15,6 +15,8 @@ export interface OrdinaryCheckTarget {
     modifier: number;
     appliesTo: "ability-check" | "saving-throw";
     ability?: string;
+    armorDisadvantage?: boolean;
+    armorRollBlock?: string;
 }
 export type OrdinaryCheckMode = "normal" | "advantage" | "disadvantage";
 export type ResolveMagicRoll = (target: OrdinaryCheckTarget) => Promise<NativeMagicRollContribution>;
@@ -50,12 +52,26 @@ export function ordinaryCheckTargets(mechanics: CharacterMechanicsView | null): 
         // Competency levels are persistent advancement, not generic checks.
         // Their activity calculations belong to the applicable procedure.
         // Families and unresolved Skill modifiers are not roll targets.
-        if (skill.key.startsWith("skill.") && !skill.isFamily && numeric(skill.effectiveValue))
+        if (skill.key.startsWith("skill.") && !skill.isFamily && numeric(skill.effectiveValue)) {
+            const children = skill.childCompetencyKeys ??
+                mechanics?.competencies?.relationships?.find(value => value.parentKey === skill.key)?.componentKeys;
+            const skills = children?.length ? children : [skill.key];
+            const armor = mechanics?.armorRolls;
+            const affected = armor ? skills.filter(key => armor.affectedSkills.includes(key)).length : 0;
+            const armorRollBlock = !armor ? undefined :
+                !armor.trainingResolved && (affected > 0 || armor.affectedSkills.length === 0)
+                    ? "Armor training is unresolved. Determine the roll mode before rolling."
+                    : affected > 0 && affected < skills.length
+                        ? "Select the Skill used for this activity to resolve its armor roll mode."
+                        : undefined;
             result.push({ key: "training:" + skill.key,
                 label: skill.label +
                     (skill.formattedValue?.endsWith(" (baseline)") ? " (baseline)" : ""),
                 modifier: skill.effectiveValue, appliesTo: "ability-check",
-                ability: skill.governingAbility });
+                ability: skill.governingAbility,
+                ...(armorRollBlock ? { armorRollBlock } :
+                    affected > 0 ? { armorDisadvantage: true } : {}) });
+        }
     }
     return result;
 }
@@ -165,6 +181,8 @@ export function renderContextualCheck(
         try {
             const entry = task && taskAbility && resolveTaskCheck
                 ? await resolveTaskCheck(task.key, taskAbility) : ordinary!;
+            if (requestedMode === "automatic" && entry.armorRollBlock)
+                throw new Error(entry.armorRollBlock);
             const selected = requestedMode === "automatic" ? await resolveMode(entry, visible) : requestedMode;
             if (selected !== "normal" && selected !== "advantage" && selected !== "disadvantage" && selected !== "emphasis")
                 throw new Error("This roll mode is not supported for ordinary checks.");

@@ -638,63 +638,7 @@ Ensure(grappledSheet.Status == "partial" &&
     "Character Sheet must show Core-computed Grappled movement 0 while retaining native Orc base speed 30.");
 
 
-#if ARMOR_PROJECTION
-// Same Character Sheet bridge, real published catalog, real Core calculation.
-// The fixture supplies already-verified primary/Origin facts, not browser authority.
-var armorOrigin = new VerifiedOriginProjectionContext(catalog.RulesetId, catalog.Fingerprint,
-    new VerifiedOriginIntrinsics(orcIntrinsics.CreatureType.Value, "medium", 30),
-    CommittedRevision: 1, NumericCoverage: new(true, true, true, true, true, true));
-var armorId = Guid.NewGuid();
-var heavyShieldId = Guid.NewGuid();
-var armorBaselineState = state with { CharacterId = build.CharacterId, InventoryItemOccurrences = [
-    new(armorId, "baseitem.chain-mail", now, ArmorManufacturedSizeIndex: 0, ArmorFits: true, ArmorOrdinaryUnmodified: true),
-    new(heavyShieldId, "baseitem.heavy-shield", now, ShieldUsableOrdinaryUnmodified: true)
-] };
-async Task<CharacterMechanicsPresentationView> ArmorSheet(CharacterStateView current)
-{
-    var result = await NativeCharacterPresentationBridge.ProjectAsync(gateway, build, current,
-        CancellationToken.None, hasCommittedOrigin: true, originProjection: armorOrigin,
-        committedOriginRevision: 1, verifiedInputs: new(build, current, catalog.RulesetId,
-            catalog.Fingerprint, 1, DefenseContributions: new Dictionary<string, int> { ["size"] = 0 },
-            EffectiveAbilityScores: abilities));
-    return result.Mechanics ?? throw new InvalidOperationException("Armor projection absent: " + result.Status);
-}
-int Defense(CharacterMechanicsPresentationView mechanics, string key) =>
-    (int)mechanics.Defenses!.Single(d => d.Key == key).EffectiveValue;
-var naked = await ArmorSheet(armorBaselineState);
-var equippedArmorState = armorBaselineState with { InventoryItemOccurrences = armorBaselineState.InventoryItemOccurrences
-    .Select(i => i.Id == armorId ? i with { IsEquipped = true } : i).ToArray() };
-var mailSheet = await ArmorSheet(equippedArmorState);
-foreach (var (key, delta) in new[] { ("ac.base", 0), ("ac.normal", 4), ("ac.flat-footed", 6),
-    ("ac.touch", -2), ("ac.touch-flat-footed", -2) })
-    Ensure(Defense(mailSheet, key) == Defense(naked, key) + delta, "Sheet armor AC delta: " + key);
-var bothState = equippedArmorState with { InventoryItemOccurrences = equippedArmorState.InventoryItemOccurrences
-    .Select(i => i.Id == heavyShieldId ? i with { IsEquipped = true } : i).ToArray() };
-var both = await ArmorSheet(bothState);
-foreach (var (key, delta) in new[] { ("ac.base", 0), ("ac.normal", 7), ("ac.flat-footed", 9),
-    ("ac.touch", -2), ("ac.touch-flat-footed", -2) })
-    Ensure(Defense(both, key) == Defense(naked, key) + delta, "Sheet combined AC delta: " + key);
-Ensure(both.Movement?.Any(m => m.Key == "movement.walk" && m.EffectiveValue is int feet && feet == 20) == true,
-    "Combined movement adjustment did not reach Sheet.");
-Ensure(both.Inventory?.ItemOccurrences?.Single(i => i.OccurrenceId == armorId).Facts?
-    .Any(f => f.Key == "armor-check-penalty" && f.Value == "-3") == true,
-    "Authored ACP did not reach Sheet.");
-Ensure(naked.Inventory?.ItemOccurrences?.Single(i => i.OccurrenceId == armorId).Facts?
-    .Any(f => f.Key == "armor-donning" && f.Value == "4 minutes") == true,
-    "Reference duration missing before donning.");
-Ensure(both.Inventory?.ItemOccurrences?.Single(i => i.OccurrenceId == heavyShieldId).Facts?
-    .Any(f => f.Key == "shield-contribution" && f.Value == "+3") == true,
-    "Shield contribution did not reach Sheet.");
-var removedArmor = await ArmorSheet(armorBaselineState);
-Ensure(Defense(removedArmor, "ac.normal") == Defense(naked, "ac.normal"),
-    "Removal failed to restore base defense projection.");
-var invalidFit = await ArmorSheet(bothState with { InventoryItemOccurrences = bothState.InventoryItemOccurrences
-    .Select(i => i.Id == armorId ? i with { ArmorManufacturedSizeIndex = 2 } : i).ToArray() });
-Ensure(invalidFit.Defenses?.Any(d => d.Key == "ac.normal") != true &&
-    Defense(invalidFit, "ac.base") == Defense(naked, "ac.base"),
-    "Invalid armor fit must withhold derived AC without losing intrinsic Base AC.");
-Console.WriteLine("PASS exact ordinary armor + shield Sheet bridge, handling references, removal and invalid fit");
-#endif
+
 
 // Human's mandatory native Origin choices are not invented or bypassed. A
 // profile object in an incomplete result is not an authorized active Origin.
@@ -789,6 +733,177 @@ Console.WriteLine("Phase 5 Origin native-contract checks passed: Orc authorized;
     "Orc size/speed projected; Human native Skill verified; Human-Elf unresolved; " +
     "Origin feat remains incomplete.");
 
+#endif
+
+#if ARMOR_PROJECTION
+// Same Character Sheet bridge, real published catalog, real Core calculation.
+// The fixture supplies already-verified primary/Origin facts, not browser authority.
+var lightShield = catalog.Search("Light Shield", "item").Items.Single();
+Ensure(lightShield.Id == "baseitem.shield" && lightShield.Name == "Light Shield" &&
+    catalog.Search("Shield", "item", limit: 100).Items.Count(item => item.Id == lightShield.Id) == 1,
+    "Both approved and legacy Shield queries must find the same inventory item.");
+var armorOrigin = new VerifiedOriginProjectionContext(catalog.RulesetId, catalog.Fingerprint,
+    new VerifiedOriginIntrinsics("humanoid", "medium", 30),
+    CommittedRevision: 1, NumericCoverage: new(true, true, true, true, true, true));
+var armorId = Guid.NewGuid();
+var heavyShieldId = Guid.NewGuid();
+var armorBuild = build with { MutationRevision = 1 };
+var armorBaselineState = state with { CharacterId = build.CharacterId, MutationRevision = 1, InventoryItemOccurrences = [
+    new(armorId, "baseitem.chain-mail", now, ArmorManufacturedSizeIndex: 0, ArmorFits: true, ArmorOrdinaryUnmodified: true),
+    new(heavyShieldId, "baseitem.heavy-shield", now, ShieldUsableOrdinaryUnmodified: true)
+] };
+async Task<CharacterMechanicsPresentationView> ArmorSheet(CharacterStateView current)
+{
+    var result = await NativeCharacterPresentationBridge.ProjectAsync(gateway, armorBuild, current,
+        CancellationToken.None, hasCommittedOrigin: true, originProjection: armorOrigin,
+        committedOriginRevision: 1, verifiedInputs: new(armorBuild, current, catalog.RulesetId,
+            catalog.Fingerprint, 1, DefenseContributions: new Dictionary<string, int> { ["size"] = 0 },
+            EffectiveAbilityScores: abilities));
+    return result.Mechanics ?? throw new InvalidOperationException("Armor projection absent: " + result.Status);
+}
+int Defense(CharacterMechanicsPresentationView mechanics, string key) =>
+    (int)mechanics.Defenses!.Values.Single(d => d.Key == key).EffectiveValue;
+var naked = await ArmorSheet(armorBaselineState);
+var equippedArmorState = armorBaselineState with { InventoryItemOccurrences = armorBaselineState.InventoryItemOccurrences
+    .Select(i => i.Id == armorId ? i with { IsEquipped = true } : i).ToArray() };
+var mailSheet = await ArmorSheet(equippedArmorState);
+foreach (var (key, delta) in new[] { ("ac.base", 0), ("ac.normal", 4), ("ac.flat-footed", 6),
+    ("ac.touch", -2), ("ac.touch-flat-footed", -2) })
+    Ensure(Defense(mailSheet, key) == Defense(naked, key) + delta, "Sheet armor AC delta: " + key);
+var bothState = equippedArmorState with { InventoryItemOccurrences = equippedArmorState.InventoryItemOccurrences
+    .Select(i => i.Id == heavyShieldId ? i with { IsEquipped = true } : i).ToArray() };
+var both = await ArmorSheet(bothState);
+foreach (var (key, delta) in new[] { ("ac.base", 0), ("ac.normal", 7), ("ac.flat-footed", 9),
+    ("ac.touch", -2), ("ac.touch-flat-footed", -2) })
+    Ensure(Defense(both, key) == Defense(naked, key) + delta, "Sheet combined AC delta: " + key);
+Ensure(both.Movement?.Any(m => m.Key == "movement.walk" && m.EffectiveValue is int feet && feet == 20) == true,
+    "Combined movement adjustment did not reach Sheet.");
+Ensure(both.Inventory?.ItemOccurrences?.Single(i => i.OccurrenceId == armorId).Facts?
+    .Any(f => f.Key == "armor-check-penalty" && f.Value == "-3") == true,
+    "Authored ACP did not reach Sheet.");
+Ensure(naked.Inventory?.ItemOccurrences?.Single(i => i.OccurrenceId == armorId).Facts?
+    .Any(f => f.Key == "armor-donning" && f.Value == "4 minutes") == true,
+    "Reference duration missing before donning.");
+Ensure(both.Inventory?.ItemOccurrences?.Single(i => i.OccurrenceId == heavyShieldId).Facts?
+    .Any(f => f.Key == "shield-contribution" && f.Value == "+3") == true,
+    "Shield contribution did not reach Sheet.");
+var shieldOnly = await ArmorSheet(bothState with { InventoryItemOccurrences = bothState.InventoryItemOccurrences
+    .Select(i => i.Id == armorId ? i with { IsEquipped = false } : i).ToArray() });
+Ensure(Defense(shieldOnly, "ac.normal") == Defense(naked, "ac.normal") + 3 &&
+    shieldOnly.Movement?.Any(m => m.Key == "movement.walk" && m.EffectiveValue is int feet && feet == 25) == true,
+    "Removing armor alone must preserve the shield contribution.");
+var plate = await ArmorSheet(equippedArmorState with { InventoryItemOccurrences = equippedArmorState.InventoryItemOccurrences
+    .Select(i => i.Id == armorId ? i with { RuleConceptKey = "baseitem.plate-armor" } : i).ToArray() });
+foreach (var (key, delta) in new[] { ("ac.base", 0), ("ac.normal", 7), ("ac.flat-footed", 9),
+    ("ac.touch", -2), ("ac.touch-flat-footed", -2) })
+    Ensure(Defense(plate, key) == Defense(naked, key) + delta, "Sheet Full Plate AC delta: " + key);
+Ensure(plate.Movement?.Any(m => m.Key == "movement.walk" && m.EffectiveValue is int feet && feet == 20) == true,
+    "Full Plate speed adjustment did not reach Sheet.");
+foreach (var size in new[] { -1, 1 })
+{
+    var resized = await ArmorSheet(equippedArmorState with { InventoryItemOccurrences = equippedArmorState.InventoryItemOccurrences
+        .Select(i => i.Id == armorId ? i with { ArmorManufacturedSizeIndex = size } : i).ToArray() });
+    Ensure(Defense(resized, "ac.normal") == Defense(mailSheet, "ac.normal"),
+        "Compatible adjacent sizes must not change armor protection.");
+    var facts = resized.Inventory!.ItemOccurrences!.Single(i => i.OccurrenceId == armorId).Facts!;
+    Ensure(facts.Any(f => f.Key == "armor-reference-weight" && f.Value == "40 lb") &&
+        !facts.Any(f => f.Key == "weight") && resized.Inventory.Carrying?.Carried?.Value == "Unavailable",
+        "Non-Medium armor must retain its reference mass without inventing carried mass.");
+}
+var removedArmor = await ArmorSheet(armorBaselineState);
+Ensure(Defense(removedArmor, "ac.normal") == Defense(naked, "ac.normal"),
+    "Removal failed to restore base defense projection.");
+var invalidFit = await ArmorSheet(bothState with { InventoryItemOccurrences = bothState.InventoryItemOccurrences
+    .Select(i => i.Id == armorId ? i with { ArmorManufacturedSizeIndex = 2 } : i).ToArray() });
+Ensure(invalidFit.Defenses?.Values.Any(d => d.Key == "ac.normal") != true &&
+    Defense(invalidFit, "ac.base") == Defense(naked, "ac.base"),
+    "Invalid armor fit must withhold derived AC without losing intrinsic Base AC.");
+Ensure(mailSheet.ArmorRolls is { TrainingResolved: false, AttackAdjustment: null },
+    "A missing known grant must not establish nonproficiency.");
+var boundRevision = 0;
+var contradictoryTraining = false;
+// Model the existing verified endpoint's return after an owner authority has
+// independently supplied a complete (empty) qualification set for the fixture.
+gateway.ArmorTrainingResponse = primary =>
+{
+    var qualifications = new NativeEquipmentQualifications(catalog).Resolve(
+        new(catalog.RulesetId, catalog.Fingerprint, []));
+    var verified = NativeInventoryResolver.WithVerifiedCharacterEquipmentCoverage(catalog,
+        new NativeCharacterProjector(catalog).Project(primary), qualifications);
+    return new
+    {
+        contractVersion = 1, catalog.RulesetId, catalog.Fingerprint,
+        characterId = armorBuild.CharacterId, originRevision = 1, characterRevision = boundRevision,
+        committed = false, effectiveMechanicsReady = false, supportedScope = "verified-primary-training",
+        lifeExperiences = new { },
+        result = new
+        {
+            status = "resolved",
+            composedPrimary = new
+            {
+                primary.RulesetId, primary.Fingerprint, primary.AbilityScores, primary.Advancements,
+                primary.SelectedOptions, primary.ArmorPreview, primary.InventoryOccurrences,
+                skills = new { }, competencies = new { }
+            },
+            projection = verified with
+            {
+                EffectiveEquipment = verified.EffectiveEquipment! with { CoverageScope = "composed" },
+                ArmorPreview = contradictoryTraining ? verified.ArmorPreview! with { Proficient = true } : verified.ArmorPreview
+            }
+        }
+    };
+};
+var staleTraining = await ArmorSheet(equippedArmorState);
+Ensure(staleTraining.ArmorRolls is { TrainingResolved: false, AttackAdjustment: null },
+    "Training from an earlier character revision must not reach roll controls.");
+boundRevision = 1;
+var untrainedArmor = await ArmorSheet(equippedArmorState);
+Ensure(untrainedArmor.ArmorRolls is { TrainingResolved: true, AttackAdjustment: -3 } restrictions &&
+    restrictions.AffectedSkills.Contains("skill.climb") && !restrictions.AffectedSkills.Contains("skill.hide") &&
+    Defense(untrainedArmor, "ac.normal") == Defense(mailSheet, "ac.normal"),
+    "Verified zero must enable attack ACP and disadvantage on affected Skills without changing physical effects.");
+contradictoryTraining = true;
+var contradictoryArmor = await ArmorSheet(equippedArmorState);
+Ensure(contradictoryArmor.ArmorRolls is { TrainingResolved: false, AttackAdjustment: null },
+    "Contradictory proficiency and numerical training must not reach roll controls.");
+gateway.ArmorTrainingResponse = null;
+
+// Real Core source composition through the normal Sheet owner path. Only
+// transport is in-process; no invented qualification total or grant list.
+var ownerOrigin = new NativeOriginConstructionEngine(catalog).Evaluate(new(
+    new NativeOriginProposal("armor-owner-probe", NativeOriginIntent.Direct,
+        new("rule.creature-origination", "biological"), [], [], [], SelectedSpeciesId: "species.orc")));
+Ensure(ownerOrigin.Status == NativeOriginConstructionStatus.Authorized, "Fixture Origin must be authorized.");
+var ownerBackground = Guid.NewGuid();
+var ownerUpbringing = Guid.NewGuid();
+var ownerBuild = armorBuild with { UpbringingId = "upbringing.street-raised", FoundationalSelections =
+    [new(ownerBackground, "background", "background.explorer", now, now)] };
+var ownerWire = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+var ownerLife = new NativeSavedLifeExperienceInput(new("upbringing.street-raised", "background.explorer",
+    new Dictionary<string, IReadOnlyList<string>>
+    {
+        ["upbringing.street-raised/street-raised-community-competency"] = ["cooking"],
+        ["background.explorer/explorer-field-competency"] = ["inscription"]
+    }), ownerUpbringing, ownerBackground);
+var scopedAuthority = new RealArmorOwnerProbe(catalog, JsonSerializer.SerializeToElement(ownerOrigin.Profile, ownerWire));
+gateway.SignedArmorCapability = true;
+async Task<CharacterMechanicsPresentationView> SignedArmorSheet(NativeSavedLifeExperienceInput life)
+{
+    var saved = JsonSerializer.SerializeToNode(new { catalog.RulesetId, catalog.Fingerprint,
+        result = NativeSavedLifeExperienceSources.Resolve(catalog, life), ownerSavedLifeExperiences = life }, ownerWire)!.AsObject();
+    var outcome = await NativeCharacterPresentationBridge.ProjectAsync(gateway, ownerBuild, equippedArmorState,
+        CancellationToken.None, hasCommittedOrigin: true, originProjection: armorOrigin, committedOriginRevision: 1,
+        savedLifeTraining: saved, ordinaryArmorAuthority: scopedAuthority);
+    return outcome.Mechanics ?? throw new InvalidOperationException("Owner armor presentation unavailable.");
+}
+var signedUntrained = await SignedArmorSheet(ownerLife);
+Ensure(signedUntrained.ArmorRolls is { TrainingResolved: true, AttackAdjustment: -3 } &&
+    scopedAuthority.Calls == 1, "Normal owner path must resolve actual complete Warlock nonproficiency.");
+var incompleteOwnerArmor = await SignedArmorSheet(ownerLife with { Proposal = ownerLife.Proposal with { Selections = null } });
+Ensure(incompleteOwnerArmor.ArmorRolls is { TrainingResolved: false, AttackAdjustment: null },
+    "Incomplete source choices must not become a verified zero.");
+gateway.SignedArmorCapability = false;
+Console.WriteLine("PASS exact ordinary armor + shield Sheet bridge, handling references, removal, invalid fit and owner composition");
 #endif
 
 #if FUNCTIONAL_A_PROJECTION
@@ -1078,10 +1193,40 @@ sealed class OrdinarySourceContext : INativeLifeExperienceContextAuthority
 }
 #endif
 
+#if ARMOR_PROJECTION
+sealed class RealArmorOwnerProbe(NativeCatalogSnapshot catalog, JsonElement origin) : INativeOrdinaryArmorAuthority
+{
+    private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
+    public int Calls { get; private set; }
+    public Task<JsonNode?> ResolveAsync(NativeClassDecisionPrimarySnapshot context, CancellationToken token)
+    {
+        Calls++;
+        var primary = context.Primary.Deserialize<NativeCharacterRequest>(Wire)!;
+        var projection = NativeOrdinaryArmorOwnerProjection.Complete(catalog, primary,
+            new NativeCharacterProjector(catalog).Project(primary, token), origin);
+        return Task.FromResult(projection is null ? null : JsonSerializer.SerializeToNode(new
+        {
+            contractVersion = 1, catalog.RulesetId, catalog.Fingerprint,
+            context.CharacterId, context.OriginRevision, context.CharacterRevision,
+            committed = false, effectiveMechanicsReady = false, supportedScope = "verified-ordinary-armor-training",
+            result = new { status = "resolved", composedPrimary = primary, projection }
+        }, Wire));
+    }
+}
+#endif
+
 sealed class RealEngineGateway(NativeCatalogSnapshot catalog) : INativeRulesCoreGateway
 {
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
     public IReadOnlyList<string> LastSelectedOptions { get; private set; } = [];
+#if ARMOR_PROJECTION
+    public Func<NativeCharacterRequest, object>? ArmorTrainingResponse { get; set; }
+    public bool SignedArmorCapability { get; set; }
+    private NativeCharacterRequest? lastCharacterRequest;
+
+    public Task<JsonNode> ResolveNativeCharacterTrainingAsync(JsonElement request, CancellationToken ct) =>
+        Task.FromResult(JsonSerializer.SerializeToNode(ArmorTrainingResponse!(lastCharacterRequest!), Options)!);
+#endif
 
     public Task<JsonNode> GetNativeRulesetAsync(CancellationToken ct) =>
         Task.FromResult(JsonSerializer.SerializeToNode(new {
@@ -1097,6 +1242,10 @@ sealed class RealEngineGateway(NativeCatalogSnapshot catalog) : INativeRulesCore
                     ? "occurrence-mass-v1" : null,
                 ordinaryArmorPreview = typeof(NativeCharacterRequest).GetProperty("ArmorPreview") is not null
                     ? "declared-fit-v1" : null,
+#if ARMOR_PROJECTION
+                verifiedOrdinaryArmorTraining = SignedArmorCapability ? "signed-owner-equipment-v1" :
+                    ArmorTrainingResponse is null ? "unavailable" : "owner-revision-v1",
+#endif
                 ordinaryShieldPreview = typeof(NativeCharacterRequest).GetProperty("ShieldPreview") is not null
                     ? "declared-single-shield-v1" : null,
 #if MAGIC_SHARED_FOUNDATION
@@ -1164,6 +1313,9 @@ sealed class RealEngineGateway(NativeCatalogSnapshot catalog) : INativeRulesCore
         var request = json.Deserialize<NativeCharacterRequest>(Options)
             ?? throw new InvalidOperationException("Invalid character projection request.");
         LastSelectedOptions = request.SelectedOptions ?? [];
+#if ARMOR_PROJECTION
+        lastCharacterRequest = request;
+#endif
         return Task.FromResult(JsonSerializer.SerializeToNode(
             new NativeCharacterProjector(catalog).Project(request, ct), Options)!);
     }

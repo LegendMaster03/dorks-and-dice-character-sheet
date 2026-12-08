@@ -495,7 +495,7 @@ export async function resolveNativeOrdinaryCheckMode(
     fearSourceWithinLineOfSight?: boolean,
     fetcher: NativeFetcher = globalThis.fetch.bind(globalThis)
 ): Promise<import("./features/checks/ordinary-checks.js").OrdinaryCheckMode> {
-    if (conditionIds.length === 0) return "normal";
+    if (conditionIds.length === 0) return target.armorDisadvantage ? "disadvantage" : "normal";
     if (conditionIds.some(id => id === null || !id.startsWith("condition.") || !validNativeId.test(id)))
         throw new Error("A custom or unpublished condition requires a player-declared roll mode.");
     const metadata = await loadNativeRuleset(environment, fetcher);
@@ -505,6 +505,7 @@ export async function resolveNativeOrdinaryCheckMode(
             "POST", {
                 rulesetId: metadata.rulesetId, fingerprint: metadata.fingerprint,
                 conditionIds: [...new Set(conditionIds)],
+                ...(target.armorDisadvantage ? { declaredDisadvantage: true } : {}),
                 roll: { appliesTo: target.appliesTo, subject: "affected-creature", ability: target.ability },
                 facts: fearSourceWithinLineOfSight === undefined ? undefined :
                     { flags: { fearSourceWithinLineOfSight } }

@@ -152,7 +152,9 @@ public sealed record RulesCoreCharacterQualificationView(
 public sealed record RulesCoreCharacterAttackResolutionView(
     string? TargetDefenseKey,
     string RollMode,
-    IReadOnlyList<string> TargetStateKeys);
+    IReadOnlyList<string> TargetStateKeys,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? SourceKind = null);
 
 public sealed record RulesCoreCharacterActionView(
     string ActionKey,

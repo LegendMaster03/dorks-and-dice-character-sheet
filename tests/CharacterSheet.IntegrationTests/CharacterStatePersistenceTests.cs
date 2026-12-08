@@ -1255,6 +1255,53 @@ public sealed class CharacterStatePersistenceTests
             Assert.Equal(0, await deletion.CharacterNotes.CountAsync());
         }
     }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConcurrentOrdinaryEquipmentUpdatesCannotEquipTwoOfSameKind(bool shield)
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = database.CreateOptions();
+        var characterId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        Guid first, second;
+        await using (var setup = new CharacterSheetDbContext(options))
+        {
+            await setup.Database.MigrateAsync();
+            await new PostgresCharacterSheetStore(setup).GetOrCreateAsync(characterId);
+            var store = new PostgresCharacterStateStore(setup);
+            await store.AddInventoryItemOccurrenceAsync(characterId,
+                shield ? "baseitem.shield" : "baseitem.chain-mail", now);
+            await store.AddInventoryItemOccurrenceAsync(characterId,
+                shield ? "baseitem.heavy-shield" : "baseitem.plate-armor", now);
+            var root = (await store.GetAsync(characterId))!;
+            first = root.InventoryItemOccurrences.First().Id;
+            second = root.InventoryItemOccurrences.Last().Id;
+        }
+
+        async Task<bool> Equip(Guid occurrence)
+        {
+            await using var context = new CharacterSheetDbContext(options);
+            var store = new PostgresCharacterStateStore(context);
+            try
+            {
+                return await store.UpdateInventoryItemOccurrenceAsync(characterId, occurrence, 1,
+                    true, true, false, null, now.AddSeconds(1), armorManufacturedSizeIndex: shield ? null : 0,
+                    armorFits: shield ? null : true, armorOrdinaryUnmodified: shield ? null : true,
+                    shieldUsableOrdinaryUnmodified: shield ? true : null) is not null;
+            }
+            catch (ArgumentException error) when (error.Message.StartsWith("Remove the equipped", StringComparison.Ordinal))
+            { return false; }
+        }
+
+        var results = await Task.WhenAll(Equip(first), Equip(second));
+        Assert.Single(results.Where(result => result));
+        await using var verify = new CharacterSheetDbContext(options);
+        var saved = (await new PostgresCharacterStateStore(verify).GetAsync(characterId))!;
+        Assert.Equal(2, saved.InventoryItemOccurrences.Count);
+        Assert.Single(saved.InventoryItemOccurrences.Where(item => item.IsEquipped));
+    }
+
     [Fact]
     public async Task InventoryTransactionReceiptSurvivesRetryAndRemoval()
     {

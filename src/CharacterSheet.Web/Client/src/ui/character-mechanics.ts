@@ -386,6 +386,7 @@ export interface CharacterMechanicsView {
     competencies?: CompetencyCollectionView;
     actions?: readonly ActionAttackView[];
     actionProjectionStatus?: string;
+    armorRolls?: ArmorRollView;
     movement?: readonly CalculatedMechanicalValueView[];
     inventory?: InventoryMechanicsView;
     checks?: readonly CharacterCheckView[];
@@ -397,6 +398,12 @@ export interface CharacterMechanicsView {
     projectionConflicts?: readonly CharacterProjectionConflictView[];
     recoveryProcedures?: readonly CharacterRecoveryProcedureView[];
     sourceAttributions?: readonly SourceAttributionView[];
+}
+
+export interface ArmorRollView {
+    trainingResolved: boolean;
+    attackAdjustment?: number;
+    affectedSkills: readonly string[];
 }
 
 export function formatMechanicalValue(value: {

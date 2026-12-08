@@ -13,20 +13,27 @@ namespace CharacterSheet.Application.Characters;
 internal static class NativeVerifiedTrainingReader
 {
     private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
-    internal sealed record Outcome(VerifiedPrimaryProjectionInputs? Inputs, string? Diagnostic);
+    internal sealed record Outcome(VerifiedPrimaryProjectionInputs? Inputs, string? Diagnostic,
+        JsonObject? Armor = null, JsonObject? ArmorCoverage = null);
 
     public static async Task<Outcome> ResolveAsync(INativeRulesCoreGateway gateway,
         CharacterBuildView build, CharacterStateView state, string rulesetId, string fingerprint,
         long originRevision, IReadOnlyDictionary<string, int> scores,
         IReadOnlyList<CharacterAdvancementEntryView> advancements,
-        IReadOnlyList<string> selectedOptions, CancellationToken cancellationToken)
+        IReadOnlyList<string> selectedOptions, CancellationToken cancellationToken,
+        NativeInventoryPresentation.ArmorPreviewInput? armor = null,
+        INativeOrdinaryArmorAuthority? signedAuthority = null,
+        NativeClassDecisionPrimarySnapshot? signedPrimary = null)
     {
         if (build.CharacterId != state.CharacterId || build.MutationRevision is not >= 0 ||
             state.MutationRevision != build.MutationRevision || originRevision < 1)
             return new(null, "unverified-authority:training-snapshot");
         try
         {
-            var json = await gateway.ResolveNativeCharacterTrainingAsync(
+            var signed = signedAuthority is not null && signedPrimary is not null;
+            var json = signed
+                ? await signedAuthority!.ResolveAsync(signedPrimary!, cancellationToken)
+                : await gateway.ResolveNativeCharacterTrainingAsync(
                 JsonSerializer.SerializeToElement(new
                 {
                     characterId = build.CharacterId,
@@ -47,8 +54,9 @@ internal static class NativeVerifiedTrainingReader
                 envelope["fingerprint"]?.GetValue<string>() != fingerprint ||
                 envelope["committed"]?.GetValue<bool>() != false ||
                 envelope["effectiveMechanicsReady"]?.GetValue<bool>() != false ||
-                envelope["supportedScope"]?.GetValue<string>() != "verified-primary-training" ||
-                envelope["lifeExperiences"] is not JsonObject ||
+                envelope["supportedScope"]?.GetValue<string>() != (signed
+                    ? "verified-ordinary-armor-training" : "verified-primary-training") ||
+                !signed && envelope["lifeExperiences"] is not JsonObject ||
                 envelope["result"] is not JsonObject result ||
                 result["status"]?.GetValue<string>() != "resolved" ||
                 result["composedPrimary"] is not JsonObject primary ||
@@ -74,12 +82,49 @@ internal static class NativeVerifiedTrainingReader
                 nativeAdvancements is null || !nativeAdvancements.SequenceEqual(expectedAdvancements) ||
                 !nativeChoices.Order(StringComparer.Ordinal).SequenceEqual(selectedOptions.Order(StringComparer.Ordinal)))
                 return new(null, "unverified-authority:training-primary-mismatch");
-            var skills = ReadMap(primary["skills"]);
-            var competencies = ReadMap(primary["competencies"]);
-            if (skills is null || competencies is null)
-                return new(null, "invalid-native-response:training-map");
-
-            return new(new(build, state, rulesetId, fingerprint, originRevision, skills, competencies), null);
+            // The signed armor scope has not verified the independent Skill
+            // and Competency maps. Never promote it to full primary authority.
+            VerifiedPrimaryProjectionInputs? inputs = null;
+            if (!signed)
+            {
+                var skills = ReadMap(primary["skills"]);
+                var competencies = ReadMap(primary["competencies"]);
+                if (skills is null || competencies is null)
+                    return new(null, "invalid-native-response:training-map");
+                inputs = new(build, state, rulesetId, fingerprint, originRevision, skills, competencies);
+            }
+            if (armor?.HoldingId is not { } holdingId ||
+                primary["armorPreview"]?.Deserialize<NativeInventoryPresentation.ArmorPreviewInput>(Wire) != armor ||
+                primary["inventoryOccurrences"]?.Deserialize<NativeInventoryPresentation.Input[]>(Wire) is not { } bound ||
+                !bound.OrderBy(item => item.OccurrenceId, StringComparer.Ordinal).SequenceEqual(
+                    NativeInventoryPresentation.CreateInput(state.InventoryItemOccurrences)
+                        .OrderBy(item => item.OccurrenceId, StringComparer.Ordinal)) ||
+                projection["effectiveEquipment"]?["coverageScope"]?.GetValue<string>() != "composed" ||
+                projection["armorPreview"] is not JsonObject resolved ||
+                resolved["status"]?.GetValue<string>() != "resolved" ||
+                resolved["holdingId"]?.GetValue<string>() != holdingId ||
+                projection["inventory"]?["items"] is not JsonArray items)
+                return new(inputs, armor is null ? null : "unverified-authority:armor-training");
+            var item = items.OfType<JsonObject>().SingleOrDefault(value =>
+                value["occurrenceId"]?.GetValue<string>() == holdingId);
+            var coverage = item?["equipmentCoverage"] as JsonObject;
+            // A complete scope must include the numerical level and consistent
+            // binary consequences for the very same linked armor occurrence.
+            // Never execute a partially populated or contradictory response.
+            if (coverage is null ||
+                coverage["scope"]?.GetValue<string>() != "composed" ||
+                coverage["status"]?.GetValue<string>() != "resolved" ||
+                coverage["trainingLevel"]?.GetValue<int>() is not int level || level < 0 ||
+                item?["equipmentTypeId"]?.GetValue<string>() != resolved["equipmentTypeId"]?.GetValue<string>() ||
+                resolved["equipmentTypeId"]?.GetValue<string>() is not { Length: > 0 } ||
+                coverage["proficient"]?.GetValue<bool>() != (level > 0) ||
+                resolved["proficient"]?.GetValue<bool>() != (level > 0) ||
+                resolved["affectedSkillDisadvantage"]?.GetValue<bool>() != (level == 0) ||
+                resolved["attackRollAdjustment"]?.GetValue<int>() is not int adjustment ||
+                resolved["armorCheckPenalty"]?.GetValue<int>() is not int penalty ||
+                adjustment != (level == 0 ? penalty : 0))
+                return new(inputs, "invalid-native-response:armor-training");
+            return new(inputs, null, resolved, coverage);
         }
         catch (RulesCoreGatewayException error)
         {

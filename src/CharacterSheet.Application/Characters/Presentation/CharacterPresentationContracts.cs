@@ -571,6 +571,10 @@ public sealed record CharacterMechanicsPresentationView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyList<UnavailableCheckPresentationView>? UnavailableChecks = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? ActionProjectionStatus = null);
+    string? ActionProjectionStatus = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    ArmorRollPresentationView? ArmorRolls = null);
 
+public sealed record ArmorRollPresentationView(bool TrainingResolved, int? AttackAdjustment,
+    IReadOnlyList<string> AffectedSkills);
 public sealed record UnavailableCheckPresentationView(string Key, string Label, string Reason);
