@@ -593,11 +593,16 @@ public static class NativeCharacterPresentationBridge
             ReadText(metadata["capabilities"], "inventoryProjection") == "occurrence-mass-v1"
                 ? NativeInventoryPresentation.CreateInput(state.InventoryItemOccurrences)
                 : null;
+        var armorPreview = inventoryInput is not null && state is not null &&
+            ReadText(metadata["capabilities"], "ordinaryArmorPreview") == "declared-fit-v1"
+                ? NativeInventoryPresentation.CreateArmorPreview(state.InventoryItemOccurrences, originIntrinsics?.Size)
+                : null;
         var request = JsonSerializer.SerializeToElement(new
         {
             rulesetId,
             fingerprint,
             inventoryOccurrences = inventoryInput,
+            armorPreview,
             classEquipmentSelections = NativeEquipmentChoicePresentation.ReadSelections(state),
             equipmentDuplicateSelections = NativeEquipmentChoicePresentation.ReadDuplicateSelections(state),
             savedLifeExperiences = savedSourceResult is null ? null :
@@ -1252,8 +1257,14 @@ public static class NativeCharacterPresentationBridge
         var lifeFeatures = ReadLifeFeatures(savedSourceResult);
         var establishedFeatures = classFeatures is null && lifeFeatures is null
             ? null : (classFeatures ?? []).Concat(lifeFeatures ?? []).ToArray();
+        var nativeArmor = projection["armorPreview"];
         var inventory = inventoryInput is null || state is null ? null :
-            NativeInventoryPresentation.Read(projection["inventory"], state.InventoryItemOccurrences);
+            NativeInventoryPresentation.Read(projection["inventory"], state.InventoryItemOccurrences, nativeArmor);
+        if (armorPreview is not null && state is not null &&
+            ReadText(nativeArmor, "status") is "resolved" or "training-unresolved" &&
+            Guid.TryParseExact(ReadText(nativeArmor, "holdingId"), "D", out var projectedArmor))
+            manualEquipment = state.InventoryItemOccurrences.Any(item =>
+                item.IsAttuned || item.IsEquipped && item.Id != projectedArmor);
         var actions = NativeActionPresentation.Read(projection["actionProjection"], classFeatures, inventory);
         var mechanics = new CharacterMechanicsPresentationView(
             Actions: actions?.Actions,

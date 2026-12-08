@@ -63,7 +63,10 @@ export function renderInventorySection(
             return saved === undefined || saved.ruleConceptKey !== item.ruleConceptKey ||
                 saved.quantity !== item.quantity || saved.isCarried !== item.isCarried ||
                 saved.isEquipped !== item.isEquipped || saved.isAttuned !== item.isAttuned ||
-                (saved.containerOccurrenceId ?? null) !== (item.containerOccurrenceId ?? null);
+                (saved.containerOccurrenceId ?? null) !== (item.containerOccurrenceId ?? null) ||
+                (saved.armorManufacturedSizeIndex ?? null) !== (item.armorManufacturedSizeIndex ?? null) ||
+                (saved.armorFits ?? null) !== (item.armorFits ?? null) ||
+                (saved.armorOrdinaryUnmodified ?? null) !== (item.armorOrdinaryUnmodified ?? null);
         })) mechanics = undefined;
     }
     const workspace = toolbarHost?.parentElement ?? content;
@@ -162,9 +165,13 @@ export function renderInventorySection(
                 const toggle = createElement("input", "dd-inventory-equip-toggle");
                 toggle.type = "checkbox";
                 toggle.checked = occurrence.isEquipped;
+                const armor = isArmorItem(occurrence, metadata);
+                const fitMissing = armor && (occurrence.armorManufacturedSizeIndex == null || occurrence.armorFits !== true);
                 toggle.disabled = pending || (!occurrence.isEquipped &&
                     (occurrence.isCarried === false || occurrence.quantity !== 1 ||
-                        occurrence.containerOccurrenceId != null));
+                        occurrence.containerOccurrenceId != null || fitMissing));
+                if (fitMissing && !occurrence.isEquipped)
+                    toggle.title = "Confirm manufactured size and fit in item state before equipping.";
                 if (occurrence.quantity !== 1 && !occurrence.isEquipped)
                     toggle.title = "Equip individual item occurrences, not stacks.";
                 else if (occurrence.containerOccurrenceId != null && !occurrence.isEquipped)
@@ -175,7 +182,10 @@ export function renderInventorySection(
                     handlers.updateInventoryItem(occurrence.id, {
                         quantity: occurrence.quantity, isCarried: occurrence.isCarried,
                         isEquipped: toggle.checked, isAttuned: occurrence.isAttuned,
-                        containerOccurrenceId: occurrence.containerOccurrenceId
+                        containerOccurrenceId: occurrence.containerOccurrenceId,
+                        armorManufacturedSizeIndex: occurrence.armorManufacturedSizeIndex,
+                        armorFits: occurrence.armorFits,
+                        armorOrdinaryUnmodified: occurrence.armorOrdinaryUnmodified
                     });
                 });
                 row.append(toggle);
@@ -269,6 +279,12 @@ function isEquipment(occurrence: CharacterInventoryItemOccurrenceResponse,
     const type = (itemFact(metadata, "item-type") ?? "").toLowerCase();
     const category = (itemFact(metadata, "equipment-category") ?? "").toLowerCase();
     return ["armor", "shield", "weapon"].some(key => type === key || category === key);
+}
+
+function isArmorItem(occurrence: CharacterInventoryItemOccurrenceResponse,
+    metadata: ReturnType<typeof findItemOccurrenceMechanics>): boolean {
+    return itemFact(metadata, "equipment-category") === "armor" ||
+        itemFact(metadata, "item-type") === "armor" || occurrence.armorManufacturedSizeIndex != null;
 }
 
 function itemFact(metadata: ReturnType<typeof findItemOccurrenceMechanics>, key: string): string | undefined {
@@ -514,6 +530,25 @@ function renderOccurrenceStateEditor(
     for (const check of [carried, equipped, attuned])
         check.input.addEventListener("change", () => quantity.setCustomValidity(""));
 
+    const armor = isArmorItem(occurrence, metadata);
+    const manufacturedSize = createElement("input", "dd-sheet-screen__input");
+    manufacturedSize.type = "number";
+    manufacturedSize.step = "1";
+    manufacturedSize.min = "-2147483648";
+    manufacturedSize.max = "2147483647";
+    manufacturedSize.value = occurrence.armorManufacturedSizeIndex == null ? "" : String(occurrence.armorManufacturedSizeIndex);
+    manufacturedSize.disabled = pending;
+    const fits = stateCheckbox("Fits this character's size and anatomy", occurrence.armorFits === true);
+    const ordinary = stateCheckbox("Ordinary, unmodified armor", occurrence.armorOrdinaryUnmodified === true);
+    if (armor) {
+        const sizeLabel = createElement("label", "dd-sheet-screen__label", "Manufactured size index (Medium = 0)");
+        sizeLabel.append(manufacturedSize);
+        fits.input.disabled = pending;
+        ordinary.input.disabled = pending;
+        editor.append(sizeLabel, createElement("p", "dd-inventory-caption",
+            "Small = −1, Large = 1. Confirm actual fit, not just size. This is a sheet state declaration."), fits.label, ordinary.label);
+    }
+
     const containerLabel = createElement("label", "dd-sheet-screen__label", "Container");
     const container = createElement("select", "dd-sheet-screen__input");
     const none = createElement("option");
@@ -554,7 +589,13 @@ function renderOccurrenceStateEditor(
             // repaired; never create an ambiguous equipped or attuned stack.
             const equippedNow = equipped.input.checked;
             const attunedNow = attuned.input.checked;
-            const invalid = (equippedNow || attunedNow) && parsed !== 1
+            const armorSize = armor && manufacturedSize.value.trim().length > 0 ? Number(manufacturedSize.value) : null;
+            const invalid = armorSize !== null && (!Number.isInteger(armorSize) ||
+                    armorSize < -2147483648 || armorSize > 2147483647 || parsed !== 1)
+                ? "Armor size must be a signed whole number on an individual occurrence."
+                : armor && equippedNow && (armorSize === null || !fits.input.checked)
+                    ? "Confirm manufactured size and fit before equipping armor."
+                : (equippedNow || attunedNow) && parsed !== 1
                 ? "Equipped or attuned items must be individual occurrences."
                 : equippedNow && (!carried.input.checked || container.value.length !== 0)
                     ? "Equipped items must be carried outside a container."
@@ -568,7 +609,10 @@ function renderOccurrenceStateEditor(
                 isCarried: carried.input.checked,
                 isEquipped: equipped.input.checked,
                 isAttuned: attuned.input.checked,
-                containerOccurrenceId: container.value.length === 0 ? null : container.value
+                containerOccurrenceId: container.value.length === 0 ? null : container.value,
+                armorManufacturedSizeIndex: armorSize,
+                armorFits: armorSize === null ? null : fits.input.checked,
+                armorOrdinaryUnmodified: armorSize === null ? null : ordinary.input.checked
             };
             handlers.updateInventoryItem(occurrence.id, input);
         },

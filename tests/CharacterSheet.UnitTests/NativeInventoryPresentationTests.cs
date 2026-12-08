@@ -10,6 +10,23 @@ public sealed class NativeInventoryPresentationTests
         new(Id, "baseitem.longsword", DateTimeOffset.UnixEpoch, Quantity: 2);
 
     [Fact]
+    public void ArmorPreviewSendsSavedFitAndVerifiedWearerSizeWithoutStatistics()
+    {
+        var armor = Item with { RuleConceptKey = "baseitem.chain-mail", Quantity = 1, IsEquipped = true,
+            ArmorManufacturedSizeIndex = 1, ArmorFits = true, ArmorOrdinaryUnmodified = true };
+        var declaration = NativeInventoryPresentation.CreateArmorPreview([armor], "large");
+        Assert.Equal(Id.ToString("D"), declaration.HoldingId);
+        Assert.Equal(1, declaration.ManufacturedSizeIndex);
+        Assert.Equal(1, declaration.WearerSizeIndex);
+        Assert.True(declaration.Fits);
+        Assert.True(declaration.OrdinaryUnmodified);
+        Assert.Null(NativeInventoryPresentation.CreateArmorPreview([armor], null).WearerSizeIndex);
+        Assert.Null(NativeInventoryPresentation.CreateArmorPreview([armor with { IsEquipped = false }], "large").HoldingId);
+        Assert.Null(NativeInventoryPresentation.CreateArmorPreview([armor, armor with { Id = Guid.NewGuid() }], "large").HoldingId);
+        Assert.Equal(12, NativeInventoryPresentation.CreateArmorPreview([armor], "size.index.12").WearerSizeIndex);
+    }
+
+    [Fact]
     public void NativeWeightAndTypeAreDisplayedWithoutSheetArithmetic()
     {
         var result = NativeInventoryPresentation.Read(Result(), [Item]);

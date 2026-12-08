@@ -358,7 +358,8 @@ public sealed record InventoryCarryingPresentationView(
 
 public sealed record InventoryOccurrenceSnapshotView(
     Guid Id, string? RuleConceptKey, int Quantity, bool IsCarried,
-    bool IsEquipped, bool IsAttuned, Guid? ContainerOccurrenceId);
+    bool IsEquipped, bool IsAttuned, Guid? ContainerOccurrenceId,
+    int? ArmorManufacturedSizeIndex = null, bool? ArmorFits = null, bool? ArmorOrdinaryUnmodified = null);
 
 public sealed record InventoryMechanicsPresentationView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

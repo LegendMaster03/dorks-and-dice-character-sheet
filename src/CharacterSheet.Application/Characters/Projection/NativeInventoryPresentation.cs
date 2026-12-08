@@ -16,8 +16,37 @@ public static class NativeInventoryPresentation
             item.Quantity, item.IsCarried, item.IsEquipped, item.IsAttuned,
             item.ContainerOccurrenceId?.ToString("D"))).ToArray();
 
+    public sealed record ArmorPreviewInput(string? HoldingId = null,
+        int? ManufacturedSizeIndex = null, int? WearerSizeIndex = null,
+        bool? Fits = null, bool? OrdinaryUnmodified = null);
+
+    // Selection is an owner declaration, not a classification or a rules
+    // calculation. Core independently checks the equipped catalog item.
+    public static ArmorPreviewInput CreateArmorPreview(
+        IReadOnlyList<CharacterInventoryItemOccurrenceView> items, string? verifiedWearerSize)
+    {
+        var declared = items.Where(i => i.IsEquipped && i.ArmorManufacturedSizeIndex is not null).ToArray();
+        if (declared.Length != 1) return new();
+        var armor = declared[0];
+        return new(armor.Id.ToString("D"), armor.ArmorManufacturedSizeIndex,
+            ReadSizeIndex(verifiedWearerSize), armor.ArmorFits, armor.ArmorOrdinaryUnmodified);
+    }
+
+    private static int? ReadSizeIndex(string? size)
+    {
+        if (size is null) return null;
+        var normalized = size.StartsWith("size.", StringComparison.Ordinal) ? size[5..] : size;
+        string[] named = ["fine", "diminutive", "tiny", "small", "medium", "large", "huge", "gargantuan", "colossal"];
+        int index = Array.IndexOf(named, normalized);
+        if (index >= 0) return index - 4;
+        if (normalized.StartsWith("index.", StringComparison.Ordinal) &&
+            int.TryParse(normalized.AsSpan(6), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int actual) &&
+            normalized == "index." + actual.ToString(CultureInfo.InvariantCulture)) return actual;
+        return null;
+    }
+
     public static InventoryMechanicsPresentationView? Read(JsonNode? node,
-        IReadOnlyList<CharacterInventoryItemOccurrenceView> saved)
+        IReadOnlyList<CharacterInventoryItemOccurrenceView> saved, JsonNode? armorPreview = null)
     {
         if (node is not JsonObject projection || Text(projection, "status") is not ("resolved" or "partial") ||
             projection["items"] is not JsonArray items || items.Count != saved.Count)
@@ -51,6 +80,32 @@ public static class NativeInventoryPresentation
                 facts.Add(new("item-type", "Item category", Text(item, "inventoryCategory")!));
             if (item["requiresAttunement"] is JsonValue attunement && attunement.TryGetValue<bool>(out var required))
                 facts.Add(new("requires-attunement", "Requires attunement", required ? "Yes" : "No"));
+            if (occurrence.IsEquipped && Text(item, "inventoryCategory") == "armor" &&
+                armorPreview is JsonObject armor)
+            {
+                var armorStatus = Text(armor, "status");
+                if (Text(armor, "holdingId") == occurrence.Id.ToString("D") &&
+                    armorStatus is "resolved" or "training-unresolved")
+                {
+                    AddArmorFact("protectionContribution", "armor-protection", "Physical protection");
+                    AddArmorFact("avoidanceContribution", "armor-avoidance", "Avoidance");
+                    AddArmorFact("armorCheckPenalty", "armor-check-penalty", "Armor Check Penalty");
+                    AddArmorFact("speedAdjustmentFeet", "armor-speed-adjustment", "Speed adjustment", " ft");
+                    AddArmorFact("attackRollAdjustment", "armor-attack-adjustment", "Untrained attack adjustment");
+                    facts.Add(new("armor-fit-status", "Armor projection", armorStatus == "resolved"
+                        ? "Declared fit; resolved training" : "Declared fit; training unresolved"));
+                }
+                else if (armorStatus == "unresolved")
+                    facts.Add(new("armor-fit-status", "Armor projection",
+                        Text(armor, "reason") ?? "Review the equipped armor and fit declaration."));
+
+                void AddArmorFact(string property, string key, string label, string suffix = "")
+                {
+                    if (armor[property] is JsonValue number && number.TryGetValue<int>(out int value))
+                        facts.Add(new(key, label, (value > 0 ? "+" : "") +
+                            value.ToString(CultureInfo.InvariantCulture) + suffix));
+                }
+            }
             if (Text(item, "status") == "partial")
                 facts.Add(new("item-mechanics-status", "Item facts", "Partially resolved"));
             var attribution = occurrence.RuleConceptKey is not null &&
@@ -79,7 +134,8 @@ public static class NativeInventoryPresentation
                 new("load", "Load", "Load not resolved")),
             saved.Select(item => new InventoryOccurrenceSnapshotView(item.Id, item.RuleConceptKey,
                 item.Quantity, item.IsCarried, item.IsEquipped, item.IsAttuned,
-                item.ContainerOccurrenceId)).ToArray());
+                item.ContainerOccurrenceId, item.ArmorManufacturedSizeIndex, item.ArmorFits,
+                item.ArmorOrdinaryUnmodified)).ToArray());
     }
 
     private sealed record Coverage(bool? Proficient, SourceAttributionPresentationView[] Sources);
