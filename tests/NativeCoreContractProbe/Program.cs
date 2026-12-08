@@ -242,7 +242,7 @@ try
           {"id":"feature.future.parent","name":"Parent","kind":"future-base","parentClass":"class.future","classLevel":1},
           {"id":"feature.future.child","name":"Child","kind":"future-choice","parentClass":"class.future","classLevel":3,"parentFeatureId":"feature.future.parent"},
           {"id":"feature.future.grandchild","name":"Improvement","kind":"future-improvement","parentClass":"class.future","classLevel":3,"parentFeatureId":"feature.future.child",
-           "definition":{"equipmentProficiencyGrants":{"fixed":[{"id":"weapon","targetId":"equipment.weapon.future"}],
+           "definition":{"equipmentTrainingGrants":{"fixed":[{"id":"weapon","targetId":"equipment.weapon.future","minimumLevel":1}],
             "choices":[{"id":"choice","count":1,"fromCategory":"weapon","fromTypeIds":["equipment.weapon.choice"]}]},
             "mechanics":{"spellAcquisition":{"target":"selected-class-repertoire","targetClassId":"class.future","acquisitionClassLevel":3,"grantOccurrenceKey":"future-bonus","opportunities":{"acquireSpells":1}}},
             "actionPresentation":{"kind":"activity","limitedUse":false,"unresolvedReason":"Manual"},
@@ -1207,7 +1207,16 @@ foreach (var (origin, classId, level, expectedHp, expectedProf) in new[]
         });
     var composed = await NativeCharacterPresentationBridge.ProjectAsync(gateway, primary, routine,
         CancellationToken.None, true, context, 1, verifiedInputs: verified);
-    Ensure(composed.Mechanics?.Defenses?.Values.Count == 4, "Four native AC profiles did not reach the Sheet");
+    var defenseKeys = composed.Mechanics?.Defenses?.Values.Select(v => v.Key).ToHashSet(StringComparer.Ordinal);
+    Ensure(defenseKeys is not null && new[] { "ac.normal", "ac.touch", "ac.flat-footed", "ac.touch-flat-footed" }
+        .All(defenseKeys.Contains), "Four native attack-targeting AC profiles did not reach the Sheet");
+    // The current Core additionally exposes Base AC, an intrinsic subtotal,
+    // not another attack-targeting profile.
+    if (typeof(NativeInventoryEquipmentCoverage).GetProperty("TrainingLevel") is not null)
+        Ensure(defenseKeys!.SetEquals(new[] { "ac.base", "ac.normal", "ac.touch", "ac.flat-footed", "ac.touch-flat-footed" }),
+            "Current native Core must supply Base AC and all four attack-targeting profiles");
+    else
+        Ensure(defenseKeys!.Count is 4 or 5, "Unexpected historical native AC projection");
     Ensure(Equals(composed.Mechanics?.HealthTracks?.Single().Maximum, expectedHp),
         "Verified effective score fixture did not restore the supported HP calculation");
     Ensure(Equals(composed.Mechanics?.AbilityValues?.Single(x => x.Key == "charisma").EffectiveValue,
