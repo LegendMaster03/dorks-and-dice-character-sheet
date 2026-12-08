@@ -21,7 +21,7 @@ public sealed record NativeBoundResourceAction(string ResourceId, int? Spend, in
 public sealed record NativeClassDecisionPrimarySnapshot(Guid CharacterId, long CharacterRevision,
     long OriginRevision, string RulesetId, string Fingerprint, JsonElement Primary,
     bool TrainingSourcesComplete, JsonNode? TrainingProjection = null,
-    JsonNode? LifeTraining = null);
+    JsonNode? LifeTraining = null, bool AttackInputsComplete = false);
 
 public interface INativeClassDecisionAuthority
 {

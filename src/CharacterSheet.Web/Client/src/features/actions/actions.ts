@@ -82,7 +82,9 @@ export function renderActionsPresentation(
     const status = actions === undefined ? "unavailable" : options.coverageStatus ?? "resolved";
     root.setAttribute("data-action-state", status);
     if (status === "partial") {
-        root.append(createInlineState("Action coverage is incomplete. Unresolved entries are reference only.", "neutral"));
+        root.append(createInlineState(actions?.some(action => action.ordinaryAccuracy?.status === "resolved")
+            ? "Action execution is incomplete. Verified ordinary attack accuracy can be rolled separately."
+            : "Action coverage is incomplete. Unresolved entries are reference only.", "neutral"));
     }
     if (!actions?.length) {
         root.append(createInlineState(actions === undefined ? "Action projection unavailable." :
@@ -271,6 +273,7 @@ function resolvedAttackRoll(entry: Entry, options: ActionPresentationOptions):
 }
 
 function renderHitCell(entry: Entry, options: ActionPresentationOptions): HTMLTableCellElement {
+    if (entry.action.ordinaryAccuracy) return renderOrdinaryWeaponHitCell(entry, options);
     const value = entry.action.attackOrCheck;
     const roll = resolvedAttackRoll(entry, options);
     const displayed = roll && options.armorRolls?.attackAdjustment
@@ -314,6 +317,68 @@ function renderHitCell(entry: Entry, options: ActionPresentationOptions): HTMLTa
     detail.append(heading, createElement("p", "dd-contextual-check__hint",
         "Roll uses the projected roll mode. Other modes are player-declared. Compare the result with the target's defense separately."),
         controls, outcome);
+    result.append(trigger, detail);
+    return result;
+}
+
+// The verified ordinary result already includes armor and condition adjustments.
+// Do not apply the generic attack armor adjustment a second time.
+function renderOrdinaryWeaponHitCell(entry: Entry, options: ActionPresentationOptions): HTMLTableCellElement {
+    const accuracy = entry.action.ordinaryAccuracy!;
+    const attacks = accuracy.options;
+    if (accuracy.status !== "resolved" || !attacks?.length ||
+        attacks.some(attack => !Number.isSafeInteger(attack.modifier)))
+        return cell(accuracy.reason ?? "Accuracy unresolved", "dd-action-row__hit");
+    const signed = (value: number): string => value >= 0 ? "+" + value : String(value);
+    const display = Array.from(new Set(attacks.map(attack => signed(attack.modifier)))).join(" / ");
+    if (options.readOnly !== false) return cell(display, "dd-action-row__hit");
+    const result = createElement("td", "dd-action-row__hit");
+    const detail = createElement("section", "dd-action-detail");
+    prepareFloatingCard(detail, entry.action.name + " ordinary attack roll");
+    const trigger = createButton(display, "dd-contextual-roll-trigger dd-action-roll-trigger", () => {});
+    trigger.setAttribute("data-action-roll", entry.action.key);
+    trigger.setAttribute("aria-label", "Roll " + entry.action.name);
+    bindFloatingCard(trigger, detail);
+    const heading = createElement("div", "dd-floating-card__heading");
+    heading.append(createElement("h4", undefined, entry.action.name + " Attack Roll"), createFloatingCardClose(detail));
+    detail.append(heading, createElement("p", "dd-contextual-check__hint",
+        "Accuracy only. Automatic mode uses known character conditions, not target or range context. Compare against the target separately; damage, reach and expenditure are not resolved here."));
+    const outcome = createElement("p", "dd-contextual-check__result");
+    outcome.setAttribute("role", "status");
+    outcome.setAttribute("data-action-roll-result", entry.action.key);
+    for (const attack of attacks) {
+        const label = attack.delivery + " · " + attack.governingAbility + " · " + signed(attack.modifier);
+        detail.append(createElement("h4", undefined, label),
+            createElement("p", "dd-contextual-check__hint",
+                "BAB " + signed(attack.baseAttackBonus) + " · Training adjustment " +
+                signed(attack.trainingContribution - attack.baseAttackBonus) + " · Ability " +
+                signed(attack.abilityModifier) + " · Armor " + signed(attack.armorAdjustment) +
+                " · Conditions " + signed(attack.conditionAdjustment)));
+        const controls = createElement("div", "dd-contextual-check__actions");
+        const addRoll = (mode: D20RollMode, declared: boolean): void => {
+            const button = createButton(declared ? rollModeLabel(mode) : "Roll (" + rollModeLabel(mode) + ")",
+                "dd-button " + (declared ? "dd-button--secondary" : "dd-button--primary"), () => {
+                    try {
+                        const selection = rollD20(mode);
+                        const total = selection.selected + attack.modifier;
+                        if (!Number.isSafeInteger(total)) throw new Error("Attack total is outside the supported range.");
+                        outcome.textContent = label + ": " + formatD20Selection(selection) +
+                            " " + signed(attack.modifier) + " = " + total +
+                            (declared ? " (player-declared roll mode)" : "");
+                    } catch (error) {
+                        outcome.textContent = error instanceof Error ? error.message : "Attack roll unavailable.";
+                    }
+                });
+            button.setAttribute("data-action-roll-mode", declared ? mode : "automatic");
+            controls.append(button);
+        };
+        const automatic = attack.rollMode as D20RollMode | undefined;
+        if (automatic && D20_ROLL_MODES.includes(automatic)) addRoll(automatic, false);
+        else detail.append(createInlineState(attack.rollModeReason ?? "Automatic roll mode unresolved.", "neutral"));
+        for (const mode of D20_ROLL_MODES) addRoll(mode, true);
+        detail.append(controls);
+    }
+    detail.append(outcome);
     result.append(trigger, detail);
     return result;
 }

@@ -14,7 +14,8 @@ internal static class NativeVerifiedTrainingReader
 {
     private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
     internal sealed record Outcome(VerifiedPrimaryProjectionInputs? Inputs, string? Diagnostic,
-        JsonObject? Armor = null, JsonObject? ArmorCoverage = null);
+        JsonObject? Armor = null, JsonObject? ArmorCoverage = null, JsonObject? VerifiedActions = null,
+        JsonObject? VerifiedSpellAccuracy = null);
 
     public static async Task<Outcome> ResolveAsync(INativeRulesCoreGateway gateway,
         CharacterBuildView build, CharacterStateView state, string rulesetId, string fingerprint,
@@ -93,7 +94,7 @@ internal static class NativeVerifiedTrainingReader
                     return new(null, "invalid-native-response:training-map");
                 inputs = new(build, state, rulesetId, fingerprint, originRevision, skills, competencies);
             }
-            if (armor?.HoldingId is not { } holdingId ||
+            if (armor is null ||
                 primary["armorPreview"]?.Deserialize<NativeInventoryPresentation.ArmorPreviewInput>(Wire) != armor ||
                 primary["inventoryOccurrences"]?.Deserialize<NativeInventoryPresentation.Input[]>(Wire) is not { } bound ||
                 !bound.OrderBy(item => item.OccurrenceId, StringComparer.Ordinal).SequenceEqual(
@@ -101,10 +102,29 @@ internal static class NativeVerifiedTrainingReader
                         .OrderBy(item => item.OccurrenceId, StringComparer.Ordinal)) ||
                 projection["effectiveEquipment"]?["coverageScope"]?.GetValue<string>() != "composed" ||
                 projection["armorPreview"] is not JsonObject resolved ||
-                resolved["status"]?.GetValue<string>() != "resolved" ||
-                resolved["holdingId"]?.GetValue<string>() != holdingId ||
                 projection["inventory"]?["items"] is not JsonArray items)
                 return new(inputs, armor is null ? null : "unverified-authority:armor-training");
+            // Consume accuracy only from the signed owner scope, never from
+            // a public preview or a legacy training-only response.
+            JsonObject? verifiedActions = null;
+            JsonObject? verifiedSpellAccuracy = null;
+            if (signed && signedPrimary!.AttackInputsComplete &&
+                JsonNode.Parse(signedPrimary.Primary.GetRawText()) is JsonObject requested &&
+                new[] { "abilityScoresAreBaseInputs", "abilityImprovements", "conditionIds",
+                    "classEquipmentSelections", "equipmentDuplicateSelections" }
+                    .All(key => JsonNode.DeepEquals(requested[key], primary[key])))
+            {
+                verifiedActions = projection["actionProjection"] as JsonObject;
+                verifiedSpellAccuracy = projection["ordinarySpellAccuracy"] as JsonObject;
+            }
+            if (armor.HoldingId is not { } holdingId)
+                return signed && resolved["status"]?.GetValue<string>() == "no-armor" &&
+                    resolved["holdingId"] is null
+                    ? new(inputs, null, VerifiedActions: verifiedActions, VerifiedSpellAccuracy: verifiedSpellAccuracy)
+                    : new(inputs, "unverified-authority:armor-training");
+            if (resolved["status"]?.GetValue<string>() != "resolved" ||
+                resolved["holdingId"]?.GetValue<string>() != holdingId)
+                return new(inputs, "unverified-authority:armor-training");
             var item = items.OfType<JsonObject>().SingleOrDefault(value =>
                 value["occurrenceId"]?.GetValue<string>() == holdingId);
             var coverage = item?["equipmentCoverage"] as JsonObject;
@@ -124,7 +144,7 @@ internal static class NativeVerifiedTrainingReader
                 resolved["armorCheckPenalty"]?.GetValue<int>() is not int penalty ||
                 adjustment != (level == 0 ? penalty : 0))
                 return new(inputs, "invalid-native-response:armor-training");
-            return new(inputs, null, resolved, coverage);
+            return new(inputs, null, resolved, coverage, verifiedActions, verifiedSpellAccuracy);
         }
         catch (RulesCoreGatewayException error)
         {

@@ -120,9 +120,14 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
             revision = saved.MutationRevision, character = input.Character, state
         });
 
-    public async Task<NativeMagicAccessView?> ReadAccessAsync(NativeMagicOwnerCapabilities authority,
+    public Task<NativeMagicAccessView?> ReadAccessAsync(NativeMagicOwnerCapabilities authority,
         CharacterStateView saved, IReadOnlyList<CharacterSpellAcquisitionReceipt> history,
-        IReadOnlyList<string> acceptedEvents, CancellationToken token)
+        IReadOnlyList<string> acceptedEvents, CancellationToken token) =>
+        ReadAccessCoreAsync(authority, saved, history, acceptedEvents, token, includeAccuracy: true);
+
+    private async Task<NativeMagicAccessView?> ReadAccessCoreAsync(NativeMagicOwnerCapabilities authority,
+        CharacterStateView saved, IReadOnlyList<CharacterSpellAcquisitionReceipt> history,
+        IReadOnlyList<string> acceptedEvents, CancellationToken token, bool includeAccuracy)
     {
         var loaded = await LoadAsync(authority, saved, history, acceptedEvents, token);
         if (loaded is not { } data) return null;
@@ -166,11 +171,61 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
                 (!acquisitions.TryGetValue(acquisitionEventId, out acquisition) ||
                  acquisition.OccurrenceId.ToString("D") != occurrence || acquisition.SpellId != spell))
                 return null;
+            var attackStatus = grant["attackProfile"]?["status"]?.GetValue<string>();
+            var attackDelivery = grant["attackProfile"]?["delivery"]?.GetValue<string>();
+            if (attackStatus == "attack" && attackDelivery is not ("melee" or "ranged"))
+                attackStatus = "unresolved";
             entitlements.Add(new(spell, grantId, sourceId, occurrence, ability, level, methods, payment,
                 acquisitionEventId, facts["verbal"]?.GetValue<bool>() == true,
                 facts["somatic"]?.GetValue<bool>() == true, facts["material"]?.GetValue<bool>() == true,
                 definition?.MinimumActualTier, definition?.MaximumActualTier,
-                acquisition?.GrantSourceId, acquisition?.GrantOccurrenceId));
+                acquisition?.GrantSourceId, acquisition?.GrantOccurrenceId,
+                attackStatus, attackStatus == "attack" ? attackDelivery : null,
+                AttackAccuracyReason: attackStatus == "unresolved"
+                    ? "Native spell attack profile requires separate review." : null));
+        }
+        // The independent verified access read establishes entitlement, not
+        // effective ability, armor or condition contributions. Join the current
+        // owner projection at the same root and catalog revision.
+        long? accuracyOriginRevision = null;
+        if (includeAccuracy && entitlements.Any(e => e.AttackProfileStatus == "attack"))
+        {
+            // Optional presentation must not break the established spell
+            // access/acquisition/payment authority if the attack read fails.
+            CharacterPresentationResult? accuracy = null;
+            try { accuracy = await presentation.GetAsync(saved.CharacterId, token); }
+            catch (Exception e) when (e is RulesCoreGatewayException or InvalidOperationException or
+                JsonException or ArgumentException or NotSupportedException or FormatException or OverflowException)
+            { }
+
+            if (accuracy?.Status == CharacterPresentationAccessStatus.Ready &&
+                accuracy.DecisionPrimary is { OriginRevision: > 0 } primary &&
+                primary.CharacterId == saved.CharacterId &&
+                primary.CharacterRevision == saved.MutationRevision &&
+                primary.Fingerprint == authority.Fingerprint &&
+                accuracy.View?.Mechanics?.OrdinarySpellAccuracy is { } basis)
+            {
+                accuracyOriginRevision = primary.OriginRevision;
+                for (var i = 0; i < entitlements.Count; i++)
+                {
+                    var grant = entitlements[i];
+                    if (grant.AttackProfileStatus != "attack") continue;
+                    var option = basis.SingleOrDefault(o => o.GoverningAbility == grant.CastingAbility);
+                    if (option is not null && Guid.TryParseExact(grant.OccurrenceId, "D", out var occurrence) &&
+                        primary.Primary.GetProperty("advancements").EnumerateArray().Any(a =>
+                            a.GetProperty("occurrenceId").GetString() == occurrence.ToString("D")))
+                        entitlements[i] = grant with
+                        {
+                            AttackAccuracy = option with { Delivery = grant.AttackDelivery! }
+                        };
+                }
+            }
+            for (var i = 0; i < entitlements.Count; i++)
+                if (entitlements[i] is { AttackProfileStatus: "attack", AttackAccuracy: null } unresolved)
+                    entitlements[i] = unresolved with
+                    {
+                        AttackAccuracyReason = "Verified ability, armor or attack effect coverage is unavailable."
+                    };
         }
         // Prefer the exact repertoire from the already verified Core access
         // response. A separate public preview cannot reconstruct earned
@@ -236,6 +291,15 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
         var pactTier = repertoires.OfType<JsonObject>().SingleOrDefault(repertoire =>
             repertoire["classId"]?.GetValue<string>() == "class.warlock")?["maximumAccessLevel"]?.GetValue<int>();
         var fresh = await states.GetAsync(saved.CharacterId, token);
+        if (accuracyOriginRevision is long originRevision &&
+            (await origins.GetAsync(saved.CharacterId, token))?.Revision != originRevision)
+            for (var i = 0; i < entitlements.Count; i++)
+                if (entitlements[i].AttackAccuracy is not null)
+                    entitlements[i] = entitlements[i] with
+                    {
+                        AttackAccuracy = null,
+                        AttackAccuracyReason = "Origin changed during accuracy calculation; reload verified access."
+                    };
         return fresh?.MutationRevision == saved.MutationRevision
             ? new("resolved", saved.MutationRevision, entitlements, available,
                 authority.Casting && (pendingView is not null || entitlements.Any(e => e.ReviewedMinimumTier is not null)),
@@ -414,7 +478,7 @@ public sealed class SiteNativeClassMagicEvidenceSource(CharacterBuildService bui
             (await states.GetPendingTableCastsAsync(saved.CharacterId, token)).Count != 0) return null;
         var history = await states.GetSpellAcquisitionReceiptsAsync(saved.CharacterId, token);
         var events = await states.GetVerifiedEventIdsAsync(saved.CharacterId, token);
-        var access = await ReadAccessAsync(authority, saved, history, events, token);
+        var access = await ReadAccessCoreAsync(authority, saved, history, events, token, includeAccuracy: false);
         var entitlement = access?.Entitlements?.SingleOrDefault(row => row.GrantId == intent.GrantId &&
             row.SpellId == intent.SpellId && row.OccurrenceId == intent.OccurrenceId.ToString("D") &&
             row.CompatibleMethods.Contains(intent.Method) && row.Level > 0 && row.Level <= intent.ActualTier);

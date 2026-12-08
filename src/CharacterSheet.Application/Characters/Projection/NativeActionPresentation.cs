@@ -10,7 +10,8 @@ public static class NativeActionPresentation
 
     public static Result? Read(JsonNode? node,
         IReadOnlyList<CharacterFeaturePresentationView>? classFeatures,
-        InventoryMechanicsPresentationView? inventory)
+        InventoryMechanicsPresentationView? inventory, JsonObject? verifiedActions = null, int? verifiedArmorAdjustment = null,
+        bool ordinaryAttackSupported = false)
     {
         if (node is not JsonObject projection || Text(projection, "status") != "partial" ||
             projection["actions"] is not JsonArray actions ||
@@ -22,6 +23,10 @@ public static class NativeActionPresentation
         var owned = inventory?.Snapshot?.ToLookup(item => item.Id);
         var factsByOccurrence = inventory?.ItemOccurrences?.ToLookup(item => item.OccurrenceId);
         var grants = classFeatures?.ToLookup(feature => feature.Key, StringComparer.Ordinal);
+        var verifiedByKey = verifiedActions is not null && Text(verifiedActions, "status") == "partial" &&
+            verifiedActions["actions"] is JsonArray verifiedRows && verifiedRows.Count <= 4096 + 33 * (classFeatures?.Count ?? 0)
+            ? verifiedRows.OfType<JsonObject>().ToLookup(row => Text(row, "actionKey") ?? "", StringComparer.Ordinal)
+            : null;
         var result = new List<ActionAttackPresentationView>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in actions)
@@ -39,6 +44,7 @@ public static class NativeActionPresentation
             var occurrence = Text(action, "sourceOccurrenceId");
             string sourceLabel;
             ClassActionGrantPresentationView? featureGrant = null;
+            OrdinaryWeaponAccuracyPresentationView? accuracy = null;
             if (occurrence is not null)
             {
                 // Preserve the occurrence boundary. An item definition alone
@@ -61,6 +67,22 @@ public static class NativeActionPresentation
                         fact.Value == (item.IsAttuned ? "Yes" : "No")) != true)
                     return null;
                 sourceLabel = "Native equipped weapon";
+                var matches = verifiedByKey?[key].ToArray();
+                var types = facts.Where(fact => fact.Key == "equipment-type").ToArray();
+                if (matches is { Length: 1 } && types.Length == 1 &&
+                    Text(matches[0], "sourceOccurrenceId") == occurrence &&
+                    Text(matches[0], "sourceConceptKey") == source &&
+                    Text(matches[0], "displayName") == name &&
+                    Text(matches[0], "kind") == "attack" && Text(matches[0], "state") == "partial" &&
+                    matches[0]["limitedUse"] is JsonValue verifiedLimited &&
+                    verifiedLimited.TryGetValue<bool>(out var isLimited) && !isLimited)
+                    accuracy = ReadAccuracy(matches[0]["ordinaryAccuracy"], types[0].Value, verifiedArmorAdjustment);
+                // The action remains an owned candidate even when its current
+                // accuracy authority is absent or contradictory. Never render
+                // a bare preview value or silently imply a zero modifier.
+                if (ordinaryAttackSupported)
+                    accuracy ??= new("unresolved", Reason: verifiedArmorAdjustment is null
+                        ? "Armor or attack accuracy unresolved" : "Verified attack accuracy unavailable");
             }
             else
             {
@@ -95,9 +117,92 @@ public static class NativeActionPresentation
                     (featureGrant.DecisionAcquisitionLevel is int decisionLevel ? " · Decision level " + decisionLevel : ""))],
                 ActionKind: Text(action, "kind"), ActionStatus: "partial", LimitedUse: limited,
                 Description: Text(action, "description"), UnresolvedReason: reason,
-                SourceOccurrenceId: occurrence, FeatureGrant: featureGrant));
+                SourceOccurrenceId: occurrence, FeatureGrant: featureGrant, OrdinaryAccuracy: accuracy));
         }
         return new("partial", result.ToArray());
+    }
+
+    private static OrdinaryWeaponAccuracyPresentationView? ReadAccuracy(JsonNode? node, string? type, int? armor)
+    {
+        if (node is not JsonObject accuracy || Text(accuracy, "scope") != "verified-owner-ordinary" ||
+            type is null || Text(accuracy, "equipmentTypeId") != type)
+            return null;
+        if (Text(accuracy, "status") == "unresolved")
+            return new("unresolved", Reason: Text(accuracy, "reason") ?? "Attack accuracy unresolved");
+        if (Text(accuracy, "status") != "resolved" || armor is null ||
+            accuracy["qualification"] is not JsonObject qualification ||
+            Text(qualification, "scope") != "composed" || Text(qualification, "status") != "resolved" ||
+            Number(qualification, "trainingLevel") is not int level || level < 0 ||
+            qualification["proficient"] is not JsonValue proficient ||
+            !proficient.TryGetValue<bool>(out var trained) || trained != (level > 0) ||
+            accuracy["options"] is not JsonArray rows || rows.Count is < 1 or > 64)
+            return null;
+        var options = new List<OrdinaryWeaponAttackOptionPresentationView>();
+        var seen = new HashSet<(string, string)>();
+        foreach (var row in rows)
+        {
+            if (row is not JsonObject option ||
+                Text(option, "profileId") is not { Length: > 0 } profile ||
+                Text(option, "delivery") is not ("melee" or "thrown" or "projectile") ||
+                Text(option, "governingAbility") is not ("strength" or "dexterity") ||
+                !seen.Add((profile, Text(option, "governingAbility")!)) ||
+                Number(option, "modifier") is not int modifier ||
+                Number(option, "baseAttackBonus") is not int bab || bab < 0 ||
+                Number(option, "proficiencyModifier") is not int pm || pm < 0 ||
+                Number(option, "trainingContribution") is not int training ||
+                training != (long)bab - (trained ? 0 : pm) ||
+                Number(option, "abilityModifier") is not int ability ||
+                Number(option, "armorAdjustment") is not int armorAdjustment || armorAdjustment != armor ||
+                Number(option, "conditionAdjustment") is not int condition ||
+                modifier != (long)training + ability + armorAdjustment + condition)
+                return null;
+            var mode = Text(option, "rollMode");
+            var reason = Text(option, "rollModeReason");
+            if (mode is not (null or "normal" or "advantage" or "disadvantage" or "emphasis") ||
+                mode is null && string.IsNullOrWhiteSpace(reason))
+                return null;
+            options.Add(new(profile, Text(option, "delivery")!, Text(option, "governingAbility")!,
+                modifier, bab, pm, training, ability, armorAdjustment, condition, mode, reason));
+        }
+        return new("resolved", level, options);
+    }
+
+    // A basis is not an entitlement. Only the spell-access owner can
+    // bind one already-calculated ability row to an earned spell source.
+    public static IReadOnlyList<OrdinaryWeaponAttackOptionPresentationView>? ReadSpellBasis(
+        JsonNode? node, int? armor)
+    {
+        if (node is not JsonObject basis || Text(basis, "status") != "resolved" ||
+            Text(basis, "scope") != "verified-owner-ordinary" || armor is null ||
+            basis["options"] is not JsonArray rows || rows.Count is < 1 or > 6)
+            return null;
+        var options = new List<OrdinaryWeaponAttackOptionPresentationView>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var row in rows)
+        {
+            if (row is not JsonObject option || Text(option, "profileId") != "spell-attack" ||
+                Text(option, "delivery") != "spell" ||
+                Text(option, "governingAbility") is not ("strength" or "dexterity" or "constitution" or
+                    "intelligence" or "wisdom" or "charisma") ||
+                !seen.Add(Text(option, "governingAbility")!) ||
+                Number(option, "modifier") is not int modifier ||
+                Number(option, "baseAttackBonus") is not int bab || bab < 0 ||
+                Number(option, "proficiencyModifier") is not int pm || pm < 0 ||
+                Number(option, "trainingContribution") != bab ||
+                Number(option, "abilityModifier") is not int ability ||
+                Number(option, "armorAdjustment") is not int adjustment || adjustment != armor ||
+                Number(option, "conditionAdjustment") is not int condition ||
+                modifier != (long)bab + ability + adjustment + condition)
+                return null;
+            var mode = Text(option, "rollMode");
+            var reason = Text(option, "rollModeReason");
+            if (mode is not (null or "normal" or "advantage" or "disadvantage" or "emphasis") ||
+                mode is null && string.IsNullOrWhiteSpace(reason))
+                return null;
+            options.Add(new("spell-attack", "spell", Text(option, "governingAbility")!,
+                modifier, bab, pm, bab, ability, adjustment, condition, mode, reason));
+        }
+        return options;
     }
 
     private static int? Number(JsonObject node, string key) =>

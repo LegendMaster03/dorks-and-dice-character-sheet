@@ -338,7 +338,17 @@ public sealed record ActionAttackPresentationView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? SourceOccurrenceId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    ClassActionGrantPresentationView? FeatureGrant = null);
+    ClassActionGrantPresentationView? FeatureGrant = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    OrdinaryWeaponAccuracyPresentationView? OrdinaryAccuracy = null);
+
+public sealed record OrdinaryWeaponAccuracyPresentationView(string Status, int? TrainingLevel = null,
+    IReadOnlyList<OrdinaryWeaponAttackOptionPresentationView>? Options = null, string? Reason = null);
+
+public sealed record OrdinaryWeaponAttackOptionPresentationView(string ProfileId, string Delivery,
+    string GoverningAbility, int Modifier, int BaseAttackBonus, int ProficiencyModifier,
+    int TrainingContribution, int AbilityModifier, int ArmorAdjustment, int ConditionAdjustment,
+    string? RollMode, string? RollModeReason);
 
 public sealed record ClassActionGrantPresentationView(string ClassId, string ClassOccurrenceId,
     int AcquisitionLevel, string? AcquisitionDecisionId, int? DecisionAcquisitionLevel);
@@ -573,7 +583,9 @@ public sealed record CharacterMechanicsPresentationView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? ActionProjectionStatus = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    ArmorRollPresentationView? ArmorRolls = null);
+    ArmorRollPresentationView? ArmorRolls = null,
+    [property: JsonIgnore]
+    IReadOnlyList<OrdinaryWeaponAttackOptionPresentationView>? OrdinarySpellAccuracy = null);
 
 public sealed record ArmorRollPresentationView(bool TrainingResolved, int? AttackAdjustment,
     IReadOnlyList<string> AffectedSkills);

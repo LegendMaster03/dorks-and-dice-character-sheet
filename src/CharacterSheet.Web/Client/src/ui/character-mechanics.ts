@@ -166,7 +166,30 @@ export interface CompetencyCollectionView {
     relationships?: readonly CompetencyRelationshipView[];
 }
 
+export interface OrdinaryWeaponAttackOptionView {
+    profileId: string;
+    delivery: string;
+    governingAbility: string;
+    modifier: number;
+    baseAttackBonus: number;
+    proficiencyModifier: number;
+    trainingContribution: number;
+    abilityModifier: number;
+    armorAdjustment: number;
+    conditionAdjustment: number;
+    rollMode?: string | null;
+    rollModeReason?: string | null;
+}
+
+export interface OrdinaryWeaponAccuracyView {
+    status: string;
+    trainingLevel?: number | null;
+    options?: readonly OrdinaryWeaponAttackOptionView[] | null;
+    reason?: string | null;
+}
+
 export interface ActionAttackView {
+    ordinaryAccuracy?: OrdinaryWeaponAccuracyView;
     key: string;
     name: string;
     actionType?: string;

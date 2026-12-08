@@ -710,6 +710,10 @@ export interface NativeMagicEntitlementResponse {
     verbal: boolean; somatic: boolean; material: boolean;
     reviewedMinimumTier?: number | null; reviewedMaximumTier?: number | null;
     acquisitionGrantSourceId?: string | null; acquisitionGrantOccurrenceId?: string | null;
+    attackProfileStatus?: string | null;
+    attackDelivery?: string | null;
+    attackAccuracy?: import("./ui/character-mechanics.js").OrdinaryWeaponAttackOptionView | null;
+    attackAccuracyReason?: string | null;
 }
 export interface NativeMagicOpportunityResponse {
     id: string; classId: string; occurrenceId: string; classLevel: number; operation: number;
