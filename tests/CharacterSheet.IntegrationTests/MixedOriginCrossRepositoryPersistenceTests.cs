@@ -1411,9 +1411,11 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
             catalog.RulesetId, catalog.Fingerprint);
         var stale = await service.EstablishAsync(id, request with { ExpectedCharacterRevision = root.MutationRevision + 1 });
         Assert.Equal(CharacterEstablishmentStatus.Conflict, stale.Status);
-        var denied = await new CustomOriginEstablishmentService(new OwnerScopedParentAccess(id, id, false),
+        var denied = await new CustomOriginEstablishmentService(new OwnerScopedParentAccess(Guid.NewGuid(), id, false),
             builds, drafts, origins, native, TimeProvider.System).EstablishAsync(id, request);
         Assert.NotEqual(CharacterEstablishmentStatus.Applied, denied.Status);
+        Assert.Null(await origins.GetAsync(id));
+        Assert.Equal(root.MutationRevision, (await builds.GetAsync(id))!.MutationRevision);
         var result = await service.EstablishAsync(id, request);
         Assert.True(result.Status == CharacterEstablishmentStatus.Applied, string.Join("; ", result.Issues ?? []));
         Assert.Equal(CharacterEstablishmentStatus.AlreadyApplied, (await service.EstablishAsync(id, request)).Status);
