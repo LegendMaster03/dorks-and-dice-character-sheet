@@ -25,7 +25,8 @@ public sealed record CharacterInventoryItemOccurrenceView(
     bool IsAttuned = false,
     Guid? ContainerOccurrenceId = null,
     DateTimeOffset? UpdatedAt = null,
-    string? CustomName = null);
+    string? CustomName = null,
+    int? ArmorManufacturedSizeIndex = null, bool? ArmorFits = null, bool? ArmorOrdinaryUnmodified = null);
 
 public sealed record CharacterNoteView(
     Guid Id,
@@ -350,7 +351,8 @@ public sealed class CharacterStateService(
         bool isEquipped,
         bool isAttuned,
         Guid? containerOccurrenceId,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default,
+        int? armorManufacturedSizeIndex = null, bool? armorFits = null, bool? armorOrdinaryUnmodified = null) =>
         MutateAsync(
             characterId,
             (changedAt, token) => stateStore.UpdateInventoryItemOccurrenceAsync(
@@ -362,7 +364,7 @@ public sealed class CharacterStateService(
                 isAttuned,
                 containerOccurrenceId,
                 changedAt,
-                token),
+                token, armorManufacturedSizeIndex, armorFits, armorOrdinaryUnmodified),
             cancellationToken);
 
     public Task<CharacterStateResult> RemoveInventoryItemOccurrenceAsync(
@@ -708,7 +710,7 @@ public sealed class CharacterStateService(
                     value.IsAttuned,
                     value.ContainerOccurrenceId,
                     value.UpdatedAt,
-                    value.CustomName))
+                    value.CustomName, value.ArmorManufacturedSizeIndex, value.ArmorFits, value.ArmorOrdinaryUnmodified))
                 .ToArray(),
             root.Notes
                 .OrderBy(value => value.CreatedAt)

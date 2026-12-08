@@ -6,6 +6,26 @@ namespace CharacterSheet.UnitTests;
 public sealed class CharacterStateModelTests
 {
     [Fact]
+    public void ArmorFitIsAnIndividualHoldingDeclaration()
+    {
+        var root = Root();
+        var now = DateTimeOffset.UtcNow;
+        var item = root.AddInventoryItemOccurrence("baseitem.chain-mail", now);
+        root.UpdateInventoryItemOccurrence(item.Id, 1, true, true, false, null, now.AddSeconds(1),
+            1, true, true);
+        Assert.Equal(1, item.ArmorManufacturedSizeIndex);
+        Assert.True(item.ArmorFits);
+        Assert.True(item.ArmorOrdinaryUnmodified);
+        Assert.Throws<ArgumentException>(() => root.UpdateInventoryItemOccurrence(item.Id, 2,
+            true, false, false, null, now.AddSeconds(2), 1, true, true));
+        Assert.Equal(1, item.Quantity);
+        Assert.Throws<ArgumentException>(() => root.UpdateInventoryItemOccurrence(item.Id, 1,
+            true, true, false, null, now.AddSeconds(2), 1, null, true));
+        root.UpdateInventoryItemOccurrence(item.Id, 1, true, false, false, null, now.AddSeconds(3));
+        Assert.Null(item.ArmorManufacturedSizeIndex);
+    }
+
+    [Fact]
     public void ScopedSpellSelectionsPersistIndependentlyOfUnscopedRecords()
     {
         var root = Root();

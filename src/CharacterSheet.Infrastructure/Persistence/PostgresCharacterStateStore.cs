@@ -909,7 +909,8 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         bool isAttuned,
         Guid? containerOccurrenceId,
         DateTimeOffset changedAt,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        int? armorManufacturedSizeIndex = null, bool? armorFits = null, bool? armorOrdinaryUnmodified = null)
     {
         var root = await GetTrackedAsync(characterId, cancellationToken);
         if (root is null)
@@ -924,7 +925,7 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
             isEquipped,
             isAttuned,
             containerOccurrenceId,
-            changedAt);
+            changedAt, armorManufacturedSizeIndex, armorFits, armorOrdinaryUnmodified);
         await dbContext.SaveChangesAsync(cancellationToken);
         return root;
     }
