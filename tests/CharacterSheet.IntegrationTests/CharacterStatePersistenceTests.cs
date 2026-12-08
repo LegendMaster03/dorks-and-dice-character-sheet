@@ -1287,7 +1287,6 @@ public sealed class CharacterStatePersistenceTests
             {
                 return await store.UpdateInventoryItemOccurrenceAsync(characterId, occurrence, 1,
                     true, true, false, null, now.AddSeconds(1), armorManufacturedSizeIndex: shield ? null : 0,
-                    armorFits: shield ? null : true, armorOrdinaryUnmodified: shield ? null : true,
                     shieldUsableOrdinaryUnmodified: shield ? true : null) is not null;
             }
             catch (ArgumentException error) when (error.Message.StartsWith("Remove the equipped", StringComparison.Ordinal))

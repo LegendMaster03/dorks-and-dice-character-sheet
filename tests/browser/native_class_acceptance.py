@@ -213,11 +213,11 @@ def run_browser():
                     result = request(page, label + "-add-" + key, inventory_url, "POST", {"conceptKey": key})
                     return next(i["id"] for i in result["inventoryItemOccurrences"]
                                 if i["ruleConceptKey"] == key)
-                def equip(item, enabled, armor=False, fits=True, expected=200):
+                def equip(item, enabled, armor=False, size=0, expected=200):
                     data = {"quantity": 1, "isCarried": True, "isEquipped": enabled,
                             "isAttuned": False, "containerOccurrenceId": None}
                     if armor:
-                        data.update(armorManufacturedSizeIndex=0, armorFits=fits, armorOrdinaryUnmodified=True)
+                        data.update(armorManufacturedSizeIndex=size)
                     request(page, label + "-equip-" + item, inventory_url + "/" + item, "PUT", data, expected=expected)
                 club = add_item("baseitem.club")
                 sword = add_item("baseitem.longsword")
@@ -280,9 +280,12 @@ def run_browser():
                 event(label + "-ordinary-rolls-no-mutation", before == after and before_revision == after_revision)
                 # Persisted inventory rejects invalid fit, rather than saving
                 # the impossible state. The Core contract probe separately
-                # covers unresolved projection for a supplied invalid fit.
-                equip(plate, True, armor=True, fits=False, expected=400)
-                verify_accuracy("rejected-invalid-fit", -3)
+                # Size incompatibility is projected independently of training.
+                equip(plate, True, armor=True, size=2)
+                incompatible = request(page, label + "-incompatible-size", presentation_url)
+                assert {d["key"] for d in incompatible["mechanics"]["defenses"]["values"]} == {"ac.base"}, incompatible
+                equip(plate, True, armor=True, size=0)
+                verify_accuracy("restored-compatible-size", -3)
                 equip(plate, False, armor=True)
                 verify_accuracy("removed", 0)
                 page.reload()

@@ -10,27 +10,29 @@ public sealed class NativeInventoryPresentationTests
         new(Id, "baseitem.longsword", DateTimeOffset.UnixEpoch, Quantity: 2);
 
     [Fact]
-    public void ArmorPreviewSendsSavedFitAndVerifiedWearerSizeWithoutStatistics()
+    public void ArmorPreviewSendsSavedSizeAndVerifiedWearerSizeWithoutDeclarations()
     {
         var armor = Item with { RuleConceptKey = "baseitem.chain-mail", Quantity = 1, IsEquipped = true,
-            ArmorManufacturedSizeIndex = 1, ArmorFits = true, ArmorOrdinaryUnmodified = true };
+            ArmorManufacturedSizeIndex = 1 };
         var declaration = NativeInventoryPresentation.CreateArmorPreview([armor], "large");
         Assert.Equal(Id.ToString("D"), declaration.HoldingId);
         Assert.Equal(1, declaration.ManufacturedSizeIndex);
         Assert.Equal(1, declaration.WearerSizeIndex);
-        Assert.True(declaration.Fits);
-        Assert.True(declaration.OrdinaryUnmodified);
         Assert.Null(NativeInventoryPresentation.CreateArmorPreview([armor], null).WearerSizeIndex);
         Assert.Null(NativeInventoryPresentation.CreateArmorPreview([armor with { IsEquipped = false }], "large").HoldingId);
         Assert.Null(NativeInventoryPresentation.CreateArmorPreview([armor, armor with { Id = Guid.NewGuid() }], "large").HoldingId);
         Assert.Equal(12, NativeInventoryPresentation.CreateArmorPreview([armor], "size.index.12").WearerSizeIndex);
+        var defaultSize = NativeInventoryPresentation.CreateArmorPreview([armor with { ArmorManufacturedSizeIndex = null }], "medium");
+        Assert.Null(defaultSize.HoldingId);
+        Assert.Null(defaultSize.ManufacturedSizeIndex);
+        Assert.Equal(0, defaultSize.WearerSizeIndex);
     }
 
     [Fact]
     public void NonMediumArmorReferenceMassIsNotPresentedAsActualMass()
     {
         var armor = Item with { Quantity = 1, RuleConceptKey = "baseitem.chain-mail",
-            ArmorManufacturedSizeIndex = 1, ArmorFits = true, ArmorOrdinaryUnmodified = true };
+            ArmorManufacturedSizeIndex = 1 };
         var input = Assert.Single(NativeInventoryPresentation.CreateInput([armor]));
         Assert.Equal(1, input.ArmorManufacturedSizeIndex);
         var node = Result();

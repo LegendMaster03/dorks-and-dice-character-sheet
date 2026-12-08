@@ -2405,7 +2405,7 @@ test("compact inventory groups occurrences, filters known equipment, and preserv
     });
     const items = [
         occurrence("armor", "Armor", { ruleConceptKey: "baseitem.chain-mail", customName: null,
-            armorManufacturedSizeIndex: 0, armorFits: true, armorOrdinaryUnmodified: true }),
+            armorManufacturedSizeIndex: 0 }),
         occurrence("unfitted", "Unfitted armor", { ruleConceptKey: "baseitem.leather-armor", customName: null }),
         occurrence("stack", "Stack of swords", { quantity: 2 }),
         occurrence("bag", "Bag"),
@@ -2440,16 +2440,13 @@ test("compact inventory groups occurrences, filters known equipment, and preserv
     assert.ok(byTag(size, "option").some(option => option.textContent === "Large" && option.value === "1"));
     const priorConfirm = window.confirm;
     try {
-        window.confirm = message => { assert.match(message, /Confirm donning has been completed in game/); return false; };
+        window.confirm = () => { throw new Error("Equipment must not require confirmation"); };
         toggle.checked = true;
         toggle.dispatchEvent({ type: "change" });
-        assert.equal(toggle.checked, false);
-        assert.equal(saved.length, 0);
+        assert.equal(toggle.checked, true);
     } finally { window.confirm = priorConfirm; }
-    toggle.checked = true;
-    toggle.dispatchEvent({ type: "change" });
     assert.deepEqual(saved, [["armor", { quantity: 1, isCarried: true, isEquipped: true, isAttuned: false, containerOccurrenceId: null,
-        armorManufacturedSizeIndex: 0, armorFits: true, armorOrdinaryUnmodified: true }]]);
+        armorManufacturedSizeIndex: 0 }]]);
     const unfittedToggle = byClass(row("unfitted"), "dd-inventory-equip-toggle")[0];
     assert.equal(unfittedToggle.disabled, true);
     unfittedToggle.checked = true;

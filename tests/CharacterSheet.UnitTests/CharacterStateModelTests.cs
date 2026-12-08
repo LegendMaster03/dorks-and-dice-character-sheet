@@ -53,15 +53,13 @@ public sealed class CharacterStateModelTests
         var now = DateTimeOffset.UtcNow;
         var item = root.AddInventoryItemOccurrence("baseitem.chain-mail", now);
         root.UpdateInventoryItemOccurrence(item.Id, 1, true, true, false, null, now.AddSeconds(1),
-            1, true, true);
+            1);
         Assert.Equal(1, item.ArmorManufacturedSizeIndex);
-        Assert.True(item.ArmorFits);
-        Assert.True(item.ArmorOrdinaryUnmodified);
         Assert.Throws<ArgumentException>(() => root.UpdateInventoryItemOccurrence(item.Id, 2,
-            true, false, false, null, now.AddSeconds(2), 1, true, true));
+            true, false, false, null, now.AddSeconds(2), 1));
         Assert.Equal(1, item.Quantity);
         Assert.Throws<ArgumentException>(() => root.UpdateInventoryItemOccurrence(item.Id, 1,
-            true, true, false, null, now.AddSeconds(2), 1, null, true));
+            false, true, false, null, now.AddSeconds(2), 1));
         root.UpdateInventoryItemOccurrence(item.Id, 1, true, false, false, null, now.AddSeconds(3));
         Assert.Null(item.ArmorManufacturedSizeIndex);
     }
@@ -78,7 +76,7 @@ public sealed class CharacterStateModelTests
         Assert.Throws<ArgumentException>(() => root.UpdateInventoryItemOccurrence(item.Id, 2,
             true, false, false, null, now, shieldUsableOrdinaryUnmodified: true));
         Assert.Throws<ArgumentException>(() => root.UpdateInventoryItemOccurrence(item.Id, 1,
-            true, true, false, null, now, 0, true, true, true));
+            true, true, false, null, now, 0, true));
         Assert.Null(item.ArmorManufacturedSizeIndex);
         root.UpdateInventoryItemOccurrence(item.Id, 1, true, false, false, null, now);
         Assert.Null(item.ShieldUsableOrdinaryUnmodified);
@@ -554,7 +552,7 @@ public sealed class CharacterStateModelTests
                 || property.Name.Contains("Json", StringComparison.Ordinal)
                 || property.Name.Contains("Weight", StringComparison.Ordinal)
                 || (property.Name.Contains("Armor", StringComparison.Ordinal) &&
-                    property.Name is not ("ArmorManufacturedSizeIndex" or "ArmorFits" or "ArmorOrdinaryUnmodified"))
+                    property.Name != "ArmorManufacturedSizeIndex")
                 || property.Name.Contains("Damage", StringComparison.Ordinal));
 
         Assert.DoesNotContain(
