@@ -1279,27 +1279,6 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
         Assert.Equal(committed.ProfileJson, (await new PostgresCharacterAuthorizedOriginStore(reload).GetAsync(id))!.ProfileJson);
     }
 
-    private static readonly byte[] EstablishmentKey =
-        System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
-
-    // Test-only signer represents the authenticated Sheet-owned verification
-    // boundary; mechanics and PostgreSQL commits remain real.
-    private sealed class CreationProof : IBiologicalCreationEvidenceIssuer
-    {
-        public string? Issue(Guid characterId, long characterRevision, long draftRevision,
-            string rulesetId, string fingerprint, JsonElement proposal)
-        {
-            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            var payload = JsonSerializer.SerializeToUtf8Bytes(new
-            {
-                purpose = "native-biological-creation-v1", actorId = Actor, characterId,
-                characterRevision, draftRevision, rulesetId, fingerprint,
-                issuedAt = now, expiresAt = now + 45, proposal
-            });
-            return Convert.ToBase64String(payload) + "." + Convert.ToBase64String(
-                System.Security.Cryptography.HMACSHA256.HashData(EstablishmentKey, payload));
-        }
-    }
 
     [Fact]
     public async Task FunctionalB_SavedGuildTradeProjectsNativeRankAfterReload()
@@ -1426,17 +1405,15 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
         var builds = new PostgresCharacterBuildStore(db);
         var origins = new PostgresCharacterAuthorizedOriginStore(db);
         var service = new CustomOriginEstablishmentService(new OwnerScopedParentAccess(id, id, true),
-            builds, drafts, origins, native, new CreationProof(), TimeProvider.System);
+            builds, drafts, origins, native, TimeProvider.System);
         var root = (await builds.GetAsync(id))!;
         var request = new CharacterEstablishmentRequest(Guid.NewGuid(), root.MutationRevision, 0, 1,
             catalog.RulesetId, catalog.Fingerprint);
         var stale = await service.EstablishAsync(id, request with { ExpectedCharacterRevision = root.MutationRevision + 1 });
         Assert.Equal(CharacterEstablishmentStatus.Conflict, stale.Status);
-        var proof = new CreationProof().Issue(id, root.MutationRevision, 1, catalog.RulesetId, catalog.Fingerprint, input);
-        // A genuine signed proposal is not usable on another target.
-        await Assert.ThrowsAsync<RulesCoreGatewayException>(() => native.PreviewVerifiedBiologicalOriginAsync(
-            JsonSerializer.SerializeToElement(new { characterId = Guid.NewGuid(), rulesetId = catalog.RulesetId,
-                fingerprint = catalog.Fingerprint, proposal = input, creationEvidence = proof }, Wire), default));
+        var denied = await new CustomOriginEstablishmentService(new OwnerScopedParentAccess(id, id, false),
+            builds, drafts, origins, native, TimeProvider.System).EstablishAsync(id, request);
+        Assert.NotEqual(CharacterEstablishmentStatus.Applied, denied.Status);
         var result = await service.EstablishAsync(id, request);
         Assert.True(result.Status == CharacterEstablishmentStatus.Applied, string.Join("; ", result.Issues ?? []));
         Assert.Equal(CharacterEstablishmentStatus.AlreadyApplied, (await service.EstablishAsync(id, request)).Status);
@@ -1516,8 +1493,7 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
         Assert.Equal(CharacterOriginDraftStatus.Ready, saved.Status);
         var request = new CharacterEstablishmentRequest(Guid.NewGuid(), (await builds.GetAsync(id))!.MutationRevision,
             0, saved.Draft!.Revision, catalog.RulesetId, catalog.Fingerprint);
-        var establishment = new CustomOriginEstablishmentService(site, builds, drafts, origins, native,
-            new CreationProof(), TimeProvider.System);
+        var establishment = new CustomOriginEstablishmentService(site, builds, drafts, origins, native, TimeProvider.System);
         var result = await establishment.EstablishAsync(id, request);
         Assert.True(result.Status == CharacterEstablishmentStatus.Applied, string.Join("; ", result.Issues ?? []));
         await using var reload = new CharacterSheetDbContext(database.CreateOptions());
@@ -2016,9 +1992,6 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
                         ["Rulesets:ContentRoot"] = root,
                         ["Rulesets:DefaultRuleset"] = "first-party-001",
                         ["ToolHost:BaseUrl"] = "https://site.test",
-#if FUNCTIONAL_B_ESTABLISHMENT
-                        ["OriginCreationAuthority:SharedKey"] = Convert.ToBase64String(EstablishmentKey),
-#endif
                     });
             }, services =>
             {
