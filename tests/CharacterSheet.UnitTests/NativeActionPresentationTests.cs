@@ -121,6 +121,35 @@ public sealed class NativeActionPresentationTests
     }
 
     [Fact]
+    public void OrdinaryAccuracyRequiresBoundOwnerResultAndMatchingArmor()
+    {
+        var id = Guid.NewGuid();
+        var node = JsonNode.Parse("""
+            {"status":"partial","actions":[{"displayName":"Club","kind":"attack","state":"partial",
+            "sourceConceptKey":"item.club","limitedUse":false,"unresolvedReason":"Execution pending",
+            "ordinaryAccuracy":{"status":"resolved","scope":"verified-owner-ordinary","equipmentTypeId":"equipment.club",
+            "qualification":{"scope":"composed","status":"resolved","trainingLevel":0,"proficient":false},
+            "options":[{"profileId":"melee","delivery":"melee","governingAbility":"strength","modifier":-1,
+            "baseAttackBonus":0,"proficiencyModifier":2,"trainingContribution":-2,"abilityModifier":3,
+            "armorAdjustment":-2,"conditionAdjustment":0,"rollMode":"normal"}]}}]}
+            """)!.AsObject();
+        node["actions"]![0]!["actionKey"] = "weapon:" + id.ToString("D");
+        node["actions"]![0]!["sourceOccurrenceId"] = id.ToString("D");
+        var inventory = new InventoryMechanicsPresentationView(
+            ItemOccurrences: [new(id, Facts: [new("equipment-category", "Equipment category", "weapon"),
+                new("equipment-type", "Equipment type", "equipment.club"),
+                new("requires-attunement", "Requires attunement", "No")])],
+            Snapshot: [new(id, "item.club", 1, true, true, false, null)]);
+        Assert.Null(Assert.Single(NativeActionPresentation.Read(node, null, inventory)!.Actions).OrdinaryAccuracy);
+        var result = Assert.Single(NativeActionPresentation.Read(node, null, inventory, node, -2)!.Actions);
+        Assert.Equal("partial", result.ActionStatus);
+        Assert.Equal(-1, Assert.Single(result.OrdinaryAccuracy!.Options!).Modifier);
+        Assert.Null(Assert.Single(NativeActionPresentation.Read(node, null, inventory, node, 0)!.Actions).OrdinaryAccuracy);
+        node["actions"]![0]!["ordinaryAccuracy"]!["scope"] = "preview";
+        Assert.Null(Assert.Single(NativeActionPresentation.Read(node, null, inventory, node, -2)!.Actions).OrdinaryAccuracy);
+    }
+
+    [Fact]
     public void MissingProjectionIsNotAnEmptyProjection()
     {
         Assert.Null(NativeActionPresentation.Read(null, null, null));
