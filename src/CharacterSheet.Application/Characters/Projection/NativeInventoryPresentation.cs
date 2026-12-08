@@ -120,6 +120,9 @@ public static class NativeInventoryPresentation
                     AddArmorFact("armorCheckPenalty", "armor-check-penalty", "Armor Check Penalty");
                     AddArmorFact("speedAdjustmentFeet", "armor-speed-adjustment", "Speed adjustment", " ft");
                     AddArmorFact("attackRollAdjustment", "armor-attack-adjustment", "Untrained attack adjustment");
+                    if (armor["affectedSkillDisadvantage"] is JsonValue disadvantage &&
+                        disadvantage.TryGetValue<bool>(out var applies) && applies)
+                        facts.Add(new("armor-skill-roll-restriction", "Affected physical Skill checks", "Disadvantage"));
                     facts.Add(new("armor-fit-status", "Armor projection", armorStatus == "resolved"
                         ? "Declared fit; resolved training" : "Declared fit; training unresolved"));
                 }
