@@ -248,7 +248,8 @@ def run_browser():
                 verify_accuracy("plate", -3)
 
                 # Exercise the actual roll controls, not only the JSON values.
-                before = request(page, label + "-before-rolls", api + "/state")["mutationRevision"]
+                before = request(page, label + "-before-rolls", api + "/state")
+                before_revision = request(page, label + "-before-rolls-access", api + "/state/magic/access")["revision"]
                 page.reload()
                 page.locator('[data-character-sheet-state="rich-character"]').wait_for()
                 page.locator('[data-sheet-section-tab="actions"]').click()
@@ -267,8 +268,9 @@ def run_browser():
                     spell.locator('[data-spell-attack-mode="automatic"]').click()
                     expect(spell.locator('[data-spell-attack-result]')).to_contain_text("=")
                     page.screenshot(path=str(OUT / (label + "-ordinary-spell-roll.png")), full_page=True)
-                after = request(page, label + "-after-rolls", api + "/state")["mutationRevision"]
-                event(label + "-ordinary-rolls-no-mutation", before == after)
+                after = request(page, label + "-after-rolls", api + "/state")
+                after_revision = request(page, label + "-after-rolls-access", api + "/state/magic/access")["revision"]
+                event(label + "-ordinary-rolls-no-mutation", before == after and before_revision == after_revision)
                 equip(plate, True, armor=True, fits=False)
                 mechanics = request(page, label + "-invalid-fit", api + "/presentation")["mechanics"]
                 event(label + "-invalid-fit-withholds-accuracy", all(
