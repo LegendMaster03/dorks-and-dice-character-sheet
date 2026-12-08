@@ -183,9 +183,11 @@ export function renderInventorySection(
                         quantity: occurrence.quantity, isCarried: occurrence.isCarried,
                         isEquipped: toggle.checked, isAttuned: occurrence.isAttuned,
                         containerOccurrenceId: occurrence.containerOccurrenceId,
-                        armorManufacturedSizeIndex: occurrence.armorManufacturedSizeIndex,
-                        armorFits: occurrence.armorFits,
-                        armorOrdinaryUnmodified: occurrence.armorOrdinaryUnmodified
+                        ...(armor ? {
+                            armorManufacturedSizeIndex: occurrence.armorManufacturedSizeIndex,
+                            armorFits: occurrence.armorFits,
+                            armorOrdinaryUnmodified: occurrence.armorOrdinaryUnmodified
+                        } : {})
                     });
                 });
                 row.append(toggle);
