@@ -72,25 +72,16 @@ internal static class NativeClassDecisionProbe
                 {
                     var history = NativeClassDecisionHistoryReader.Read(target, receipts, accepted);
                     Check(history is not null, expression + " receipt history " + target.TargetLevel);
-                    var evidence = new NativeClassDecisionEvidence(SignedNativeClassDecisionAuthority.Purpose,
+                    var evidence = new NativeClassDecisionRequest(
                         actor, character, target.CharacterRevision, target.OriginRevision, catalog.RulesetId,
                         catalog.Fingerprint, classId, target.ExistingOccurrenceId, occurrence, target.TargetLevel,
                         target.Selections, primary, history!.Select(h => new NativeEarnedDecisionHistory(h.ClassLevel,
                             h.Decisions.Select(d => new NativeBardAcquisitionDecision(d.DecisionId, d.Outcome)).ToArray())).ToArray(),
-                        now, now + 120, target.Operation);
-                    var bytes = JsonSerializer.SerializeToUtf8Bytes(evidence, Wire);
-                    var request = new NativeClassDecisionRequest(character, target.CharacterRevision,
-                        target.OriginRevision, catalog.RulesetId, catalog.Fingerprint, classId, target.ExistingOccurrenceId,
-                        occurrence, target.TargetLevel, target.Selections,
-                        new(Convert.ToBase64String(bytes), Convert.ToHexString(HMACSHA256.HashData(signingKey, bytes))),
                         target.Operation);
-                    var verified = SignedNativeClassDecisionAuthority.VerifyEvidence(actor, request, catalog.RulesetId,
-                        catalog.Fingerprint, signingKey, now);
-                    Check(verified is not null, "valid signed acquisition evidence");
-                    Check(SignedNativeClassDecisionAuthority.VerifyEvidence(actor,
-                        request with { CharacterRevision = target.CharacterRevision + 1 }, catalog.RulesetId,
-                        catalog.Fingerprint, signingKey, now) is null, "stale signed evidence rejected");
-                    return SignedNativeClassDecisionAuthority.Resolve(catalog, verified!, default);
+                    var verified = NativeClassDecisionPlanner.Validate(actor, evidence, catalog.RulesetId, catalog.Fingerprint);
+                    Check(verified is not null, "valid owner acquisition context");
+                    Check(NativeClassDecisionPlanner.Validate(Guid.NewGuid(), evidence, catalog.RulesetId, catalog.Fingerprint) is null, "wrong actor rejected");
+                    return NativeClassDecisionPlanner.Resolve(catalog, verified!, default);
                 }
                 var result = Plan(context);
                 if (level == 3)
