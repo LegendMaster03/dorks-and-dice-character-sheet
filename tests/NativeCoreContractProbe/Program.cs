@@ -1296,7 +1296,8 @@ sealed class RealEngineGateway(NativeCatalogSnapshot catalog) : INativeRulesCore
                 inventoryProjection = typeof(NativeCharacterRequest).GetProperty("InventoryOccurrences") is not null
                     ? "occurrence-mass-v1" : null,
                 ordinaryArmorPreview = typeof(NativeCharacterRequest).GetProperty("ArmorPreview") is not null
-                    ? "size-only-v2" : null,
+                    ? (typeof(NativeCharacterRequest).GetProperty("ArmorPreview")!.PropertyType.GetProperty("Fits") is null
+                        ? "size-only-v2" : "declared-fit-v1") : null,
 #if ARMOR_PROJECTION || ORDINARY_ATTACK_PROJECTION
                 verifiedOrdinaryArmorTraining = SavedSourcesCapability ? "owner-sources-v1" :
                     ArmorTrainingResponse is null ? "unavailable" : "owner-revision-v1",

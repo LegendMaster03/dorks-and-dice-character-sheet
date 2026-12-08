@@ -248,6 +248,12 @@ def run_browser():
                     return mechanics
 
                 verify_accuracy("no-armor", 0)
+                # Old occurrences have no stored size override. The authored size
+                # must resolve all five ACs without a declaration or migration guess.
+                equip(mail, True)
+                legacy = verify_accuracy("catalog-sized-mail", 0 if expression else -3)
+                assert {d["key"] for d in legacy["defenses"]["values"]} == {
+                    "ac.base", "ac.normal", "ac.touch", "ac.flat-footed", "ac.touch-flat-footed"}, legacy
                 equip(mail, True, armor=True)
                 verify_accuracy("mail", 0 if expression else -3)
                 equip(mail, False, armor=True)
@@ -278,11 +284,9 @@ def run_browser():
                 after = request(page, label + "-after-rolls", api + "/state")
                 after_revision = request(page, label + "-after-rolls-access", api + "/state/magic/access")["revision"]
                 event(label + "-ordinary-rolls-no-mutation", before == after and before_revision == after_revision)
-                # Persisted inventory rejects invalid fit, rather than saving
-                # the impossible state. The Core contract probe separately
                 # Size incompatibility is projected independently of training.
                 equip(plate, True, armor=True, size=2)
-                incompatible = request(page, label + "-incompatible-size", presentation_url)
+                incompatible = request(page, label + "-incompatible-size", api + "/presentation")
                 assert {d["key"] for d in incompatible["mechanics"]["defenses"]["values"]} == {"ac.base"}, incompatible
                 equip(plate, True, armor=True, size=0)
                 verify_accuracy("restored-compatible-size", -3)
