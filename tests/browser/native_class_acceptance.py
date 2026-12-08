@@ -48,6 +48,8 @@ def run_browser():
             "singing": [("direct", "Bard", "singing", "chanting"), ("mixed", "Bard", "singing", "throat-singing"),
                         ("red", "Bard", "singing", "a-cappella")],
             "warlock": [("human", "Warlock", None, None)],
+            "ordinary-attacks": [("direct", "Warlock", None, None),
+                                 ("red", "Bard", "cooking", "patisserie")],
         }
         for fixture_id, class_name, expression, specialization in scenarios[group]:
             label = (expression if group == "default" else specialization) or "warlock"
@@ -198,6 +200,86 @@ def run_browser():
                 return state
 
             access = verify_level(1)
+            if group == "ordinary-attacks":
+                inventory_url = api + "/state/inventory"
+                def add_item(key):
+                    result = request(page, label + "-add-" + key, inventory_url, "POST", {"conceptKey": key})
+                    return next(i["id"] for i in result["inventoryItemOccurrences"]
+                                if i["ruleConceptKey"] == key)
+                def equip(item, enabled, armor=False, fits=True):
+                    data = {"quantity": 1, "isCarried": True, "isEquipped": enabled,
+                            "isAttuned": False, "containerOccurrenceId": None}
+                    if armor:
+                        data.update(armorManufacturedSizeIndex=0, armorFits=fits, armorOrdinaryUnmodified=True)
+                    request(page, label + "-equip-" + item, inventory_url + "/" + item, "PUT", data)
+                club = add_item("baseitem.club")
+                sword = add_item("baseitem.longsword")
+                mail = add_item("baseitem.chain-mail")
+                plate = add_item("baseitem.plate-armor")
+                equip(club, True)
+                equip(sword, True)
+
+                def verify_accuracy(suffix, armor_adjustment):
+                    mechanics = request(page, label + "-accuracy-" + suffix, api + "/presentation")["mechanics"]
+                    for item, base in ((club, 2), (sword, 2 if expression else 0)):
+                        row = next(a for a in mechanics["actions"] if a.get("sourceOccurrenceId") == item.lower())
+                        accuracy = row.get("ordinaryAccuracy") or {}
+                        options = accuracy.get("options") or []
+                        event(label + "-weapon-" + suffix + "-" + item,
+                              row["actionStatus"] == "partial" and
+                              (accuracy.get("status") == "resolved" and len(options) == 1 and
+                               options[0]["modifier"] == base + armor_adjustment and
+                               options[0]["armorAdjustment"] == armor_adjustment), row)
+                    if not expression:
+                        spell_access = request(page, label + "-spell-accuracy-" + suffix, api + "/state/magic/access")
+                        grant = next(e for e in spell_access["entitlements"] if e["spellId"] == "spell.eldritch-blast")
+                        accuracy = grant.get("attackAccuracy") or {}
+                        event(label + "-spell-" + suffix, grant["attackProfileStatus"] == "attack" and
+                              accuracy.get("modifier") == 3 + armor_adjustment and
+                              accuracy.get("armorAdjustment") == armor_adjustment and
+                              accuracy.get("governingAbility") == "charisma", grant)
+                    return mechanics
+
+                verify_accuracy("no-armor", 0)
+                equip(mail, True, armor=True)
+                verify_accuracy("mail", 0 if expression else -3)
+                equip(mail, False, armor=True)
+                equip(plate, True, armor=True)
+                verify_accuracy("plate", -3)
+
+                # Exercise the actual roll controls, not only the JSON values.
+                before = request(page, label + "-before-rolls", api + "/state")["mutationRevision"]
+                page.reload()
+                page.locator('[data-character-sheet-state="rich-character"]').wait_for()
+                page.locator('[data-sheet-section-tab="actions"]').click()
+                weapon = page.locator('[data-action-row-key="weapon:' + club.lower() + '"]')
+                weapon.locator('[data-action-roll]').click()
+                weapon.locator('[data-action-roll-mode="automatic"]').click()
+                expect(weapon.locator('[data-action-roll-result]')).to_contain_text("=")
+                page.screenshot(path=str(OUT / (label + "-ordinary-weapon-roll.png")), full_page=True)
+                page.keyboard.press("Escape")
+                if not expression:
+                    page.locator('[data-sheet-section-tab="spells"]').click()
+                    page.get_by_role("button", name="Verified spell access", exact=True).click()
+                    card = page.locator("[data-verified-magic-access]")
+                    spell = card.locator('[data-spell-attack-grant]').filter(has_text="ranged spell attack")
+                    expect(spell).to_have_count(1)
+                    spell.locator('[data-spell-attack-mode="automatic"]').click()
+                    expect(spell.locator('[data-spell-attack-result]')).to_contain_text("=")
+                    page.screenshot(path=str(OUT / (label + "-ordinary-spell-roll.png")), full_page=True)
+                after = request(page, label + "-after-rolls", api + "/state")["mutationRevision"]
+                event(label + "-ordinary-rolls-no-mutation", before == after)
+                equip(plate, True, armor=True, fits=False)
+                mechanics = request(page, label + "-invalid-fit", api + "/presentation")["mechanics"]
+                event(label + "-invalid-fit-withholds-accuracy", all(
+                    (a.get("ordinaryAccuracy") or {}).get("status") != "resolved"
+                    for a in mechanics["actions"] if a.get("sourceOccurrenceId")))
+                equip(plate, False, armor=True)
+                verify_accuracy("removed", 0)
+                page.reload()
+                page.locator('[data-character-sheet-state="rich-character"]').wait_for()
+                verify_accuracy("reloaded", 0)
+                continue
             # Acquire a genuine offered spell and verify the persisted decision.
             offered = next((o for o in access.get("opportunities", []) if o["operation"] == 0 and o["candidates"]
                             and o["category"] == 1), None)
