@@ -132,7 +132,6 @@ builder.Services.AddScoped<CharacterOriginInitialActivationService>();
 builder.Services.AddScoped<CustomOriginEstablishmentService>();
 builder.Services.AddScoped<IConstructOperatingStore, PostgresConstructOperatingStore>();
 builder.Services.AddScoped<CharacterConstructOperatingService>();
-builder.Services.AddScoped<IBiologicalCreationEvidenceIssuer, BiologicalCreationEvidenceIssuer>();
 builder.Services.AddScoped<CharacterAdvancementService>();
 builder.Services.AddScoped<CharacterStateService>();
 builder.Services.AddScoped<CharacterStartingEquipmentService>();
