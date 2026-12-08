@@ -158,11 +158,6 @@ partial class CharacterSheetDbContextModelSnapshot : ModelSnapshot
             b.Property<int?>("ArmorManufacturedSizeIndex")
                 .HasColumnType("integer");
 
-            b.Property<bool?>("ArmorFits")
-                .HasColumnType("boolean");
-
-            b.Property<bool?>("ArmorOrdinaryUnmodified")
-                .HasColumnType("boolean");
 
             b.Property<bool?>("ShieldUsableOrdinaryUnmodified")
                 .HasColumnType("boolean");

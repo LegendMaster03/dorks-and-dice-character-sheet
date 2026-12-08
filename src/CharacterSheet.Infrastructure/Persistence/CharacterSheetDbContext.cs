@@ -214,8 +214,6 @@ public sealed class CharacterSheetDbContext(DbContextOptions<CharacterSheetDbCon
             .IsRequired();
         inventoryItemOccurrence.Property(value => value.ContainerOccurrenceId);
         inventoryItemOccurrence.Property(value => value.ArmorManufacturedSizeIndex);
-        inventoryItemOccurrence.Property(value => value.ArmorFits);
-        inventoryItemOccurrence.Property(value => value.ArmorOrdinaryUnmodified);
         inventoryItemOccurrence.Property(value => value.ShieldUsableOrdinaryUnmodified);
         inventoryItemOccurrence.Property(value => value.CreatedAt)
             .IsRequired();

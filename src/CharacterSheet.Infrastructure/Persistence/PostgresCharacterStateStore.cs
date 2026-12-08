@@ -910,7 +910,7 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         Guid? containerOccurrenceId,
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default,
-        int? armorManufacturedSizeIndex = null, bool? armorFits = null, bool? armorOrdinaryUnmodified = null, bool? shieldUsableOrdinaryUnmodified = null)
+        int? armorManufacturedSizeIndex = null, bool? shieldUsableOrdinaryUnmodified = null)
     {
         // Serialize equipment edits before reading the aggregate. Two
         // independent occurrence updates otherwise both see no worn suit
@@ -938,7 +938,7 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
             isEquipped,
             isAttuned,
             containerOccurrenceId,
-            changedAt, armorManufacturedSizeIndex, armorFits, armorOrdinaryUnmodified, shieldUsableOrdinaryUnmodified);
+            changedAt, armorManufacturedSizeIndex, shieldUsableOrdinaryUnmodified);
         await dbContext.SaveChangesAsync(cancellationToken);
         await dbContext.Entry(root).ReloadAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
