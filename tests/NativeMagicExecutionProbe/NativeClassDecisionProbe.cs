@@ -39,7 +39,7 @@ internal static class NativeClassDecisionProbe
             var spells = new List<CharacterSpellAcquisitionReceipt>();
             var savedInputs = new List<CharacterRulesInputStateView>();
             CharacterInventoryItemOccurrenceView[] inventoryItems = [
-                new(Guid.NewGuid(), "baseitem.chain-mail", DateTimeOffset.UnixEpoch),
+                new(Guid.NewGuid(), "baseitem.plate-armor", DateTimeOffset.UnixEpoch),
                 new(Guid.NewGuid(), "baseitem.greataxe", DateTimeOffset.UnixEpoch, IsEquipped: true, IsCarried: true),
                 new(Guid.NewGuid(), "baseitem.longbow", DateTimeOffset.UnixEpoch),
                 new(Guid.NewGuid(), "baseitem.longsword", DateTimeOffset.UnixEpoch)
