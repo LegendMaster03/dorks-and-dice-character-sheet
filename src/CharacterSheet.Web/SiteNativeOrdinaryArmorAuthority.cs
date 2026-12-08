@@ -12,7 +12,7 @@ namespace CharacterSheet.Web;
 /// composes authored qualifications and checks completeness. No caller can
 /// supply a numeric training level or a synthetic source occurrence.</summary>
 public sealed class SiteNativeOrdinaryArmorAuthority(SiteNativeMagicPlanClient identity,
-    ICharacterStateStore states, ICharacterAuthorizedOriginStore origins,
+    ICharacterStateStore states, ICharacterBuildStore builds, ICharacterAuthorizedOriginStore origins,
     INativeRulesCoreGateway core, IConfiguration configuration, TimeProvider clock) : INativeOrdinaryArmorAuthority
 {
     private const string Purpose = "dorks-and-dice:ordinary-armor-training:v1";
@@ -32,7 +32,8 @@ public sealed class SiteNativeOrdinaryArmorAuthority(SiteNativeMagicPlanClient i
                 return null;
             var key = Convert.FromBase64String(configuration["CharacterAuthority:MagicSigningKey"] ?? "");
             if (key.Length != 32) return null;
-            var root = await states.GetAsync(context.CharacterId, token);
+            // Foundational selections are loaded by the build store, not the routine-state store.
+            var root = await builds.GetAsync(context.CharacterId, token);
             var origin = await origins.GetAsync(context.CharacterId, token);
             if (root is null || root.MutationRevision != context.CharacterRevision ||
                 origin is null || origin.Revision != context.OriginRevision || origin.RulesetId != context.RulesetId ||
