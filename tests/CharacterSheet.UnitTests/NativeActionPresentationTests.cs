@@ -141,6 +141,14 @@ public sealed class NativeActionPresentationTests
                 new("requires-attunement", "Requires attunement", "No")])],
             Snapshot: [new(id, "item.club", 1, true, true, false, null)]);
         Assert.Null(Assert.Single(NativeActionPresentation.Read(node, null, inventory)!.Actions).OrdinaryAccuracy);
+        var withheld = Assert.Single(NativeActionPresentation.Read(node, null, inventory,
+            ordinaryAttackSupported: true)!.Actions).OrdinaryAccuracy;
+        Assert.Equal("unresolved", withheld!.Status);
+        Assert.Null(withheld.Options);
+        var contradictory = Assert.Single(NativeActionPresentation.Read(node, null, inventory, node, 0,
+            ordinaryAttackSupported: true)!.Actions).OrdinaryAccuracy;
+        Assert.Equal("unresolved", contradictory!.Status);
+        Assert.Null(contradictory.Options);
         var result = Assert.Single(NativeActionPresentation.Read(node, null, inventory, node, -2)!.Actions);
         Assert.Equal("partial", result.ActionStatus);
         Assert.Equal(-1, Assert.Single(result.OrdinaryAccuracy!.Options!).Modifier);

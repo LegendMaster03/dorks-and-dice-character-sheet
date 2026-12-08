@@ -1338,7 +1338,8 @@ public static class NativeCharacterPresentationBridge
                 item.IsAttuned || item.IsEquipped && !projectedEquipment.Contains(item.Id));
         var actions = NativeActionPresentation.Read(projection["actionProjection"], classFeatures, inventory,
             verifiedActions, ReadText(nativeArmor, "status") == "no-armor" ? 0 :
-                ReadText(nativeArmor, "status") == "resolved" ? ReadInt(nativeArmor, "attackRollAdjustment") : null);
+                ReadText(nativeArmor, "status") == "resolved" ? ReadInt(nativeArmor, "attackRollAdjustment") : null,
+            ordinaryAttackSupported);
         var mechanics = new CharacterMechanicsPresentationView(
             Actions: actions?.Actions,
             ActionProjectionStatus: actions?.Status,

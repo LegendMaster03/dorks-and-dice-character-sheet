@@ -10,7 +10,8 @@ public static class NativeActionPresentation
 
     public static Result? Read(JsonNode? node,
         IReadOnlyList<CharacterFeaturePresentationView>? classFeatures,
-        InventoryMechanicsPresentationView? inventory, JsonObject? verifiedActions = null, int? verifiedArmorAdjustment = null)
+        InventoryMechanicsPresentationView? inventory, JsonObject? verifiedActions = null, int? verifiedArmorAdjustment = null,
+        bool ordinaryAttackSupported = false)
     {
         if (node is not JsonObject projection || Text(projection, "status") != "partial" ||
             projection["actions"] is not JsonArray actions ||
@@ -76,6 +77,12 @@ public static class NativeActionPresentation
                     matches[0]["limitedUse"] is JsonValue verifiedLimited &&
                     verifiedLimited.TryGetValue<bool>(out var isLimited) && !isLimited)
                     accuracy = ReadAccuracy(matches[0]["ordinaryAccuracy"], types[0].Value, verifiedArmorAdjustment);
+                // The action remains an owned candidate even when its current
+                // accuracy authority is absent or contradictory. Never render
+                // a bare preview value or silently imply a zero modifier.
+                if (ordinaryAttackSupported)
+                    accuracy ??= new("unresolved", Reason: verifiedArmorAdjustment is null
+                        ? "Armor or attack accuracy unresolved" : "Verified attack accuracy unavailable");
             }
             else
             {
