@@ -128,6 +128,13 @@ public sealed class NativeInventoryPresentationTests
         Assert.Equal("unavailable", unresolved.EncumbranceStatus);
         Assert.Equal("Load not resolved", unresolved.Load!.Value);
         Assert.Null(unresolved.SpeedReductionFeet);
+        var missing = Result();
+        missing["carriedWeightPounds"] = null;
+        var inconsistent = NativeInventoryPresentation.Read(missing, [Item],
+            encumbrance: assessment, encumbranceEnabled: true)!.Carrying!;
+        Assert.Equal("unresolved", inconsistent.EncumbranceStatus);
+        Assert.Null(inconsistent.SpeedReductionFeet);
+        Assert.Empty(inconsistent.DisadvantagedAbilityIds!);
     }
 
     [Fact]

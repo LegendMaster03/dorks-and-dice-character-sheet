@@ -6,7 +6,7 @@ import { renderInnateLedger } from "./features/spells/innate-ledger.js";
 import { resolveNativeOrdinaryCheckMode } from "./rules-core-native-api.js";
 import { loadCharacterPresentation } from "./character-presentation-api.js";
 import { ordinaryCheckTargets } from "./features/checks/ordinary-checks.js";
-import { ENCUMBRANCE_OPTION_KEY } from "./ui/character-mechanics.js";
+import { ENCUMBRANCE_OPTION_KEY, inventorySnapshotMatches } from "./ui/character-mechanics.js";
 import "./styles.css";
 import { createInitialState } from "./app-state.js";
 import {
@@ -407,14 +407,20 @@ function renderWorkspace(
         {
             renderInnateLedger: (profiles, readOnly, usageTargets) => renderInnateLedger(environment, character.characterId, profiles, readOnly, usageTargets),
             resolveOrdinaryCheckMode: (target, fearVisibility) => {
-                if (state.routine.status !== "ready" || state.routine.state === null)
+                const current = application.getState();
+                if (current.routine.status !== "ready" || current.routine.state === null)
                     return Promise.reject(new Error("Character conditions are unavailable. Reload the sheet."));
-                const enabled = state.routine.state.rulesInputs?.some(input =>
+                const saved = current.routine.state;
+                const enabled = saved.rulesInputs?.some(input =>
                     input.kind === "booleanFact" && input.key === ENCUMBRANCE_OPTION_KEY && input.booleanValue === true) === true;
-                if (enabled !== (target.encumbranceEnabled === true))
+                if (enabled !== (target.encumbranceEnabled === true) || enabled &&
+                    (current.routine.mutation !== null || saved !== state.routine.state ||
+                     current.presentation.status !== "ready" ||
+                     current.presentation.mechanics !== state.presentation.mechanics ||
+                     !inventorySnapshotMatches(current.presentation.mechanics?.inventory, saved.inventoryItemOccurrences)))
                     return Promise.reject(new Error("Encumbrance is refreshing. Reload the character projection before rolling."));
                 return resolveNativeOrdinaryCheckMode(environment,
-                    state.routine.state.conditions.map(condition => condition.ruleConceptKey), target, fearVisibility);
+                    saved.conditions.map(condition => condition.ruleConceptKey), target, fearVisibility);
             },
             resolveMagicRoll: target => resolveMagicRollContribution(environment, character.characterId, target.key),
             resolveTaskCheck: async (trainingKey, ability) => {

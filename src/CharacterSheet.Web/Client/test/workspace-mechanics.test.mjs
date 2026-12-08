@@ -5,6 +5,7 @@ import { renderCharacterWorkspace } from "../.test-dist/ui/sheet.js";
 import { filterAcquisitionCandidates } from "../.test-dist/features/spells/verified-magic-access.js";
 import { renderInnateLedger } from "../.test-dist/features/spells/innate-ledger.js";
 import { ordinaryCheckTargets, renderContextualCheck, taskCheckEntries } from "../.test-dist/features/checks/ordinary-checks.js";
+import { inventorySnapshotMatches } from "../.test-dist/ui/character-mechanics.js";
 
 class FakeStyle {
     values = new Map();
@@ -2796,4 +2797,14 @@ test("encumbrance check grants use the Core-supplied ability identities and bloc
     mechanics.inventory.carrying.encumbranceEnabled = false;
     assert.ok(ordinaryCheckTargets(mechanics).every(target => target.encumbranceDisadvantage === undefined &&
         target.encumbranceRollBlock === undefined));
+});
+
+ test("inventory snapshot comparison rejects changed quantities or carriage", () => {
+    const item = { id: "bag", ruleConceptKey: "item.backpack", quantity: 1, isCarried: true,
+        isEquipped: false, isAttuned: false, containerOccurrenceId: null };
+    const mechanics = { snapshot: [item] };
+    assert.equal(inventorySnapshotMatches(mechanics, [item]), true);
+    assert.equal(inventorySnapshotMatches(mechanics, [{ ...item, quantity: 2 }]), false);
+    assert.equal(inventorySnapshotMatches(mechanics, [{ ...item, isCarried: false }]), false);
+    assert.equal(inventorySnapshotMatches(undefined, [item]), false);
 });

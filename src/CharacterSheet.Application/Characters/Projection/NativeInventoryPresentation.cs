@@ -211,7 +211,10 @@ public static class NativeInventoryPresentation
             ? abilities.OfType<JsonValue>().Select(x => x.TryGetValue<string>(out var id) ? id : null)
                 .Where(x => x is not null).Select(x => x!).Distinct(StringComparer.Ordinal).ToArray()
             : Array.Empty<string>();
-        if (enabled && status == "heavily-encumbered" && disadvantaged.Length == 0)
+        // Validate the assessment's shape, without reimplementing its thresholds.
+        if (enabled && status is ("unencumbered" or "encumbered" or "heavily-encumbered") &&
+            (total is null || capacity is null || speed is null ||
+             status == "heavily-encumbered" && disadvantaged.Length == 0))
             status = "unresolved";
         if (!enabled || status != "heavily-encumbered") disadvantaged = [];
         if (status is "unresolved" or "invalid-input" or "unavailable" or "assistance-required") speed = null;
