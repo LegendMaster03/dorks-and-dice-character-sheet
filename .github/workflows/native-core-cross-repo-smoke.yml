@@ -52,11 +52,11 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: LegendMaster03/dorks-and-dice-rules-core
-          ref: 46405892c6f2ec1f31251eb66c4a5a05fd93131f
+          ref: 388f5f91550ce7cb35a40cb7637a005aad896e8d
           path: armor-rules-core
           persist-credentials: false
       - name: Verify the checked-out ordinary armor revision
-        run: test "$(git -C armor-rules-core rev-parse HEAD)" = "46405892c6f2ec1f31251eb66c4a5a05fd93131f"
+        run: test "$(git -C armor-rules-core rev-parse HEAD)" = "388f5f91550ce7cb35a40cb7637a005aad896e8d"
       - name: Exercise exact ordinary armor and shield through Sheet
         run: >-
           dotnet run
