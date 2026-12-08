@@ -567,22 +567,36 @@ function renderOccurrenceStateEditor(
     const shieldUsable = stateCheckbox("Ordinary, unmodified shield usable by this character", occurrence.shieldUsableOrdinaryUnmodified === true);
     shieldUsable.input.disabled = pending;
     if (shield) editor.append(shieldUsable.label);
-    const manufacturedSize = createElement("input", "dd-sheet-screen__input");
-    manufacturedSize.type = "number";
-    manufacturedSize.step = "1";
-    manufacturedSize.min = "-2147483648";
-    manufacturedSize.max = "2147483647";
-    manufacturedSize.value = occurrence.armorManufacturedSizeIndex == null ? "" : String(occurrence.armorManufacturedSizeIndex);
+    const manufacturedSize = createElement("select", "dd-sheet-screen__input");
+    const unselectedSize = createElement("option");
+    unselectedSize.value = "";
+    unselectedSize.textContent = "Select size";
+    manufacturedSize.append(unselectedSize);
+    const namedSizes = ["Fine", "Diminutive", "Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan", "Colossal"];
+    namedSizes.forEach((name, index) => {
+        const option = createElement("option");
+        option.value = String(index - 4);
+        option.textContent = name;
+        manufacturedSize.append(option);
+    });
+    const savedSize = occurrence.armorManufacturedSizeIndex;
+    if (savedSize != null && (savedSize < -4 || savedSize > 4)) {
+        const extended = createElement("option");
+        extended.value = String(savedSize);
+        extended.textContent = "Extended size (" + savedSize + ")";
+        manufacturedSize.append(extended);
+    }
+    manufacturedSize.value = savedSize == null ? "" : String(savedSize);
     manufacturedSize.disabled = pending;
     const fits = stateCheckbox("Fits this character's size and anatomy", occurrence.armorFits === true);
     const ordinary = stateCheckbox("Ordinary, unmodified armor", occurrence.armorOrdinaryUnmodified === true);
     if (armor) {
-        const sizeLabel = createElement("label", "dd-sheet-screen__label", "Manufactured size index (Medium = 0)");
+        const sizeLabel = createElement("label", "dd-sheet-screen__label", "Manufactured armor size");
         sizeLabel.append(manufacturedSize);
         fits.input.disabled = pending;
         ordinary.input.disabled = pending;
         editor.append(sizeLabel, createElement("p", "dd-inventory-caption",
-            "Small = −1, Large = 1. Confirm actual fit, not just size. This is a sheet state declaration."), fits.label, ordinary.label);
+            "Ordinary armor may fit within one size category when its construction permits. Confirm anatomy and actual fit separately."), fits.label, ordinary.label);
     }
 
     const containerLabel = createElement("label", "dd-sheet-screen__label", "Container");
@@ -772,10 +786,9 @@ function renderInventoryChooser(
     const results = createElement("div", "dd-rule-chooser__results");
     for (const rule of chooser.results) {
         const result = createElement("article", "dd-rule-chooser__result");
+        result.setAttribute("data-inventory-concept-id", rule.id);
         result.append(
             createElement("strong", "dd-rule-chooser__result-name", rule.name),
-
-            createElement("span", "dd-rule-chooser__result-key", rule.id),
             createButton(
                 "Add",
                 "dd-button dd-button--primary",
