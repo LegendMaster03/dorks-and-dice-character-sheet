@@ -1277,11 +1277,16 @@ public static class NativeCharacterPresentationBridge
             !unknownTraining && !manualConditions && savedSourceResult is not null &&
             classEntries.Length == 1 && resourceAction is null;
         JsonObject? verifiedActions = null;
+        JsonObject? verifiedSpellAccuracy = null;
         var armorHolding = armorPreview?.HoldingId;
         var armorStatus = ReadText(nativeArmor, "status");
         var needsArmorTraining = armorHolding is not null && armorStatus == "training-unresolved";
-        var ordinaryAttackSupported = (decisionPrimary?.TrainingProjection?["actionProjection"]?["actions"] as JsonArray)?
-            .OfType<JsonObject>().Any(action => action["ordinaryAccuracy"] is JsonObject) == true;
+        var ordinaryAttackSupported = ReadText(metadata["capabilities"], "ordinaryAttackAccuracy") ==
+            "signed-owner-spell-basis-v1";
+        // Do not certify an ability baseline that omitted Origin effects or
+        // outstanding advancement decisions.
+        var completeAttackInputs = ordinaryAttackSupported && !abilityUnresolved &&
+            !classAbilityAllocationUnresolved && !unmodeledNativeConditions;
         var needsAttackTraining = signedArmor && ordinaryAttackSupported && armorPreview is not null &&
             armorStatus is ("no-armor" or "resolved" or "training-unresolved");
         if (state is not null && committedOriginRevision is long armorOriginRevision &&
@@ -1289,10 +1294,14 @@ public static class NativeCharacterPresentationBridge
         {
             var authoritative = await NativeVerifiedTrainingReader.ResolveAsync(gateway, build, state, rulesetId,
                 fingerprint, armorOriginRevision, effectiveScores ?? abilities, classEntries, nativeChoices.Ids, cancellationToken, armorPreview,
-                signedArmor ? ordinaryArmorAuthority : null, signedArmor ? decisionPrimary : null);
+                signedArmor ? ordinaryArmorAuthority : null,
+                signedArmor ? decisionPrimary! with { AttackInputsComplete = completeAttackInputs } : null);
             armorAuthorityDiagnostic = authoritative.Diagnostic;
             if (armorHolding is null && armorStatus == "no-armor")
+            {
                 verifiedActions = authoritative.VerifiedActions;
+                verifiedSpellAccuracy = authoritative.VerifiedSpellAccuracy;
+            }
             else if (authoritative is { Armor: { } verifiedArmor, ArmorCoverage: { } armorCoverage } &&
                 ReadText(verifiedArmor, "equipmentTypeId") == ReadText(nativeArmor, "equipmentTypeId") &&
                 ReadInt(verifiedArmor, "armorCheckPenalty") == ReadInt(nativeArmor, "armorCheckPenalty") &&
@@ -1309,6 +1318,7 @@ public static class NativeCharacterPresentationBridge
                 nativeArmor = refreshed;
                 independentlyResolvedArmor = true;
                 verifiedActions = authoritative.VerifiedActions;
+                verifiedSpellAccuracy = authoritative.VerifiedSpellAccuracy;
                 armorAuthorityDiagnostic = null;
             }
             else
@@ -1332,6 +1342,9 @@ public static class NativeCharacterPresentationBridge
         var mechanics = new CharacterMechanicsPresentationView(
             Actions: actions?.Actions,
             ActionProjectionStatus: actions?.Status,
+            OrdinarySpellAccuracy: NativeActionPresentation.ReadSpellBasis(verifiedSpellAccuracy,
+                ReadText(nativeArmor, "status") == "no-armor" ? 0 :
+                ReadText(nativeArmor, "status") == "resolved" ? ReadInt(nativeArmor, "attackRollAdjustment") : null),
             Inventory: inventory,
             ArmorRolls: ReadArmorRolls(nativeArmor),
             Defenses: defenses.Count == 0 ? null : new DefenseGroupPresentationView(defenses,

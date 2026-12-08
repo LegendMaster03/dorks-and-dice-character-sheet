@@ -6,7 +6,10 @@ public sealed record NativeMagicEntitlementView(string SpellId, string GrantId, 
     string OccurrenceId, string CastingAbility, int Level, int[] CompatibleMethods,
     string PaymentRoute, string? AcquisitionEventId, bool Verbal, bool Somatic, bool Material,
     int? ReviewedMinimumTier = null, int? ReviewedMaximumTier = null,
-    string? AcquisitionGrantSourceId = null, string? AcquisitionGrantOccurrenceId = null);
+    string? AcquisitionGrantSourceId = null, string? AcquisitionGrantOccurrenceId = null,
+    string? AttackProfileStatus = null, string? AttackDelivery = null,
+    OrdinaryWeaponAttackOptionPresentationView? AttackAccuracy = null,
+    string? AttackAccuracyReason = null);
 public sealed record NativeMagicCandidateView(string SpellId, int Level);
 public sealed record NativeMagicOpportunityView(string Id, string ClassId, Guid OccurrenceId,
     int ClassLevel, int Operation, int MaximumAccessLevel, int Category,

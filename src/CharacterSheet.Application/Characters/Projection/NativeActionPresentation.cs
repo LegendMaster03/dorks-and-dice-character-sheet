@@ -160,6 +160,44 @@ public static class NativeActionPresentation
         return new("resolved", level, options);
     }
 
+    // A basis is not an entitlement. Only the spell-access owner can
+    // bind one already-calculated ability row to an earned spell source.
+    public static IReadOnlyList<OrdinaryWeaponAttackOptionPresentationView>? ReadSpellBasis(
+        JsonNode? node, int? armor)
+    {
+        if (node is not JsonObject basis || Text(basis, "status") != "resolved" ||
+            Text(basis, "scope") != "verified-owner-ordinary" || armor is null ||
+            basis["options"] is not JsonArray rows || rows.Count is < 1 or > 6)
+            return null;
+        var options = new List<OrdinaryWeaponAttackOptionPresentationView>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var row in rows)
+        {
+            if (row is not JsonObject option || Text(option, "profileId") != "spell-attack" ||
+                Text(option, "delivery") != "spell" ||
+                Text(option, "governingAbility") is not ("strength" or "dexterity" or "constitution" or
+                    "intelligence" or "wisdom" or "charisma") ||
+                !seen.Add(Text(option, "governingAbility")!) ||
+                Number(option, "modifier") is not int modifier ||
+                Number(option, "baseAttackBonus") is not int bab || bab < 0 ||
+                Number(option, "proficiencyModifier") is not int pm || pm < 0 ||
+                Number(option, "trainingContribution") != bab ||
+                Number(option, "abilityModifier") is not int ability ||
+                Number(option, "armorAdjustment") is not int adjustment || adjustment != armor ||
+                Number(option, "conditionAdjustment") is not int condition ||
+                modifier != (long)bab + ability + adjustment + condition)
+                return null;
+            var mode = Text(option, "rollMode");
+            var reason = Text(option, "rollModeReason");
+            if (mode is not (null or "normal" or "advantage" or "disadvantage" or "emphasis") ||
+                mode is null && string.IsNullOrWhiteSpace(reason))
+                return null;
+            options.Add(new("spell-attack", "spell", Text(option, "governingAbility")!,
+                modifier, bab, pm, bab, ability, adjustment, condition, mode, reason));
+        }
+        return options;
+    }
+
     private static int? Number(JsonObject node, string key) =>
         node[key] is JsonValue value && value.TryGetValue<int>(out var number) ? number : null;
 

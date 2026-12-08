@@ -583,7 +583,9 @@ public sealed record CharacterMechanicsPresentationView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? ActionProjectionStatus = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    ArmorRollPresentationView? ArmorRolls = null);
+    ArmorRollPresentationView? ArmorRolls = null,
+    [property: JsonIgnore]
+    IReadOnlyList<OrdinaryWeaponAttackOptionPresentationView>? OrdinarySpellAccuracy = null);
 
 public sealed record ArmorRollPresentationView(bool TrainingResolved, int? AttackAdjustment,
     IReadOnlyList<string> AffectedSkills);

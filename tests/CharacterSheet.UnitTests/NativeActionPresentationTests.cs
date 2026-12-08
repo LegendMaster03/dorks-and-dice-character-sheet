@@ -150,6 +150,24 @@ public sealed class NativeActionPresentationTests
     }
 
     [Fact]
+    public void SpellBasisRejectsPreviewAndConflictingArmorOrTraining()
+    {
+        var node = JsonNode.Parse("""
+            {"status":"resolved","scope":"verified-owner-ordinary","options":[
+            {"profileId":"spell-attack","delivery":"spell","governingAbility":"charisma","modifier":2,
+            "baseAttackBonus":1,"proficiencyModifier":2,"trainingContribution":1,"abilityModifier":3,
+            "armorAdjustment":-2,"conditionAdjustment":0,"rollMode":"normal"}]}
+            """)!.AsObject();
+        Assert.Equal(2, Assert.Single(NativeActionPresentation.ReadSpellBasis(node, -2)!).Modifier);
+        Assert.Null(NativeActionPresentation.ReadSpellBasis(node, 0));
+        node["options"]![0]!["trainingContribution"] = -1;
+        Assert.Null(NativeActionPresentation.ReadSpellBasis(node, -2));
+        node["options"]![0]!["trainingContribution"] = 1;
+        node["scope"] = "preview";
+        Assert.Null(NativeActionPresentation.ReadSpellBasis(node, -2));
+    }
+
+    [Fact]
     public void MissingProjectionIsNotAnEmptyProjection()
     {
         Assert.Null(NativeActionPresentation.Read(null, null, null));

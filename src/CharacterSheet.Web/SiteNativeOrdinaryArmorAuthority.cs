@@ -100,12 +100,20 @@ public sealed class SiteNativeOrdinaryArmorAuthority(SiteNativeMagicPlanClient i
             // native Origin revalidation. The stored profile is tied to that
             // exact positive revision, including its independent grant state.
             using var profile = JsonDocument.Parse(origin.ProfileJson);
+            // Armor training is independent of attack effect coverage.
+            // Withhold accuracy when active magic has not been composed.
+            var magic = context.AttackInputsComplete
+                ? await states.GetMagicLifecycleAsync(context.CharacterId, token) : null;
+            var attackInputsComplete = context.AttackInputsComplete &&
+                (magic is null || magic.ScopeId == context.CharacterId.ToString("D") &&
+                    magic.Fingerprint == context.Fingerprint &&
+                    magic.Occurrences.All(e => e.Phase == CharacterMagicEffectPhase.Terminated));
             var issuedAt = clock.GetUtcNow().ToUnixTimeSeconds();
             var payload = JsonSerializer.SerializeToUtf8Bytes(new
             {
                 purpose = Purpose, actorId, context.CharacterId, context.CharacterRevision,
                 context.OriginRevision, context.RulesetId, context.Fingerprint, context.Primary,
-                originProfile = profile.RootElement, history, issuedAt, expiresAt = issuedAt + 120
+                originProfile = profile.RootElement, history, issuedAt, expiresAt = issuedAt + 120, attackInputsComplete
             }, Wire);
             if (payload.Length is 0 or > 1_048_576) return null;
             var request = JsonSerializer.SerializeToElement(new

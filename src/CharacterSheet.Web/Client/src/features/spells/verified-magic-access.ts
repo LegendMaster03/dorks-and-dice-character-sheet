@@ -1,6 +1,7 @@
 import { createButton, createElement, createInlineState } from "../../ui/components.js";
 import { bindFloatingCard, prepareFloatingCard } from "../../ui/floating-card.js";
-import type { NativeMagicAccessResponse, NativeMagicOpportunityResponse } from "../../character-state-api.js";
+import type { NativeMagicAccessResponse, NativeMagicOpportunityResponse, NativeMagicEntitlementResponse } from "../../character-state-api.js";
+import { D20_ROLL_MODES, formatD20Selection, rollD20, rollModeLabel, type D20RollMode } from "../../dice/roll-selection.js";
 import type { KnownSpellCharacterHandlers } from "../../ui/sheet-contracts.js";
 import { renderVerifiedLocalCasting } from "./verified-local-casting.js";
 
@@ -63,6 +64,8 @@ export function renderVerifiedMagicAccess(handlers: KnownSpellCharacterHandlers,
                     row.dataset.acquisitionGrantOccurrence = grant.acquisitionGrantOccurrenceId;
                     row.append(createElement("p", "dd-routine-meta", "Acquired through " + name(grant.acquisitionGrantSourceId)));
                 }
+                if (grant.attackProfileStatus === "attack" || grant.attackProfileStatus === "unresolved")
+                    row.append(renderSpellAttack(grant, editable));
                 card.append(row);
             }
             if (editable && result.tablePaymentAvailable && handlers.recordTableSpellPayment) {
@@ -176,6 +179,52 @@ export function renderVerifiedMagicAccess(handlers: KnownSpellCharacterHandlers,
     return wrapper;
 }
 
+
+/** Ordinary accuracy only, independent of casting and payment controls. */
+function renderSpellAttack(grant: NativeMagicEntitlementResponse, editable: boolean): HTMLElement {
+    const root = createElement("div", "dd-spell-detail__facts");
+    const attack = grant.attackAccuracy;
+    root.dataset.spellAttackGrant = grant.grantId;
+    if (!attack || grant.attackProfileStatus !== "attack" ||
+        attack.governingAbility !== grant.castingAbility || attack.delivery !== grant.attackDelivery ||
+        !Number.isSafeInteger(attack.modifier)) {
+        root.append(createInlineState(grant.attackAccuracyReason ?? "Spell attack accuracy unresolved.", "neutral"));
+        return root;
+    }
+    const signed = (n: number) => n >= 0 ? "+" + n : String(n);
+    root.append(createElement("strong", undefined, attack.delivery + " spell attack · " + signed(attack.modifier)),
+        createElement("p", "dd-routine-meta", "BAB " + signed(attack.baseAttackBonus) +
+            " · " + grant.castingAbility + " " + signed(attack.abilityModifier) +
+            " · Armor " + signed(attack.armorAdjustment) + " · Conditions " + signed(attack.conditionAdjustment)),
+        createElement("p", "dd-routine-meta", "Accuracy only; no casting, payment, hit or damage is recorded."));
+    if (!editable) return root;
+    const controls = createElement("div", "dd-contextual-check__actions");
+    const outcome = createElement("p", "dd-routine-meta");
+    outcome.setAttribute("role", "status");
+    outcome.dataset.spellAttackResult = grant.grantId;
+    function add(mode: D20RollMode, declared: boolean): void {
+        const button = createButton(declared ? rollModeLabel(mode) : "Roll (" + rollModeLabel(mode) + ")",
+            "dd-button " + (declared ? "dd-button--secondary" : "dd-button--primary"), () => {
+                try {
+                    const selection = rollD20(mode);
+                    const total = selection.selected + attack!.modifier;
+                    if (!Number.isSafeInteger(total)) throw new Error("Attack total is outside the supported range.");
+                    outcome.textContent = formatD20Selection(selection) + " " + signed(attack!.modifier) + " = " + total +
+                        (declared ? " (player-declared roll mode)" : "");
+                } catch (error) {
+                    outcome.textContent = error instanceof Error ? error.message : "Attack roll unavailable.";
+                }
+            });
+        button.dataset.spellAttackMode = declared ? mode : "automatic";
+        controls.append(button);
+    }
+    const automatic = attack.rollMode as D20RollMode | undefined;
+    if (automatic && D20_ROLL_MODES.includes(automatic)) add(automatic, false);
+    else root.append(createInlineState(attack.rollModeReason ?? "Automatic mode unresolved.", "neutral"));
+    for (const mode of D20_ROLL_MODES) add(mode, true);
+    root.append(controls, outcome);
+    return root;
+}
 
 function renderTablePayment(access: NativeMagicAccessResponse, revision: number,
     record: NonNullable<KnownSpellCharacterHandlers["recordTableSpellPayment"]>, reload: () => void): HTMLElement | null {
