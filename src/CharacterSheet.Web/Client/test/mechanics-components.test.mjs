@@ -793,6 +793,16 @@ test("attack roll controls consume the matching native modifier and explicit mod
     assert.match(visibleText(byAttribute(rendered, "data-action-roll-result", "sword")[0]), /Advantage.*\+ 8 = \d+/);
     const noRoll = (input, control) => assert.equal(byAttribute(renderActionsPresentation(input, control),
         "data-action-roll", "sword").length, 0);
+    noRoll(actions, { ...options, armorRolls: { trainingResolved: false, affectedSkills: [] } });
+    for (const kind of ["attack-bonus", "spell-attack"]) {
+        const untrained = renderActionsPresentation(actions, {
+            ...options,
+            projection: { ...projection, mechanics: [{ ...projection.mechanics[0], kind }] },
+            armorRolls: { trainingResolved: true, attackAdjustment: -3, affectedSkills: [] }
+        });
+        byAttribute(untrained, "data-action-roll-mode", "automatic")[0].dispatchEvent({ type: "click" });
+        assert.match(visibleText(byAttribute(untrained, "data-action-roll-result", "sword")[0]), /Advantage.*\+ 5 = \d+/);
+    }
     noRoll(actions, { ...options, readOnly: true });
     noRoll(actions, { ...options, projection: { ...projection, mechanics: [
         { ...projection.mechanics[0], kind: "spell-save-dc" }

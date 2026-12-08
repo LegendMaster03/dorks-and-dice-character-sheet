@@ -13,13 +13,15 @@ namespace CharacterSheet.Application.Characters;
 internal static class NativeVerifiedTrainingReader
 {
     private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
-    internal sealed record Outcome(VerifiedPrimaryProjectionInputs? Inputs, string? Diagnostic);
+    internal sealed record Outcome(VerifiedPrimaryProjectionInputs? Inputs, string? Diagnostic,
+        JsonObject? Armor = null, JsonObject? ArmorCoverage = null);
 
     public static async Task<Outcome> ResolveAsync(INativeRulesCoreGateway gateway,
         CharacterBuildView build, CharacterStateView state, string rulesetId, string fingerprint,
         long originRevision, IReadOnlyDictionary<string, int> scores,
         IReadOnlyList<CharacterAdvancementEntryView> advancements,
-        IReadOnlyList<string> selectedOptions, CancellationToken cancellationToken)
+        IReadOnlyList<string> selectedOptions, CancellationToken cancellationToken,
+        NativeInventoryPresentation.ArmorPreviewInput? armor = null)
     {
         if (build.CharacterId != state.CharacterId || build.MutationRevision is not >= 0 ||
             state.MutationRevision != build.MutationRevision || originRevision < 1)
@@ -79,7 +81,27 @@ internal static class NativeVerifiedTrainingReader
             if (skills is null || competencies is null)
                 return new(null, "invalid-native-response:training-map");
 
-            return new(new(build, state, rulesetId, fingerprint, originRevision, skills, competencies), null);
+            var inputs = new VerifiedPrimaryProjectionInputs(build, state, rulesetId, fingerprint,
+                originRevision, skills, competencies);
+            if (armor?.HoldingId is not { } holdingId ||
+                primary["armorPreview"]?.Deserialize<NativeInventoryPresentation.ArmorPreviewInput>(Wire) != armor ||
+                primary["inventoryOccurrences"]?.Deserialize<NativeInventoryPresentation.Input[]>(Wire) is not { } bound ||
+                !bound.OrderBy(item => item.OccurrenceId, StringComparer.Ordinal).SequenceEqual(
+                    NativeInventoryPresentation.CreateInput(state.InventoryItemOccurrences)
+                        .OrderBy(item => item.OccurrenceId, StringComparer.Ordinal)) ||
+                projection["effectiveEquipment"]?["coverageScope"]?.GetValue<string>() != "composed" ||
+                projection["armorPreview"] is not JsonObject resolved ||
+                resolved["status"]?.GetValue<string>() != "resolved" ||
+                resolved["holdingId"]?.GetValue<string>() != holdingId ||
+                projection["inventory"]?["items"] is not JsonArray items)
+                return new(inputs, null);
+            var item = items.OfType<JsonObject>().SingleOrDefault(value =>
+                value["occurrenceId"]?.GetValue<string>() == holdingId);
+            var coverage = item?["equipmentCoverage"] as JsonObject;
+            return coverage?["scope"]?.GetValue<string>() == "composed" &&
+                coverage["status"]?.GetValue<string>() == "resolved"
+                ? new(inputs, null, resolved, coverage)
+                : new(inputs, null);
         }
         catch (RulesCoreGatewayException error)
         {

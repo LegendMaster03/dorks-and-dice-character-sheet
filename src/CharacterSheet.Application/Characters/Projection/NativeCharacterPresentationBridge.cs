@@ -1264,6 +1264,28 @@ public static class NativeCharacterPresentationBridge
             ? null : (classFeatures ?? []).Concat(lifeFeatures ?? []).ToArray();
         var nativeArmor = projection["armorPreview"];
         var nativeShield = projection["shieldPreview"];
+        if (state is not null && committedOriginRevision is long armorOriginRevision &&
+            armorPreview?.HoldingId is { } armorHolding && ReadText(nativeArmor, "status") == "training-unresolved" &&
+            ReadText(metadata["capabilities"], "verifiedOrdinaryArmorTraining") == "owner-revision-v1")
+        {
+            var authoritative = await NativeVerifiedTrainingReader.ResolveAsync(gateway, build, state, rulesetId,
+                fingerprint, armorOriginRevision, abilities, classEntries, nativeChoices.Ids, cancellationToken, armorPreview);
+            if (authoritative is { Armor: { } verifiedArmor, ArmorCoverage: { } armorCoverage } &&
+                ReadText(verifiedArmor, "equipmentTypeId") == ReadText(nativeArmor, "equipmentTypeId") &&
+                ReadInt(verifiedArmor, "armorCheckPenalty") == ReadInt(nativeArmor, "armorCheckPenalty") &&
+                projection["inventory"]?["items"] is JsonArray projectedItems &&
+                projectedItems.OfType<JsonObject>().SingleOrDefault(item =>
+                    ReadText(item, "occurrenceId") == armorHolding) is { } projectedItem)
+            {
+                // Keep the current physical projection. The independently verified
+                // response supplies only the binary training and roll effects.
+                projectedItem["equipmentCoverage"] = armorCoverage.DeepClone();
+                var refreshed = (JsonObject)nativeArmor!.DeepClone();
+                foreach (var key in new[] { "status", "proficient", "attackRollAdjustment", "affectedSkillDisadvantage" })
+                    refreshed[key] = verifiedArmor[key]?.DeepClone();
+                nativeArmor = refreshed;
+            }
+        }
         var inventory = inventoryInput is null || state is null ? null :
             NativeInventoryPresentation.Read(projection["inventory"], state.InventoryItemOccurrences, nativeArmor, nativeShield);
         var projectedEquipment = new HashSet<Guid>();
@@ -1281,6 +1303,7 @@ public static class NativeCharacterPresentationBridge
             Actions: actions?.Actions,
             ActionProjectionStatus: actions?.Status,
             Inventory: inventory,
+            ArmorRolls: ReadArmorRolls(nativeArmor),
             Defenses: defenses.Count == 0 ? null : new DefenseGroupPresentationView(defenses,
                 defenses.Any(d => d.Key == "ac.normal") ? "ac.normal" : null),
             AbilityValues: abilityValues.Count == 0 ? null : abilityValues,
@@ -1455,6 +1478,17 @@ public static class NativeCharacterPresentationBridge
                         SourceAttributions: IntrinsicGrantSource(intrinsics.WalkingSpeedGrant)) }
                 : [])
         ];
+
+    private static ArmorRollPresentationView? ReadArmorRolls(JsonNode? armor)
+    {
+        var status = ReadText(armor, "status");
+        if (status is null or "no-armor") return null;
+        var affected = (armor?["affectedSkillIds"] as JsonArray)?.Deserialize<string[]>(JsonOptions) ?? [];
+        var penalty = status == "resolved" ? ReadInt(armor, "attackRollAdjustment") : null;
+        if (status == "unresolved" || penalty is null)
+            return new(false, null, affected);
+        return new(true, penalty, armor?["affectedSkillDisadvantage"]?.GetValue<bool>() == true ? affected : []);
+    }
 
     // Attribution describes the Origin baseline, not effective movement.
     // Rules Core still evaluates conditions and other movement effects.

@@ -6,6 +6,37 @@ namespace CharacterSheet.UnitTests;
 public sealed class CharacterStateModelTests
 {
     [Fact]
+    public void OrdinaryArmorAndShieldAllowRemovalAndRejectDuplicateEquip()
+    {
+        var root = Root();
+        var now = DateTimeOffset.UtcNow;
+        var mail = root.AddInventoryItemOccurrence("baseitem.chain-mail", now);
+        var plate = root.AddInventoryItemOccurrence("baseitem.plate-armor", now);
+        var heavyShield = root.AddInventoryItemOccurrence("baseitem.heavy-shield", now);
+        var lightShield = root.AddInventoryItemOccurrence("baseitem.shield", now);
+        root.UpdateInventoryItemOccurrence(mail.Id, 1, true, true, false, null, now, 0, true, true);
+        root.UpdateInventoryItemOccurrence(heavyShield.Id, 1, true, true, false, null, now,
+            shieldUsableOrdinaryUnmodified: true);
+
+        Assert.Throws<ArgumentException>(() =>
+            root.UpdateInventoryItemOccurrence(plate.Id, 1, true, true, false, null, now, 0, true, true));
+        Assert.Throws<ArgumentException>(() =>
+            root.UpdateInventoryItemOccurrence(lightShield.Id, 1, true, true, false, null, now,
+                shieldUsableOrdinaryUnmodified: true));
+        Assert.Throws<ArgumentException>(() =>
+            root.UpdateInventoryItemOccurrence(mail.Id, 1, true, true, false, null, now, 0, true, false));
+        Assert.True(mail.IsEquipped);
+        Assert.True(heavyShield.IsEquipped);
+        Assert.False(plate.IsEquipped);
+        Assert.False(lightShield.IsEquipped);
+
+        root.UpdateInventoryItemOccurrence(mail.Id, 1, true, false, false, null, now, 0, true, true);
+        root.UpdateInventoryItemOccurrence(plate.Id, 1, true, true, false, null, now, 0, true, true);
+        Assert.True(plate.IsEquipped);
+        Assert.True(heavyShield.IsEquipped);
+    }
+
+    [Fact]
     public void ArmorFitIsAnIndividualHoldingDeclaration()
     {
         var root = Root();

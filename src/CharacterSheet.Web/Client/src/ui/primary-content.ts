@@ -149,7 +149,8 @@ export function renderPrimaryContent(
                 readOnly,
                 handlers.routine,
                 mechanics?.inventory,
-                header));
+                header,
+                mechanics?.characterMetadata?.find(value => value.key === "origin.base-size")?.effectiveValue));
             break;
         case "features":
             body.append(renderFeaturesSection(
@@ -167,6 +168,7 @@ export function renderPrimaryContent(
                 renderActionsPresentation(mechanics?.actions, {
                     projection: getRulesCoreContext(mechanics),
                     coverageStatus: mechanics?.actionProjectionStatus,
+                    armorRolls: mechanics?.armorRolls,
                     readOnly: readOnly || structuralEditing || routine.status !== "ready" || routine.state === null,
                     resourceMutationPending: routine.mutation !== undefined && routine.mutation !== null,
                     onSpendResource: handlers.rules.spendResource,

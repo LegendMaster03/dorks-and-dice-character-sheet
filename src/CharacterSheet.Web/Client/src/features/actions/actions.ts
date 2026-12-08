@@ -2,7 +2,7 @@
  * Compact, Rules Core-projected action presentation. Filters reflect native action
  * types, attack metadata and explicit resource references, never action names.
  */
-import { formatMechanicalValue, type ActionAttackView } from "../../ui/character-mechanics.js";
+import { formatMechanicalValue, type ActionAttackView, type ArmorRollView } from "../../ui/character-mechanics.js";
 import { createButton, createElement, createInlineState } from "../../ui/components.js";
 import { bindFloatingCard, closeFloatingCards, createFloatingCardClose, prepareFloatingCard } from "../../ui/floating-card.js";
 import { D20_ROLL_MODES, formatD20Selection, rollD20, rollModeLabel, type D20RollMode } from "../../dice/roll-selection.js";
@@ -18,6 +18,7 @@ import type {
 interface ActionPresentationOptions {
     projection?: RulesCoreCharacterProjectionContextView;
     coverageStatus?: string;
+    armorRolls?: ArmorRollView;
     readOnly?: boolean;
     resourceMutationPending?: boolean;
     onSpendResource?: (key: string, amount: number) => void;
@@ -241,13 +242,18 @@ function resolvedAttackRoll(entry: Entry, options: ActionPresentationOptions):
         projected.numericValue !== modifier.effectiveValue) return undefined;
     const mode = native.attackResolution?.rollMode?.trim().toLowerCase() as D20RollMode | undefined;
     if (mode === undefined || !D20_ROLL_MODES.includes(mode)) return undefined;
-    return { modifier: modifier.effectiveValue, mode };
+    if (options.armorRolls && !options.armorRolls.trainingResolved) return undefined;
+    const adjusted = modifier.effectiveValue + (options.armorRolls?.attackAdjustment ?? 0);
+    return Number.isSafeInteger(adjusted) ? { modifier: adjusted, mode } : undefined;
 }
 
 function renderHitCell(entry: Entry, options: ActionPresentationOptions): HTMLTableCellElement {
     const value = entry.action.attackOrCheck;
-    const displayed = value ? formatMechanicalValue(value) : undefined;
     const roll = resolvedAttackRoll(entry, options);
+    const displayed = roll && options.armorRolls?.attackAdjustment
+        ? String(roll.modifier) : value ? formatMechanicalValue(value) : undefined;
+    if (!roll && entry.attack && options.armorRolls?.trainingResolved === false)
+        return cell("Armor training unresolved", "dd-action-row__hit");
     if (roll === undefined) return cell(displayed, "dd-action-row__hit");
 
     const result = createElement("td", "dd-action-row__hit");

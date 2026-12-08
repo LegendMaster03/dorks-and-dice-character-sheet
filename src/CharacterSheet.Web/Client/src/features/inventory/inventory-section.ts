@@ -10,7 +10,8 @@ import type {
 } from "../../character-state-api.js";
 import {
     findItemOccurrenceMechanics,
-    type InventoryMechanicsView
+    type InventoryMechanicsView,
+    type MechanicalScalar
 } from "../../ui/character-mechanics.js";
 import {
     renderInventoryMechanics,
@@ -29,7 +30,8 @@ export function renderInventorySection(
     readOnly: boolean,
     handlers: RoutineCharacterHandlers,
     mechanics: InventoryMechanicsView | undefined,
-    toolbarHost?: HTMLElement
+    toolbarHost?: HTMLElement,
+    wearerSize?: MechanicalScalar
 ): HTMLElement {
     const content = createElement("div", "dd-routine-section dd-inventory");
     if (routine.status === "idle" || routine.status === "loading") {
@@ -54,6 +56,7 @@ export function renderInventorySection(
     }
 
     const occurrences = routine.state.inventoryItemOccurrences;
+    const wearerSizeIndex = sizeIndex(wearerSize);
     // The presentation request may still be refreshing after a successful
     // inventory mutation. Do not attach its previous total to new quantities.
     if (mechanics?.snapshot !== undefined) {
@@ -168,15 +171,11 @@ export function renderInventorySection(
                 toggle.checked = occurrence.isEquipped;
                 const armor = isArmorItem(occurrence, metadata);
                 const shield = isShieldItem(occurrence, metadata);
-                const fitMissing = armor && (occurrence.armorManufacturedSizeIndex == null || occurrence.armorFits !== true);
-                const shieldMissing = shield && occurrence.shieldUsableOrdinaryUnmodified !== true;
+                const equipError = equipmentStateError(occurrence, mechanics, wearerSizeIndex, armor, shield);
                 toggle.disabled = pending || (!occurrence.isEquipped &&
                     (occurrence.isCarried === false || occurrence.quantity !== 1 ||
-                        occurrence.containerOccurrenceId != null || fitMissing || shieldMissing));
-                if (shieldMissing && !occurrence.isEquipped)
-                    toggle.title = "Confirm the ordinary shield is usable in item state before equipping.";
-                if (fitMissing && !occurrence.isEquipped)
-                    toggle.title = "Confirm manufactured size and fit in item state before equipping.";
+                        occurrence.containerOccurrenceId != null || Boolean(equipError)));
+                if (equipError && !occurrence.isEquipped) toggle.title = equipError;
                 if (occurrence.quantity !== 1 && !occurrence.isEquipped)
                     toggle.title = "Equip individual item occurrences, not stacks.";
                 else if (occurrence.containerOccurrenceId != null && !occurrence.isEquipped)
@@ -228,7 +227,8 @@ export function renderInventorySection(
             const occurrenceMechanics = renderItemOccurrenceMechanics(metadata);
             if (occurrenceMechanics !== null) detail.append(occurrenceMechanics);
             if (editable) {
-                const stateEditor = renderOccurrenceStateEditor(occurrence, routine, pending, handlers, metadata);
+                const stateEditor = renderOccurrenceStateEditor(occurrence, routine, pending, handlers, metadata,
+                    mechanics, wearerSizeIndex);
                 stateEditor.setAttribute("open", "");
                 detail.append(stateEditor, createButton(
                     "Remove item", "dd-button dd-button--ghost",
@@ -307,16 +307,64 @@ function confirmArmorCompletion(equipped: boolean,
         " This records manual equipment state; it does not spend Actions or advance game time.");
 }
 
-function isShieldItem(occurrence: CharacterInventoryItemOccurrenceResponse,
+function isShieldItem(occurrence: Pick<CharacterInventoryItemOccurrenceResponse, "shieldUsableOrdinaryUnmodified">,
     metadata: ReturnType<typeof findItemOccurrenceMechanics>): boolean {
     return itemFact(metadata, "equipment-category") === "shield" ||
         itemFact(metadata, "item-type") === "shield" || occurrence.shieldUsableOrdinaryUnmodified != null;
 }
 
-function isArmorItem(occurrence: CharacterInventoryItemOccurrenceResponse,
+function isArmorItem(occurrence: Pick<CharacterInventoryItemOccurrenceResponse, "armorManufacturedSizeIndex">,
     metadata: ReturnType<typeof findItemOccurrenceMechanics>): boolean {
     return itemFact(metadata, "equipment-category") === "armor" ||
         itemFact(metadata, "item-type") === "armor" || occurrence.armorManufacturedSizeIndex != null;
+}
+
+// The native size contract orders the named categories from Fine through Colossal,
+// centered on Medium. Extended sizes use the canonical size.index.<integer> ID.
+const namedSizes = ["Fine", "Diminutive", "Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan", "Colossal"];
+
+function sizeIndex(size: MechanicalScalar | undefined): number | undefined {
+    if (typeof size !== "string") return undefined;
+    const name = size.replace(/^size\./, "");
+    const named = namedSizes.findIndex(value => value.toLowerCase() === name);
+    if (named >= 0) return named - 4;
+    const extended = Number(name.slice(6));
+    return name === "index." + String(extended) &&
+        Number.isInteger(extended) && extended >= -2147483648 && extended <= 2147483647
+        ? extended : undefined;
+}
+
+function sizeLabel(index: number): string {
+    return namedSizes[index + 4] ?? "Extended size (" + index + ")";
+}
+
+function equipmentStateError(
+    item: CharacterInventoryItemOccurrenceResponse,
+    mechanics: InventoryMechanicsView | undefined,
+    wearer: number | undefined,
+    armor: boolean,
+    shield: boolean
+): string {
+    if (!armor && !shield) return "";
+    const kind = armor ? "armor" : "shield";
+    const metadata = findItemOccurrenceMechanics(mechanics, item.id);
+    if (itemFact(metadata, "equipment-category") !== kind)
+        return "This item's ordinary " + kind + " rules must be resolved before equipping.";
+    if (mechanics?.snapshot?.some(other => other.id !== item.id && other.isEquipped &&
+        (armor ? isArmorItem(other, findItemOccurrenceMechanics(mechanics, other.id)) :
+            isShieldItem(other, findItemOccurrenceMechanics(mechanics, other.id)))))
+        return armor ? "Remove the equipped armor before equipping another suit." :
+            "Remove the equipped shield before equipping another shield.";
+    if (shield) return item.shieldUsableOrdinaryUnmodified === true && !item.isAttuned ? "" :
+        "Confirm the ordinary shield is usable before equipping.";
+    if (item.armorManufacturedSizeIndex == null || item.armorFits !== true)
+        return "Select the manufactured size and confirm anatomy fit before equipping.";
+    if (wearer === undefined) return "Resolve the character's size before equipping armor.";
+    if (Math.abs(item.armorManufacturedSizeIndex - wearer) > 1)
+        return "Armor must be within one size category of " + sizeLabel(wearer) + ".";
+    if (item.armorOrdinaryUnmodified !== true || item.isAttuned)
+        return "Only ordinary, unmodified armor can be equipped through this editor.";
+    return "";
 }
 
 function itemFact(metadata: ReturnType<typeof findItemOccurrenceMechanics>, key: string): string | undefined {
@@ -533,7 +581,9 @@ function renderOccurrenceStateEditor(
     routine: CharacterRoutineUiState,
     pending: boolean,
     handlers: RoutineCharacterHandlers,
-    metadata: ReturnType<typeof findItemOccurrenceMechanics>
+    metadata: ReturnType<typeof findItemOccurrenceMechanics>,
+    mechanics: InventoryMechanicsView | undefined,
+    wearerSizeIndex: number | undefined
 ): HTMLElement {
     const details = createElement("details", "dd-inventory-item__state-details");
     details.setAttribute("data-inventory-state-editor", occurrence.id);
@@ -567,22 +617,37 @@ function renderOccurrenceStateEditor(
     const shieldUsable = stateCheckbox("Ordinary, unmodified shield usable by this character", occurrence.shieldUsableOrdinaryUnmodified === true);
     shieldUsable.input.disabled = pending;
     if (shield) editor.append(shieldUsable.label);
-    const manufacturedSize = createElement("input", "dd-sheet-screen__input");
-    manufacturedSize.type = "number";
-    manufacturedSize.step = "1";
-    manufacturedSize.min = "-2147483648";
-    manufacturedSize.max = "2147483647";
-    manufacturedSize.value = occurrence.armorManufacturedSizeIndex == null ? "" : String(occurrence.armorManufacturedSizeIndex);
+    const manufacturedSize = createElement("select", "dd-sheet-screen__input");
     manufacturedSize.disabled = pending;
-    const fits = stateCheckbox("Fits this character's size and anatomy", occurrence.armorFits === true);
+    const fits = stateCheckbox("Fits this character's anatomy", occurrence.armorFits === true);
     const ordinary = stateCheckbox("Ordinary, unmodified armor", occurrence.armorOrdinaryUnmodified === true);
     if (armor) {
-        const sizeLabel = createElement("label", "dd-sheet-screen__label", "Manufactured size index (Medium = 0)");
-        sizeLabel.append(manufacturedSize);
+        const label = createElement("label", "dd-sheet-screen__label", "Manufactured size");
+        const sizes = new Set(namedSizes.map((_, index) => index - 4));
+        if (wearerSizeIndex !== undefined) {
+            for (const size of [wearerSizeIndex - 1, wearerSizeIndex, wearerSizeIndex + 1])
+                if (size >= -2147483648 && size <= 2147483647) sizes.add(size);
+        }
+        if (occurrence.armorManufacturedSizeIndex != null) sizes.add(occurrence.armorManufacturedSizeIndex);
+        const placeholder = createElement("option", undefined, "Select size");
+        placeholder.value = "";
+        manufacturedSize.append(placeholder);
+        for (const size of [...sizes].sort((a, b) => a - b)) {
+            const option = createElement("option", undefined, sizeLabel(size));
+            option.value = String(size);
+            manufacturedSize.append(option);
+        }
+        manufacturedSize.value = String(occurrence.armorManufacturedSizeIndex ?? "");
+        manufacturedSize.addEventListener("change", () => {
+            fits.input.checked = false;
+            quantity.setCustomValidity("");
+        });
+        label.append(manufacturedSize);
         fits.input.disabled = pending;
         ordinary.input.disabled = pending;
-        editor.append(sizeLabel, createElement("p", "dd-inventory-caption",
-            "Small = −1, Large = 1. Confirm actual fit, not just size. This is a sheet state declaration."), fits.label, ordinary.label);
+        editor.append(label, createElement("p", "dd-inventory-caption",
+            wearerSizeIndex === undefined ? "Resolve the character's size before equipping armor." :
+                "Wearer size is " + sizeLabel(wearerSizeIndex) + ". Armor may be one category smaller or larger."), fits.label, ordinary.label);
     }
 
     const containerLabel = createElement("label", "dd-sheet-screen__label", "Container");
@@ -626,13 +691,15 @@ function renderOccurrenceStateEditor(
             const equippedNow = equipped.input.checked;
             const attunedNow = attuned.input.checked;
             const armorSize = armor && manufacturedSize.value.trim().length > 0 ? Number(manufacturedSize.value) : null;
-            const invalid = armorSize !== null && (!Number.isInteger(armorSize) ||
-                    armorSize < -2147483648 || armorSize > 2147483647 || parsed !== 1)
-                ? "Armor size must be a signed whole number on an individual occurrence."
-                : shield && equippedNow && !shieldUsable.input.checked
-                    ? "Confirm the shield is ordinary and usable before equipping."
-                : armor && equippedNow && (armorSize === null || !fits.input.checked)
-                    ? "Confirm manufactured size and fit before equipping armor."
+            const equipError = equippedNow ? equipmentStateError({
+                ...occurrence, isAttuned: attunedNow,
+                armorManufacturedSizeIndex: armorSize, armorFits: fits.input.checked,
+                armorOrdinaryUnmodified: ordinary.input.checked,
+                shieldUsableOrdinaryUnmodified: shieldUsable.input.checked
+            }, mechanics, wearerSizeIndex, armor, shield) : "";
+            const invalid = armorSize !== null && parsed !== 1
+                ? "Declare manufactured size on an individual armor occurrence."
+                : equipError ? equipError
                 : (equippedNow || attunedNow) && parsed !== 1
                 ? "Equipped or attuned items must be individual occurrences."
                 : equippedNow && (!carried.input.checked || container.value.length !== 0)
@@ -765,23 +832,17 @@ function renderInventoryChooser(
         return section;
     }
     if (chooser.results.length === 0) {
-        section.append(createElement("p", "dd-routine-empty", "No selectable items matched in the active native catalog. Content may not yet be published; this is not an invalid character selection."));
+        section.append(createElement("p", "dd-routine-empty", "No items match this search."));
         return section;
     }
 
     const results = createElement("div", "dd-rule-chooser__results");
     for (const rule of chooser.results) {
-        const result = createElement("article", "dd-rule-chooser__result");
-        result.append(
-            createElement("strong", "dd-rule-chooser__result-name", rule.name),
-
-            createElement("span", "dd-rule-chooser__result-key", rule.id),
-            createButton(
-                "Add",
-                "dd-button dd-button--primary",
-                () => handlers.addInventoryItem(rule.id),
-                routine.mutation !== null)
-        );
+        const result = createElement("article", "dd-rule-result");
+        const add = createButton("Add", "dd-button dd-button--primary",
+            () => handlers.addInventoryItem(rule.id), routine.mutation !== null);
+        add.setAttribute("aria-label", "Add " + rule.name);
+        result.append(createElement("strong", undefined, rule.name), add);
         results.append(result);
     }
     section.append(results);

@@ -2352,6 +2352,25 @@ test("ordinary roll uses native condition selection and does not invent missing 
     assert.match(result.textContent, /player-declared roll mode/);
 });
 
+test("armor roll restrictions apply to affected Skills and preserve mixed composites for contextual resolution", () => {
+    const skills = { entries: [
+        { key: "skill.stealth", label: "Stealth", effectiveValue: 2, childCompetencyKeys: ["skill.hide", "skill.move-silently"] },
+        { key: "skill.hide", label: "Hide", effectiveValue: 4 },
+        { key: "skill.move-silently", label: "Move Silently", effectiveValue: 1 }
+    ] };
+    const affectedSkills = ["skill.move-silently"];
+    const confirmed = ordinaryCheckTargets({ competencies: skills,
+        armorRolls: { trainingResolved: true, attackAdjustment: -3, affectedSkills } });
+    assert.match(confirmed[0].armorRollBlock, /Select the Skill/);
+    assert.equal(confirmed[1].armorDisadvantage, undefined);
+    assert.equal(confirmed[2].armorDisadvantage, true);
+    assert.equal(confirmed[2].modifier, 1);
+    const incomplete = ordinaryCheckTargets({ competencies: skills,
+        armorRolls: { trainingResolved: false, affectedSkills } });
+    assert.match(incomplete[2].armorRollBlock, /Armor training is unresolved/);
+    assert.equal(incomplete[1].armorRollBlock, undefined);
+});
+
 
 test("Native configuration obligations count categories, not individual points", async () => {
     const { buildEditorNavigation, editorPendingCount, editorPagePendingCount } =
@@ -2395,7 +2414,8 @@ test("compact inventory groups occurrences, filters known equipment, and preserv
         occurrence("stored", "Stored", { isCarried: false })
     ];
     const saved = [];
-    const data = { inventory: { itemOccurrences: [
+    const data = { characterMetadata: [{ key: "origin.base-size", label: "Base Size", effectiveValue: "medium" }],
+        inventory: { itemOccurrences: [
         { occurrenceId: "armor", facts: [{ key: "equipment-category", label: "Equipment category", value: "armor" },
             { key: "weight", label: "Weight", value: "10 lb." }] },
         { occurrenceId: "unfitted", facts: [{ key: "equipment-category", label: "Equipment category", value: "armor" }] },
@@ -2414,6 +2434,10 @@ test("compact inventory groups occurrences, filters known equipment, and preserv
     assert.equal(byAttribute(row("armor"), "popover", "auto").length, 1);
     assert.equal(byAttribute(row("armor"), "popovertarget", "inventory-item-armor").length, 2);
     const toggle = byClass(row("armor"), "dd-inventory-equip-toggle")[0];
+    const size = byTag(row("armor"), "select")[0];
+    assert.equal(size.value, "0");
+    assert.ok(byTag(size, "option").some(option => option.textContent === "Medium" && option.value === "0"));
+    assert.ok(byTag(size, "option").some(option => option.textContent === "Large" && option.value === "1"));
     const priorConfirm = window.confirm;
     try {
         window.confirm = message => { assert.match(message, /Confirm donning has been completed in game/); return false; };

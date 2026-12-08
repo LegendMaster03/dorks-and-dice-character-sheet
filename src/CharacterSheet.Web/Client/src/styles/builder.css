@@ -422,11 +422,34 @@
 }
 
 .dd-inventory-chooser {
+    min-width: 0;
     padding: var(--dd-sheet-space-3);
     border: 1px solid var(--dd-sheet-border);
     border-radius: 10px;
     background: var(--dd-sheet-surface-raised);
 }
+
+.dd-inventory-chooser .dd-rule-chooser__search {
+    display: flex;
+    flex-wrap: wrap;
+}
+.dd-inventory-chooser .dd-rule-chooser__input {
+    flex: 1 1 12rem;
+    min-width: 0;
+    box-sizing: border-box;
+}
+.dd-inventory-chooser .dd-rule-chooser__results {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+}
+.dd-inventory-chooser .dd-rule-result {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    overflow-wrap: anywhere;
+}
+.dd-inventory-chooser .dd-rule-result > strong { flex: 1 1 7rem; min-width: 0; }
 
 @media (max-width: 720px) {
     .dd-inventory-item {
