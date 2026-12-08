@@ -322,7 +322,7 @@ function renderHitCell(entry: Entry, options: ActionPresentationOptions): HTMLTa
 }
 
 // The verified ordinary result already includes armor and condition adjustments.
- // Do not apply the generic attack armor adjustment a second time.
+// Do not apply the generic attack armor adjustment a second time.
 function renderOrdinaryWeaponHitCell(entry: Entry, options: ActionPresentationOptions): HTMLTableCellElement {
     const accuracy = entry.action.ordinaryAccuracy!;
     const attacks = accuracy.options;
@@ -342,7 +342,7 @@ function renderOrdinaryWeaponHitCell(entry: Entry, options: ActionPresentationOp
     const heading = createElement("div", "dd-floating-card__heading");
     heading.append(createElement("h4", undefined, entry.action.name + " Attack Roll"), createFloatingCardClose(detail));
     detail.append(heading, createElement("p", "dd-contextual-check__hint",
-        "Accuracy only. Compare against the target separately. Damage, reach and expenditure are not resolved here."));
+        "Accuracy only. Automatic mode uses known character conditions, not target or range context. Compare against the target separately; damage, reach and expenditure are not resolved here."));
     const outcome = createElement("p", "dd-contextual-check__result");
     outcome.setAttribute("role", "status");
     outcome.setAttribute("data-action-roll-result", entry.action.key);

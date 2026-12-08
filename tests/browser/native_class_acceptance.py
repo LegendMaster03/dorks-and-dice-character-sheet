@@ -281,6 +281,26 @@ def run_browser():
                 page.reload()
                 page.locator('[data-character-sheet-state="rich-character"]').wait_for()
                 verify_accuracy("reloaded", 0)
+                # A stowed attuned item may provide uncomposed effects even
+                # when it does not count as worn armor.
+                custom = request(page, label + "-custom-item", inventory_url, "POST",
+                                 {"customName": "Unreviewed attuned item", "quantity": 1})
+                custom_id = next(i["id"] for i in custom["inventoryItemOccurrences"]
+                                 if i.get("customName") == "Unreviewed attuned item")
+                verify_accuracy("stowed-custom", 0)
+                request(page, label + "-attune-custom", inventory_url + "/" + custom_id, "PUT",
+                        {"quantity": 1, "isCarried": True, "isEquipped": False, "isAttuned": True,
+                         "containerOccurrenceId": None})
+                mechanics = request(page, label + "-attuned-unmodeled", api + "/presentation")["mechanics"]
+                event(label + "-unmodeled-attunement-withholds-accuracy", all(
+                    (a.get("ordinaryAccuracy") or {}).get("status") != "resolved"
+                    for a in mechanics["actions"] if a.get("sourceOccurrenceId")))
+                if not expression:
+                    access = request(page, label + "-attuned-spell-access", api + "/state/magic/access")
+                    blast = next(e for e in access["entitlements"] if e["spellId"] == "spell.eldritch-blast")
+                    event(label + "-unmodeled-attunement-withholds-spell-accuracy", not blast.get("attackAccuracy"))
+                request(page, label + "-remove-custom", inventory_url + "/" + custom_id, "DELETE")
+                verify_accuracy("attunement-removed", 0)
                 continue
             # Acquire a genuine offered spell and verify the persisted decision.
             offered = next((o for o in access.get("opportunities", []) if o["operation"] == 0 and o["candidates"]

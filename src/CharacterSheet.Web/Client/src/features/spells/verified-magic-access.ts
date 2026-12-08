@@ -65,7 +65,7 @@ export function renderVerifiedMagicAccess(handlers: KnownSpellCharacterHandlers,
                     row.append(createElement("p", "dd-routine-meta", "Acquired through " + name(grant.acquisitionGrantSourceId)));
                 }
                 if (grant.attackProfileStatus === "attack" || grant.attackProfileStatus === "unresolved")
-                    row.append(renderSpellAttack(grant, editable));
+                    row.append(renderSpellAttack(grant, editable, revision, handlers.loadVerifiedAccess!, () => void load()));
                 card.append(row);
             }
             if (editable && result.tablePaymentAvailable && handlers.recordTableSpellPayment) {
@@ -181,7 +181,8 @@ export function renderVerifiedMagicAccess(handlers: KnownSpellCharacterHandlers,
 
 
 /** Ordinary accuracy only, independent of casting and payment controls. */
-function renderSpellAttack(grant: NativeMagicEntitlementResponse, editable: boolean): HTMLElement {
+function renderSpellAttack(grant: NativeMagicEntitlementResponse, editable: boolean, revision: number,
+    refresh: NonNullable<KnownSpellCharacterHandlers["loadVerifiedAccess"]>, reload: () => void): HTMLElement {
     const root = createElement("div", "dd-spell-detail__facts");
     const attack = grant.attackAccuracy;
     root.dataset.spellAttackGrant = grant.grantId;
@@ -196,7 +197,7 @@ function renderSpellAttack(grant: NativeMagicEntitlementResponse, editable: bool
         createElement("p", "dd-routine-meta", "BAB " + signed(attack.baseAttackBonus) +
             " · " + grant.castingAbility + " " + signed(attack.abilityModifier) +
             " · Armor " + signed(attack.armorAdjustment) + " · Conditions " + signed(attack.conditionAdjustment)),
-        createElement("p", "dd-routine-meta", "Accuracy only; no casting, payment, hit or damage is recorded."));
+        createElement("p", "dd-routine-meta", "Accuracy only; automatic mode uses known character conditions, not target or range context. No casting, payment, hit or damage is recorded."));
     if (!editable) return root;
     const controls = createElement("div", "dd-contextual-check__actions");
     const outcome = createElement("p", "dd-routine-meta");
@@ -204,8 +205,28 @@ function renderSpellAttack(grant: NativeMagicEntitlementResponse, editable: bool
     outcome.dataset.spellAttackResult = grant.grantId;
     function add(mode: D20RollMode, declared: boolean): void {
         const button = createButton(declared ? rollModeLabel(mode) : "Roll (" + rollModeLabel(mode) + ")",
-            "dd-button " + (declared ? "dd-button--secondary" : "dd-button--primary"), () => {
+            "dd-button " + (declared ? "dd-button--secondary" : "dd-button--primary"), async () => {
+                if (controls.dataset.checking === "true") return;
+                controls.dataset.checking = "true";
+                const buttons = [...controls.querySelectorAll("button")];
+                buttons.forEach(item => item.disabled = true);
                 try {
+                    const current = await refresh();
+                    if (!root.isConnected || !root.closest(":popover-open")) return;
+                    const matching = current.entitlements?.filter(item =>
+                        item.grantId === grant.grantId && item.spellId === grant.spellId &&
+                        item.occurrenceId === grant.occurrenceId && item.sourceId === grant.sourceId &&
+                        item.castingAbility === grant.castingAbility);
+                    if (current.status !== "resolved" || current.revision !== revision ||
+                        matching?.length !== 1 || matching[0].attackProfileStatus !== "attack" ||
+                        matching[0].attackDelivery !== grant.attackDelivery ||
+                        JSON.stringify(matching[0].attackAccuracy) !== JSON.stringify(attack)) {
+                        outcome.textContent = "Spell accuracy changed or is unavailable. Reload verified access before rolling.";
+                        // Keep the old control disabled until the refreshed
+                        // entitlement is rendered, rather than rolling stale data.
+                        reload();
+                        return;
+                    }
                     const selection = rollD20(mode);
                     const total = selection.selected + attack!.modifier;
                     if (!Number.isSafeInteger(total)) throw new Error("Attack total is outside the supported range.");
@@ -213,6 +234,9 @@ function renderSpellAttack(grant: NativeMagicEntitlementResponse, editable: bool
                         (declared ? " (player-declared roll mode)" : "");
                 } catch (error) {
                     outcome.textContent = error instanceof Error ? error.message : "Attack roll unavailable.";
+                } finally {
+                    delete controls.dataset.checking;
+                    buttons.forEach(item => item.disabled = false);
                 }
             });
         button.dataset.spellAttackMode = declared ? mode : "automatic";
