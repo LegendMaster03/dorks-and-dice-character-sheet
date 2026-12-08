@@ -51,6 +51,16 @@ jobs:
           --
           "$GITHUB_WORKSPACE/rules-core/data/rulesets"
 
+      - name: Exercise real signed ordinary accuracy across the exact paired revisions
+        if: github.head_ref == 'feature/ordinary-attack-projection-20261207'
+        run: >-
+          dotnet run
+          --project tests/NativeCoreContractProbe/NativeCoreContractProbe.csproj
+          -p:RulesCoreCheckout="$GITHUB_WORKSPACE/rules-core"
+          -p:DefineConstants=ORDINARY_ATTACK_PROJECTION
+          --
+          "$GITHUB_WORKSPACE/rules-core/data/rulesets"
+
       - name: Check out the exact ordinary armor Rules Core revision
         uses: actions/checkout@v4
         with:

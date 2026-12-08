@@ -735,7 +735,7 @@ Console.WriteLine("Phase 5 Origin native-contract checks passed: Orc authorized;
 
 #endif
 
-#if ARMOR_PROJECTION
+#if ARMOR_PROJECTION || ORDINARY_ATTACK_PROJECTION
 // Same Character Sheet bridge, real published catalog, real Core calculation.
 // The fixture supplies already-verified primary/Origin facts, not browser authority.
 var lightShield = catalog.Search("Light Shield", "item").Items.Single();
@@ -887,11 +887,12 @@ var ownerLife = new NativeSavedLifeExperienceInput(new("upbringing.street-raised
     }), ownerUpbringing, ownerBackground);
 var scopedAuthority = new RealArmorOwnerProbe(catalog, JsonSerializer.SerializeToElement(ownerOrigin.Profile, ownerWire));
 gateway.SignedArmorCapability = true;
-async Task<CharacterMechanicsPresentationView> SignedArmorSheet(NativeSavedLifeExperienceInput life)
+async Task<CharacterMechanicsPresentationView> SignedArmorSheet(NativeSavedLifeExperienceInput life,
+    CharacterStateView? current = null)
 {
     var saved = JsonSerializer.SerializeToNode(new { catalog.RulesetId, catalog.Fingerprint,
         result = NativeSavedLifeExperienceSources.Resolve(catalog, life), ownerSavedLifeExperiences = life }, ownerWire)!.AsObject();
-    var outcome = await NativeCharacterPresentationBridge.ProjectAsync(gateway, ownerBuild, equippedArmorState,
+    var outcome = await NativeCharacterPresentationBridge.ProjectAsync(gateway, ownerBuild, current ?? equippedArmorState,
         CancellationToken.None, hasCommittedOrigin: true, originProjection: armorOrigin, committedOriginRevision: 1,
         savedLifeTraining: saved, ordinaryArmorAuthority: scopedAuthority);
     return outcome.Mechanics ?? throw new InvalidOperationException("Owner armor presentation unavailable.");
@@ -902,6 +903,45 @@ Ensure(signedUntrained.ArmorRolls is { TrainingResolved: true, AttackAdjustment:
 var incompleteOwnerArmor = await SignedArmorSheet(ownerLife with { Proposal = ownerLife.Proposal with { Selections = null } });
 Ensure(incompleteOwnerArmor.ArmorRolls is { TrainingResolved: false, AttackAdjustment: null },
     "Incomplete source choices must not become a verified zero.");
+#if ORDINARY_ATTACK_PROJECTION
+var attackClub = Guid.NewGuid();
+var attackSword = Guid.NewGuid();
+var attackState = equippedArmorState with { InventoryItemOccurrences = equippedArmorState.InventoryItemOccurrences.Concat(
+    new CharacterInventoryItemOccurrenceView[] {
+        new(attackClub, "baseitem.club", now, IsEquipped: true),
+        new(attackSword, "baseitem.longsword", now, IsEquipped: true)
+    }).ToArray() };
+OrdinaryWeaponAttackOptionPresentationView ReadAttack(CharacterMechanicsPresentationView mechanics, Guid id)
+{
+    var action = mechanics.Actions!.Single(a => a.SourceOccurrenceId == id.ToString("D"));
+    Ensure(action.ActionStatus == "partial" && action.OrdinaryAccuracy?.Status == "resolved",
+        "Independent verified attack accuracy missing for " + id);
+    return action.OrdinaryAccuracy!.Options!.Single();
+}
+var untrainedMail = await SignedArmorSheet(ownerLife, attackState);
+Ensure(ReadAttack(untrainedMail, attackClub).Modifier == -1 &&
+    ReadAttack(untrainedMail, attackSword).Modifier == -3,
+    "Actual Warlock weapon and armor nonproficiency contributions were not composed exactly once.");
+Ensure(untrainedMail.OrdinarySpellAccuracy?.Single(a => a.GoverningAbility == "charisma").Modifier == 0,
+    "Verified Warlock spell accuracy must include the actual untrained armor penalty.");
+var noSuitState = attackState with { InventoryItemOccurrences = attackState.InventoryItemOccurrences
+    .Select(i => i.Id == armorId ? i with { IsEquipped = false } : i).ToArray() };
+var noSuit = await SignedArmorSheet(ownerLife, noSuitState);
+Ensure(ReadAttack(noSuit, attackClub).Modifier == 2 && ReadAttack(noSuit, attackSword).Modifier == 0 &&
+    noSuit.OrdinarySpellAccuracy?.Single(a => a.GoverningAbility == "charisma").Modifier == 3,
+    "Removing armor must restore the unaffected weapon and spell accuracy.");
+var trainedSuit = await SignedArmorSheet(ownerLife, attackState with { InventoryItemOccurrences =
+    attackState.InventoryItemOccurrences.Select(i => i.Id == armorId
+        ? i with { RuleConceptKey = "baseitem.leather-armor" } : i).ToArray() });
+Ensure(ReadAttack(trainedSuit, attackClub).Modifier == 2 &&
+    trainedSuit.OrdinarySpellAccuracy?.Single(a => a.GoverningAbility == "charisma").Modifier == 3,
+    "Proficient armor must not penalize weapon or spell attacks.");
+var missingTraining = await SignedArmorSheet(ownerLife with { Proposal = ownerLife.Proposal with { Selections = null } }, attackState);
+Ensure(missingTraining.Actions?.All(a => a.OrdinaryAccuracy?.Status != "resolved") == true &&
+    missingTraining.OrdinarySpellAccuracy is null,
+    "Incomplete authority must not establish an executable attack or spell basis.");
+Console.WriteLine("PASS actual native Warlock weapon qualification, armor removal and source-ability spell accuracy through Sheet");
+#endif
 gateway.SignedArmorCapability = false;
 Console.WriteLine("PASS exact ordinary armor + shield Sheet bridge, handling references, removal, invalid fit and owner composition");
 #endif
@@ -1193,7 +1233,7 @@ sealed class OrdinarySourceContext : INativeLifeExperienceContextAuthority
 }
 #endif
 
-#if ARMOR_PROJECTION
+#if ARMOR_PROJECTION || ORDINARY_ATTACK_PROJECTION
 sealed class RealArmorOwnerProbe(NativeCatalogSnapshot catalog, JsonElement origin) : INativeOrdinaryArmorAuthority
 {
     private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
@@ -1203,7 +1243,11 @@ sealed class RealArmorOwnerProbe(NativeCatalogSnapshot catalog, JsonElement orig
         Calls++;
         var primary = context.Primary.Deserialize<NativeCharacterRequest>(Wire)!;
         var projection = NativeOrdinaryArmorOwnerProjection.Complete(catalog, primary,
-            new NativeCharacterProjector(catalog).Project(primary, token), origin);
+            new NativeCharacterProjector(catalog).Project(primary, token), origin
+#if ORDINARY_ATTACK_PROJECTION
+            , context.AttackInputsComplete
+#endif
+            );
         return Task.FromResult(projection is null ? null : JsonSerializer.SerializeToNode(new
         {
             contractVersion = 1, catalog.RulesetId, catalog.Fingerprint,
@@ -1219,7 +1263,7 @@ sealed class RealEngineGateway(NativeCatalogSnapshot catalog) : INativeRulesCore
 {
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
     public IReadOnlyList<string> LastSelectedOptions { get; private set; } = [];
-#if ARMOR_PROJECTION
+#if ARMOR_PROJECTION || ORDINARY_ATTACK_PROJECTION
     public Func<NativeCharacterRequest, object>? ArmorTrainingResponse { get; set; }
     public bool SignedArmorCapability { get; set; }
     private NativeCharacterRequest? lastCharacterRequest;
@@ -1242,9 +1286,12 @@ sealed class RealEngineGateway(NativeCatalogSnapshot catalog) : INativeRulesCore
                     ? "occurrence-mass-v1" : null,
                 ordinaryArmorPreview = typeof(NativeCharacterRequest).GetProperty("ArmorPreview") is not null
                     ? "declared-fit-v1" : null,
-#if ARMOR_PROJECTION
+#if ARMOR_PROJECTION || ORDINARY_ATTACK_PROJECTION
                 verifiedOrdinaryArmorTraining = SignedArmorCapability ? "signed-owner-equipment-v1" :
                     ArmorTrainingResponse is null ? "unavailable" : "owner-revision-v1",
+#endif
+#if ORDINARY_ATTACK_PROJECTION
+                ordinaryAttackAccuracy = "signed-owner-spell-basis-v1",
 #endif
                 ordinaryShieldPreview = typeof(NativeCharacterRequest).GetProperty("ShieldPreview") is not null
                     ? "declared-single-shield-v1" : null,
@@ -1313,7 +1360,7 @@ sealed class RealEngineGateway(NativeCatalogSnapshot catalog) : INativeRulesCore
         var request = json.Deserialize<NativeCharacterRequest>(Options)
             ?? throw new InvalidOperationException("Invalid character projection request.");
         LastSelectedOptions = request.SelectedOptions ?? [];
-#if ARMOR_PROJECTION
+#if ARMOR_PROJECTION || ORDINARY_ATTACK_PROJECTION
         lastCharacterRequest = request;
 #endif
         return Task.FromResult(JsonSerializer.SerializeToNode(
