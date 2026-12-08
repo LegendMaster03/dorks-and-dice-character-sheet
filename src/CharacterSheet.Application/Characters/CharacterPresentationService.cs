@@ -16,7 +16,8 @@ public sealed class CharacterPresentationService(
     INativeRulesCoreGateway nativeRulesCoreGateway,
     ICharacterMutationRevisionReader? mutationRevisions = null,
     CharacterLifeExperienceDraftService? lifeExperiences = null,
-    INativeClassDecisionAuthority? classDecisionAuthority = null)
+    INativeClassDecisionAuthority? classDecisionAuthority = null,
+    INativeOrdinaryArmorAuthority? ordinaryArmorAuthority = null)
 {
     public async Task<CharacterPresentationResult> GetAsync(
         Guid characterId,
@@ -214,7 +215,8 @@ public sealed class CharacterPresentationService(
                 routineStateUnavailable: state is null,
                 savedLifeTraining: savedLifeTraining,
                 taskTrainingKey: taskTrainingKey, taskAbility: taskAbility,
-                classDecisionAuthority: classDecisionAuthority, resourceAction: resourceAction);
+                classDecisionAuthority: classDecisionAuthority, resourceAction: resourceAction,
+                ordinaryArmorAuthority: ordinaryArmorAuthority);
             diagnostics.AddRange(projection.Diagnostics ?? []);
         }
         catch (Exception exception) when (exception is RulesCoreGatewayException

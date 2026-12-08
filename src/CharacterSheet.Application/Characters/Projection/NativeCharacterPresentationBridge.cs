@@ -161,7 +161,8 @@ public static class NativeCharacterPresentationBridge
         string? taskTrainingKey = null,
         string? taskAbility = null,
         INativeClassDecisionAuthority? classDecisionAuthority = null,
-        NativeBoundResourceAction? resourceAction = null)
+        NativeBoundResourceAction? resourceAction = null,
+        INativeOrdinaryArmorAuthority? ordinaryArmorAuthority = null)
     {
         ArgumentNullException.ThrowIfNull(gateway);
         ArgumentNullException.ThrowIfNull(build);
@@ -1264,12 +1265,22 @@ public static class NativeCharacterPresentationBridge
             ? null : (classFeatures ?? []).Concat(lifeFeatures ?? []).ToArray();
         var nativeArmor = projection["armorPreview"];
         var nativeShield = projection["shieldPreview"];
+        var armorCapability = ReadText(metadata["capabilities"], "verifiedOrdinaryArmorTraining");
+        // This is server-owned, revision-bound input assembled from the
+        // persisted build, life choices and revalidated Origin, not a browser
+        // assertion of the absence of training. Do not sign incomplete sources.
+        var signedArmor = armorCapability == "signed-owner-equipment-v1" &&
+            ordinaryArmorAuthority is not null && decisionPrimary is not null &&
+            originIntrinsics is not null && !unknownFoundation && !manualRuleBaseline &&
+            !unknownTraining && !manualConditions && savedSourceResult is not null &&
+            classEntries.Length == 1 && resourceAction is null;
         if (state is not null && committedOriginRevision is long armorOriginRevision &&
             armorPreview?.HoldingId is { } armorHolding && ReadText(nativeArmor, "status") == "training-unresolved" &&
-            ReadText(metadata["capabilities"], "verifiedOrdinaryArmorTraining") == "owner-revision-v1")
+            (armorCapability == "owner-revision-v1" || signedArmor))
         {
             var authoritative = await NativeVerifiedTrainingReader.ResolveAsync(gateway, build, state, rulesetId,
-                fingerprint, armorOriginRevision, effectiveScores ?? abilities, classEntries, nativeChoices.Ids, cancellationToken, armorPreview);
+                fingerprint, armorOriginRevision, effectiveScores ?? abilities, classEntries, nativeChoices.Ids, cancellationToken, armorPreview,
+                signedArmor ? ordinaryArmorAuthority : null, signedArmor ? decisionPrimary : null);
             if (authoritative is { Armor: { } verifiedArmor, ArmorCoverage: { } armorCoverage } &&
                 ReadText(verifiedArmor, "equipmentTypeId") == ReadText(nativeArmor, "equipmentTypeId") &&
                 ReadInt(verifiedArmor, "armorCheckPenalty") == ReadInt(nativeArmor, "armorCheckPenalty") &&
