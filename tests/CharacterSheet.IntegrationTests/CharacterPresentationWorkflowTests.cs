@@ -1,4 +1,7 @@
 using System.Net;
+using System.Security.Cryptography;
+using CharacterSheet.Web;
+using Microsoft.AspNetCore.Http;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -372,6 +375,96 @@ public sealed class CharacterPresentationWorkflowTests
         Assert.Equal(0, factory.Native.Calls);
     }
 
+    [Fact]
+    public async Task OrdinaryArmorSignerUsesPersistedFoundationalSelectionsAndRejectsChangedChoices()
+    {
+        var key = Enumerable.Range(1, 32).Select(i => (byte)i).ToArray();
+        using var factory = new PresentationFactory
+        {
+            ArmorSigningKey = Convert.ToBase64String(key),
+            Native = new NativeGateway { EnableArmorSigning = true }
+        };
+        var id = Guid.NewGuid();
+        factory.Context = Context(new ToolHostCharacterContext(id, "Tester", "Active", null, []));
+        using (var initialized = await factory.SendHostedAsync(HttpMethod.Post, $"/api/characters/{id:D}/sheet"))
+            Assert.Equal(HttpStatusCode.OK, initialized.StatusCode);
+        using (var startingClass = await factory.SendHostedAsync(HttpMethod.Put,
+            $"/api/characters/{id:D}/build/starting-class", new { conceptKey = "class.warlock" }))
+            Assert.Equal(HttpStatusCode.OK, startingClass.StatusCode);
+        await factory.CommitOriginForPresentationTestAsync(id);
+
+        const string ruleset = "first-party-001";
+        var fingerprint = new string('a', 64);
+        var wire = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var choices = new Dictionary<string, string[]>
+        {
+            ["upbringing.street-raised/street-raised-community-competency"] = ["cooking"],
+            ["background.explorer/explorer-field-competency"] = ["inscription"]
+        };
+        await using (var setup = factory.Services.CreateAsyncScope())
+        {
+            var store = setup.ServiceProvider.GetRequiredService<ICharacterLifeExperienceDraftStore>();
+            var prior = await store.GetAsync(id, default);
+            Assert.NotNull(prior);
+            Assert.NotNull(await store.SaveAsync(id, prior.MutationRevision,
+                "upbringing.street-raised", "background.explorer",
+                JsonSerializer.Serialize(new LifeExperienceChoiceEvidence(ruleset, fingerprint, choices), wire),
+                DateTimeOffset.UtcNow, default));
+        }
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var builds = services.GetRequiredService<ICharacterBuildStore>();
+        var root = await builds.GetAsync(id, default);
+        Assert.NotNull(root);
+        var life = CharacterLifeExperienceDraftService.View(root, false);
+        var track = Assert.Single(root.AdvancementEntries);
+        var origin = await services.GetRequiredService<ICharacterAuthorizedOriginStore>().GetAsync(id, default);
+        Assert.NotNull(origin);
+        var accessor = services.GetRequiredService<IHttpContextAccessor>();
+        var http = new DefaultHttpContext { RequestServices = services };
+        // Exactly the same Site authentication context key used by the
+        // hosted middleware; the owner access gateway is not substituted.
+        http.Items["CharacterSheet.ToolHostAuthenticationContext"] = factory.Context;
+        accessor.HttpContext = http;
+        try
+        {
+            var authority = services.GetRequiredService<INativeOrdinaryArmorAuthority>();
+            NativeClassDecisionPrimarySnapshot Input(IReadOnlyDictionary<string, string[]> selections) =>
+                new(id, root.MutationRevision, origin.Revision, ruleset, fingerprint,
+                    JsonSerializer.SerializeToElement(new
+                    {
+                        rulesetId = ruleset, fingerprint,
+                        advancements = new[] { new { classId = track.RuleConceptKey,
+                            occurrenceId = track.Id.ToString("D"), level = track.Level } },
+                        savedLifeExperiences = new
+                        {
+                            life.UpbringingSelectionId, life.BackgroundSelectionId,
+                            proposal = life.Proposal with { Selections = selections }
+                        }
+                    }, wire), false);
+            var accepted = await authority.ResolveAsync(Input(choices), default);
+            Assert.NotNull(accepted);
+            var signed = Assert.IsType<JsonObject>(factory.Native.ArmorRequest?["ordinaryArmorEvidence"]);
+            var bytes = Convert.FromBase64String(signed["payload"]!.GetValue<string>());
+            Assert.Equal(Convert.ToHexStringLower(HMACSHA256.HashData(key, bytes)), signed["signature"]!.GetValue<string>());
+            using var payload = JsonDocument.Parse(bytes);
+            Assert.Equal(factory.Context.User.Id, payload.RootElement.GetProperty("actorId").GetString());
+            Assert.Equal(root.MutationRevision, payload.RootElement.GetProperty("characterRevision").GetInt64());
+            Assert.Equal("dorks-and-dice:ordinary-armor-training:v1", payload.RootElement.GetProperty("purpose").GetString());
+            var altered = new Dictionary<string, string[]>(choices)
+            {
+                ["upbringing.street-raised/street-raised-community-competency"] = ["disguise"]
+            };
+            Assert.Null(await authority.ResolveAsync(Input(altered), default));
+            Assert.Null(await authority.ResolveAsync(Input(choices) with { CharacterRevision = root.MutationRevision - 1 }, default));
+            http.Items["CharacterSheet.ToolHostAuthenticationContext"] = Context();
+            Assert.Null(await authority.ResolveAsync(Input(choices), default));
+            Assert.Equal(1, factory.Native.ArmorCalls);
+        }
+        finally { accessor.HttpContext = null; }
+    }
+
     private static ToolHostAuthenticationContext Context(params ToolHostCharacterContext[] characters) =>
         new(1, "character-sheet", "dorks-and-dice",
             new ToolHostUserContext(Guid.NewGuid().ToString("D"), "Owner"), [], [], characters);
@@ -381,10 +474,13 @@ public sealed class CharacterPresentationWorkflowTests
         private readonly PostgresTestDatabase _database = PostgresTestDatabase.Create();
         public ToolHostAuthenticationContext Context { get; set; } = Context();
         public NativeGateway Native { get; init; } = new();
+        public string? ArmorSigningKey { get; init; }
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseSetting("ConnectionStrings:CharacterSheet", _database.ConnectionString);
+            if (ArmorSigningKey is not null)
+                builder.UseSetting("CharacterAuthority:MagicSigningKey", ArmorSigningKey);
             builder.ConfigureServices(services =>
             {
                 services.RemoveAll<IToolHostAuthenticationClient>();
@@ -572,6 +668,16 @@ public sealed class CharacterPresentationWorkflowTests
         public string? LastClassId { get; private set; }
         public int? LastBaseWalkSpeed { get; private set; }
         public int OriginPreviewCalls { get; private set; }
+        public bool EnableArmorSigning { get; init; }
+        public int ArmorCalls { get; private set; }
+        public JsonNode? ArmorRequest { get; private set; }
+
+        public Task<JsonNode> ResolveNativeCharacterTrainingAsync(JsonElement request, CancellationToken token)
+        {
+            ArmorCalls++;
+            ArmorRequest = JsonNode.Parse(request.GetRawText());
+            return Task.FromResult<JsonNode>(new JsonObject { ["fixture"] = true });
+        }
 
         public Task<JsonNode> GetNativeRulesetAsync(CancellationToken cancellationToken)
         {
@@ -579,7 +685,10 @@ public sealed class CharacterPresentationWorkflowTests
             if (Throw) throw new RulesCoreGatewayException("Fixture ruleset unavailable.");
             return Task.FromResult(JsonSerializer.SerializeToNode(new {
                 contractVersion = 1, rulesetId = "first-party-001",
-                fingerprint = ReportedFingerprint ?? Fingerprint, capabilities = new { characterProjection = true }
+                fingerprint = ReportedFingerprint ?? Fingerprint, capabilities = new {
+                    characterProjection = true,
+                    verifiedMagicPlanning = EnableArmorSigning ? "signed-owner-evidence-v1" : "unavailable"
+                }
             })!);
         }
 
