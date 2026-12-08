@@ -1032,7 +1032,7 @@ public sealed class CharacterSheetRoot
         bool isAttuned,
         Guid? containerOccurrenceId,
         DateTimeOffset changedAt, int? armorManufacturedSizeIndex = null,
-        bool? armorFits = null, bool? armorOrdinaryUnmodified = null)
+        bool? armorFits = null, bool? armorOrdinaryUnmodified = null, bool? shieldUsableOrdinaryUnmodified = null)
     {
         if (occurrenceId == Guid.Empty)
         {
@@ -1076,6 +1076,9 @@ public sealed class CharacterSheetRoot
             (occurrence.RuleConceptKey is null || quantity != 1 || armorManufacturedSizeIndex is null ||
                 armorFits is null || armorOrdinaryUnmodified is null))
             throw new ArgumentException("Armor fit requires one linked item and a complete declaration.");
+        if (shieldUsableOrdinaryUnmodified is not null &&
+            (occurrence.RuleConceptKey is null || quantity != 1 || armorManufacturedSizeIndex is not null))
+            throw new ArgumentException("Shield usability requires one linked shield occurrence without an armor fit declaration.");
         occurrence.ReplaceState(
             quantity,
             isCarried,
@@ -1084,6 +1087,7 @@ public sealed class CharacterSheetRoot
             containerOccurrenceId,
             changedAt);
         occurrence.ReplaceArmorFit(armorManufacturedSizeIndex, armorFits, armorOrdinaryUnmodified);
+        occurrence.ReplaceShieldDeclaration(shieldUsableOrdinaryUnmodified);
         Touch(changedAt);
         return occurrence;
     }

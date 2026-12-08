@@ -373,7 +373,7 @@ public static class CharacterStateEndpointExtensions
                         request.IsEquipped,
                         request.IsAttuned,
                         request.ContainerOccurrenceId,
-                        cancellationToken, request.ArmorManufacturedSizeIndex, request.ArmorFits, request.ArmorOrdinaryUnmodified),
+                        cancellationToken, request.ArmorManufacturedSizeIndex, request.ArmorFits, request.ArmorOrdinaryUnmodified, request.ShieldUsableOrdinaryUnmodified),
                     mutating: true);
             }
             catch (Exception exception) when (
@@ -660,7 +660,7 @@ public sealed record CharacterInventoryItemOccurrenceStateRequest(
     bool IsEquipped,
     bool IsAttuned,
     Guid? ContainerOccurrenceId,
-    int? ArmorManufacturedSizeIndex = null, bool? ArmorFits = null, bool? ArmorOrdinaryUnmodified = null);
+    int? ArmorManufacturedSizeIndex = null, bool? ArmorFits = null, bool? ArmorOrdinaryUnmodified = null, bool? ShieldUsableOrdinaryUnmodified = null);
 
 public sealed record CharacterNoteRequest(string Content);
 

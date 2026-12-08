@@ -256,6 +256,7 @@ export interface InventoryMechanicsView {
         armorManufacturedSizeIndex?: number | null;
         armorFits?: boolean | null;
         armorOrdinaryUnmodified?: boolean | null;
+        shieldUsableOrdinaryUnmodified?: boolean | null;
     }[];
     itemOccurrences?: readonly ItemOccurrenceMechanicsView[];
     carrying?: CarryingLoadView;

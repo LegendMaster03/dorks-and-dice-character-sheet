@@ -17,11 +17,13 @@ public partial class AddArmorFitDeclaration : Migration
             "character_inventory_item_occurrences", type: "boolean", nullable: true);
         migrationBuilder.AddColumn<bool>("ArmorOrdinaryUnmodified",
             "character_inventory_item_occurrences", type: "boolean", nullable: true);
+        migrationBuilder.AddColumn<bool>("ShieldUsableOrdinaryUnmodified",
+            "character_inventory_item_occurrences", type: "boolean", nullable: true);
     }
 
     protected override void Down(MigrationBuilder migrationBuilder)
     {
-        foreach (var column in new[] { "ArmorManufacturedSizeIndex", "ArmorFits", "ArmorOrdinaryUnmodified" })
+        foreach (var column in new[] { "ArmorManufacturedSizeIndex", "ArmorFits", "ArmorOrdinaryUnmodified", "ShieldUsableOrdinaryUnmodified" })
             migrationBuilder.DropColumn(column, "character_inventory_item_occurrences");
     }
 }

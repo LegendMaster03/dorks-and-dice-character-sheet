@@ -32,6 +32,16 @@ public static class NativeInventoryPresentation
             ReadSizeIndex(verifiedWearerSize), armor.ArmorFits, armor.ArmorOrdinaryUnmodified);
     }
 
+    public sealed record ShieldPreviewInput(string? HoldingId = null, bool? UsableOrdinaryUnmodified = null);
+
+    public static ShieldPreviewInput CreateShieldPreview(IReadOnlyList<CharacterInventoryItemOccurrenceView> items)
+    {
+        var declared = items.Where(i => i.IsEquipped && i.ShieldUsableOrdinaryUnmodified is not null).ToArray();
+        return declared.Length == 1
+            ? new(declared[0].Id.ToString("D"), declared[0].ShieldUsableOrdinaryUnmodified)
+            : new();
+    }
+
     private static int? ReadSizeIndex(string? size)
     {
         if (size is null) return null;
@@ -46,7 +56,7 @@ public static class NativeInventoryPresentation
     }
 
     public static InventoryMechanicsPresentationView? Read(JsonNode? node,
-        IReadOnlyList<CharacterInventoryItemOccurrenceView> saved, JsonNode? armorPreview = null)
+        IReadOnlyList<CharacterInventoryItemOccurrenceView> saved, JsonNode? armorPreview = null, JsonNode? shieldPreview = null)
     {
         if (node is not JsonObject projection || Text(projection, "status") is not ("resolved" or "partial") ||
             projection["items"] is not JsonArray items || items.Count != saved.Count)
@@ -106,6 +116,22 @@ public static class NativeInventoryPresentation
                             value.ToString(CultureInfo.InvariantCulture) + suffix));
                 }
             }
+            if (occurrence.IsEquipped && Text(item, "inventoryCategory") == "shield" &&
+                shieldPreview is JsonObject shield)
+            {
+                if (Text(shield, "status") == "resolved" &&
+                    Text(shield, "holdingId") == occurrence.Id.ToString("D"))
+                {
+                    if (shield["shieldContribution"] is JsonValue ac && ac.TryGetValue<int>(out var bonus))
+                        facts.Add(new("shield-contribution", "Shield contribution", (bonus > 0 ? "+" : "") + bonus.ToString(CultureInfo.InvariantCulture)));
+                    if (shield["speedAdjustmentFeet"] is JsonValue speed && speed.TryGetValue<int>(out var feet))
+                        facts.Add(new("shield-speed-adjustment", "Speed adjustment", feet.ToString(CultureInfo.InvariantCulture) + " ft"));
+                    facts.Add(new("shield-state-status", "Shield projection", "Declared ordinary usable shield"));
+                }
+                else if (Text(shield, "status") == "unresolved")
+                    facts.Add(new("shield-state-status", "Shield projection",
+                        Text(shield, "reason") ?? "Review the equipped shield declaration."));
+            }
             if (Text(item, "status") == "partial")
                 facts.Add(new("item-mechanics-status", "Item facts", "Partially resolved"));
             var attribution = occurrence.RuleConceptKey is not null &&
@@ -135,7 +161,7 @@ public static class NativeInventoryPresentation
             saved.Select(item => new InventoryOccurrenceSnapshotView(item.Id, item.RuleConceptKey,
                 item.Quantity, item.IsCarried, item.IsEquipped, item.IsAttuned,
                 item.ContainerOccurrenceId, item.ArmorManufacturedSizeIndex, item.ArmorFits,
-                item.ArmorOrdinaryUnmodified)).ToArray());
+                item.ArmorOrdinaryUnmodified, item.ShieldUsableOrdinaryUnmodified)).ToArray());
     }
 
     private sealed record Coverage(bool? Proficient, SourceAttributionPresentationView[] Sources);

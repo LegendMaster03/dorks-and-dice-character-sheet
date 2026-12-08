@@ -86,6 +86,7 @@ public sealed class CharacterInventoryItemOccurrence
     public int? ArmorManufacturedSizeIndex { get; private set; }
     public bool? ArmorFits { get; private set; }
     public bool? ArmorOrdinaryUnmodified { get; private set; }
+    public bool? ShieldUsableOrdinaryUnmodified { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
 
@@ -119,6 +120,14 @@ public sealed class CharacterInventoryItemOccurrence
         {
             UpdatedAt = changedAt;
         }
+    }
+
+    internal void ReplaceShieldDeclaration(bool? usableOrdinaryUnmodified)
+    {
+        if (usableOrdinaryUnmodified is not null &&
+            (RuleConceptKey is null || Quantity != 1 || ArmorManufacturedSizeIndex is not null))
+            throw new ArgumentException("Shield usability requires one linked shield occurrence without an armor fit declaration.");
+        ShieldUsableOrdinaryUnmodified = usableOrdinaryUnmodified;
     }
 
     internal void ReplaceArmorFit(int? manufacturedSizeIndex, bool? fits, bool? ordinaryUnmodified)

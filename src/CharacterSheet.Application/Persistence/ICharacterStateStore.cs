@@ -151,7 +151,7 @@ public interface ICharacterStateStore
         Guid? containerOccurrenceId,
         DateTimeOffset changedAt,
         CancellationToken cancellationToken = default,
-        int? armorManufacturedSizeIndex = null, bool? armorFits = null, bool? armorOrdinaryUnmodified = null);
+        int? armorManufacturedSizeIndex = null, bool? armorFits = null, bool? armorOrdinaryUnmodified = null, bool? shieldUsableOrdinaryUnmodified = null);
 
     Task<CharacterSheetRoot?> RemoveInventoryItemOccurrenceAsync(
         Guid characterId,

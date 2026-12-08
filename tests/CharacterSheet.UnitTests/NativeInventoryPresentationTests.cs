@@ -27,6 +27,18 @@ public sealed class NativeInventoryPresentationTests
     }
 
     [Fact]
+    public void ShieldPreviewUsesOnlyAnExactEquippedDeclaredOccurrence()
+    {
+        var shield = Item with { RuleConceptKey = "baseitem.heavy-shield", Quantity = 1,
+            IsEquipped = true, ShieldUsableOrdinaryUnmodified = true };
+        var declaration = NativeInventoryPresentation.CreateShieldPreview([shield]);
+        Assert.Equal(Id.ToString("D"), declaration.HoldingId);
+        Assert.True(declaration.UsableOrdinaryUnmodified);
+        Assert.Null(NativeInventoryPresentation.CreateShieldPreview([shield with { IsEquipped = false }]).HoldingId);
+        Assert.Null(NativeInventoryPresentation.CreateShieldPreview([shield, shield with { Id = Guid.NewGuid() }]).HoldingId);
+    }
+
+    [Fact]
     public void NativeWeightAndTypeAreDisplayedWithoutSheetArithmetic()
     {
         var result = NativeInventoryPresentation.Read(Result(), [Item]);

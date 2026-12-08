@@ -164,6 +164,9 @@ partial class CharacterSheetDbContextModelSnapshot : ModelSnapshot
             b.Property<bool?>("ArmorOrdinaryUnmodified")
                 .HasColumnType("boolean");
 
+            b.Property<bool?>("ShieldUsableOrdinaryUnmodified")
+                .HasColumnType("boolean");
+
             b.Property<Guid>("Id")
                 .HasColumnType("uuid");
 

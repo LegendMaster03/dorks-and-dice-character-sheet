@@ -66,7 +66,8 @@ export function renderInventorySection(
                 (saved.containerOccurrenceId ?? null) !== (item.containerOccurrenceId ?? null) ||
                 (saved.armorManufacturedSizeIndex ?? null) !== (item.armorManufacturedSizeIndex ?? null) ||
                 (saved.armorFits ?? null) !== (item.armorFits ?? null) ||
-                (saved.armorOrdinaryUnmodified ?? null) !== (item.armorOrdinaryUnmodified ?? null);
+                (saved.armorOrdinaryUnmodified ?? null) !== (item.armorOrdinaryUnmodified ?? null) ||
+                (saved.shieldUsableOrdinaryUnmodified ?? null) !== (item.shieldUsableOrdinaryUnmodified ?? null);
         })) mechanics = undefined;
     }
     const workspace = toolbarHost?.parentElement ?? content;
@@ -166,10 +167,14 @@ export function renderInventorySection(
                 toggle.type = "checkbox";
                 toggle.checked = occurrence.isEquipped;
                 const armor = isArmorItem(occurrence, metadata);
+                const shield = isShieldItem(occurrence, metadata);
                 const fitMissing = armor && (occurrence.armorManufacturedSizeIndex == null || occurrence.armorFits !== true);
+                const shieldMissing = shield && occurrence.shieldUsableOrdinaryUnmodified !== true;
                 toggle.disabled = pending || (!occurrence.isEquipped &&
                     (occurrence.isCarried === false || occurrence.quantity !== 1 ||
-                        occurrence.containerOccurrenceId != null || fitMissing));
+                        occurrence.containerOccurrenceId != null || fitMissing || shieldMissing));
+                if (shieldMissing && !occurrence.isEquipped)
+                    toggle.title = "Confirm the ordinary shield is usable in item state before equipping.";
                 if (fitMissing && !occurrence.isEquipped)
                     toggle.title = "Confirm manufactured size and fit in item state before equipping.";
                 if (occurrence.quantity !== 1 && !occurrence.isEquipped)
@@ -187,7 +192,8 @@ export function renderInventorySection(
                             armorManufacturedSizeIndex: occurrence.armorManufacturedSizeIndex,
                             armorFits: occurrence.armorFits,
                             armorOrdinaryUnmodified: occurrence.armorOrdinaryUnmodified
-                        } : {})
+                        } : {}),
+                        ...(shield ? { shieldUsableOrdinaryUnmodified: occurrence.shieldUsableOrdinaryUnmodified } : {})
                     });
                 });
                 row.append(toggle);
@@ -281,6 +287,12 @@ function isEquipment(occurrence: CharacterInventoryItemOccurrenceResponse,
     const type = (itemFact(metadata, "item-type") ?? "").toLowerCase();
     const category = (itemFact(metadata, "equipment-category") ?? "").toLowerCase();
     return ["armor", "shield", "weapon"].some(key => type === key || category === key);
+}
+
+function isShieldItem(occurrence: CharacterInventoryItemOccurrenceResponse,
+    metadata: ReturnType<typeof findItemOccurrenceMechanics>): boolean {
+    return itemFact(metadata, "equipment-category") === "shield" ||
+        itemFact(metadata, "item-type") === "shield" || occurrence.shieldUsableOrdinaryUnmodified != null;
 }
 
 function isArmorItem(occurrence: CharacterInventoryItemOccurrenceResponse,
@@ -533,6 +545,10 @@ function renderOccurrenceStateEditor(
         check.input.addEventListener("change", () => quantity.setCustomValidity(""));
 
     const armor = isArmorItem(occurrence, metadata);
+    const shield = isShieldItem(occurrence, metadata);
+    const shieldUsable = stateCheckbox("Ordinary, unmodified shield usable by this character", occurrence.shieldUsableOrdinaryUnmodified === true);
+    shieldUsable.input.disabled = pending;
+    if (shield) editor.append(shieldUsable.label);
     const manufacturedSize = createElement("input", "dd-sheet-screen__input");
     manufacturedSize.type = "number";
     manufacturedSize.step = "1";
@@ -595,6 +611,8 @@ function renderOccurrenceStateEditor(
             const invalid = armorSize !== null && (!Number.isInteger(armorSize) ||
                     armorSize < -2147483648 || armorSize > 2147483647 || parsed !== 1)
                 ? "Armor size must be a signed whole number on an individual occurrence."
+                : shield && equippedNow && !shieldUsable.input.checked
+                    ? "Confirm the shield is ordinary and usable before equipping."
                 : armor && equippedNow && (armorSize === null || !fits.input.checked)
                     ? "Confirm manufactured size and fit before equipping armor."
                 : (equippedNow || attunedNow) && parsed !== 1
@@ -614,7 +632,8 @@ function renderOccurrenceStateEditor(
                 containerOccurrenceId: container.value.length === 0 ? null : container.value,
                 armorManufacturedSizeIndex: armorSize,
                 armorFits: armorSize === null ? null : fits.input.checked,
-                armorOrdinaryUnmodified: armorSize === null ? null : ordinary.input.checked
+                armorOrdinaryUnmodified: armorSize === null ? null : ordinary.input.checked,
+                ...(shield && parsed === 1 ? { shieldUsableOrdinaryUnmodified: shieldUsable.input.checked } : {})
             };
             handlers.updateInventoryItem(occurrence.id, input);
         },

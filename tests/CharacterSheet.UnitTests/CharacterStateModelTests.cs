@@ -26,6 +26,24 @@ public sealed class CharacterStateModelTests
     }
 
     [Fact]
+    public void ShieldDeclarationIsAnIndividualHoldingFact()
+    {
+        var root = Root();
+        var now = DateTimeOffset.UtcNow;
+        var item = root.AddInventoryItemOccurrence("baseitem.heavy-shield", now);
+        root.UpdateInventoryItemOccurrence(item.Id, 1, true, true, false, null, now,
+            shieldUsableOrdinaryUnmodified: true);
+        Assert.True(item.ShieldUsableOrdinaryUnmodified);
+        Assert.Throws<ArgumentException>(() => root.UpdateInventoryItemOccurrence(item.Id, 2,
+            true, false, false, null, now, shieldUsableOrdinaryUnmodified: true));
+        Assert.Throws<ArgumentException>(() => root.UpdateInventoryItemOccurrence(item.Id, 1,
+            true, true, false, null, now, 0, true, true, true));
+        Assert.Null(item.ArmorManufacturedSizeIndex);
+        root.UpdateInventoryItemOccurrence(item.Id, 1, true, false, false, null, now);
+        Assert.Null(item.ShieldUsableOrdinaryUnmodified);
+    }
+
+    [Fact]
     public void ScopedSpellSelectionsPersistIndependentlyOfUnscopedRecords()
     {
         var root = Root();
