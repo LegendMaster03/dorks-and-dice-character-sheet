@@ -716,7 +716,7 @@ def run_browser():
             page.locator('[data-sheet-section-tab="inventory"]').click(timeout=45000)
             expect(inventory.locator(".dd-inventory-overview__weight")).to_have_text("0 lb")
             inventory.locator("[data-inventory-manage]").click()
-            candidate = inventory.locator(".dd-rule-chooser__result").filter(has_text="baseitem.longsword")
+            candidate = inventory.locator('[data-inventory-concept-id="baseitem.longsword"]')
             candidate.get_by_role("button", name="Add", exact=True).click()
             expect(inventory.locator(".dd-inventory-overview__weight")).to_have_text("3 lb")
             state = request(page, "native-inventory-acquired", char_api + "/state")

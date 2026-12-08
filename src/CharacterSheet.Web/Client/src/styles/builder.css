@@ -788,3 +788,25 @@
 .dd-inventory-popover .dd-inventory-currency__form, .dd-inventory-popover .dd-inventory-item__state-editor { display: grid; gap: 0.5rem; }
 .dd-inventory-popover .dd-inventory-currency__row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .dd-inventory-popover .dd-sheet-screen__input { max-width: 100%; min-width: 0; box-sizing: border-box; }
+
+/* Inventory acquisition lives in a narrow Sheet pane, even on desktop. */
+.dd-inventory-chooser .dd-rule-chooser__results {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    gap: var(--dd-sheet-space-2);
+}
+.dd-inventory-chooser .dd-rule-chooser__result {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dd-sheet-space-2);
+    min-width: 0;
+}
+.dd-inventory-chooser .dd-rule-chooser__result-name {
+    flex: 1 1 7rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.dd-inventory-chooser .dd-rule-chooser__result .dd-button { flex: 0 0 auto; }
