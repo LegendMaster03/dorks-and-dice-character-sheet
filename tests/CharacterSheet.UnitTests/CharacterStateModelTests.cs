@@ -14,21 +14,19 @@ public sealed class CharacterStateModelTests
         var plate = root.AddInventoryItemOccurrence("baseitem.plate-armor", now);
         var heavyShield = root.AddInventoryItemOccurrence("baseitem.heavy-shield", now);
         var lightShield = root.AddInventoryItemOccurrence("baseitem.shield", now);
-        root.UpdateInventoryItemOccurrence(mail.Id, 1, true, true, false, null, now, 0, true, true);
+        root.UpdateInventoryItemOccurrence(mail.Id, 1, true, true, false, null, now, 0);
         root.UpdateInventoryItemOccurrence(heavyShield.Id, 1, true, true, false, null, now,
             shieldUsableOrdinaryUnmodified: true);
 
         Assert.Throws<ArgumentException>(() =>
-            root.UpdateInventoryItemOccurrence(plate.Id, 1, true, true, false, null, now, 0, true, true));
+            root.UpdateInventoryItemOccurrence(plate.Id, 1, true, true, false, null, now, 0));
         Assert.Throws<ArgumentException>(() =>
             root.UpdateInventoryItemOccurrence(lightShield.Id, 1, true, true, false, null, now,
                 shieldUsableOrdinaryUnmodified: true));
         Assert.Throws<ArgumentException>(() =>
-            root.UpdateInventoryItemOccurrence(mail.Id, 1, true, true, false, null, now, 0, true, false));
+            root.UpdateInventoryItemOccurrence(mail.Id, 1, false, true, false, null, now, 0));
         Assert.Throws<ArgumentException>(() =>
-            root.UpdateInventoryItemOccurrence(mail.Id, 1, false, true, false, null, now, 0, true, true));
-        Assert.Throws<ArgumentException>(() =>
-            root.UpdateInventoryItemOccurrence(mail.Id, 1, true, true, false, plate.Id, now, 0, true, true));
+            root.UpdateInventoryItemOccurrence(mail.Id, 1, true, true, false, plate.Id, now, 0));
         Assert.Throws<ArgumentException>(() =>
             root.UpdateInventoryItemOccurrence(heavyShield.Id, 1, false, true, false, null, now,
                 shieldUsableOrdinaryUnmodified: true));
@@ -40,14 +38,14 @@ public sealed class CharacterStateModelTests
         Assert.False(plate.IsEquipped);
         Assert.False(lightShield.IsEquipped);
 
-        root.UpdateInventoryItemOccurrence(mail.Id, 1, true, false, false, null, now, 0, true, true);
-        root.UpdateInventoryItemOccurrence(plate.Id, 1, true, true, false, null, now, 0, true, true);
+        root.UpdateInventoryItemOccurrence(mail.Id, 1, true, false, false, null, now, 0);
+        root.UpdateInventoryItemOccurrence(plate.Id, 1, true, true, false, null, now, 0);
         Assert.True(plate.IsEquipped);
         Assert.True(heavyShield.IsEquipped);
     }
 
     [Fact]
-    public void ArmorFitIsAnIndividualHoldingDeclaration()
+    public void ArmorSizeIsAnIndividualHoldingProperty()
     {
         var root = Root();
         var now = DateTimeOffset.UtcNow;
@@ -61,7 +59,7 @@ public sealed class CharacterStateModelTests
         Assert.Throws<ArgumentException>(() => root.UpdateInventoryItemOccurrence(item.Id, 1,
             false, true, false, null, now.AddSeconds(2), 1));
         root.UpdateInventoryItemOccurrence(item.Id, 1, true, false, false, null, now.AddSeconds(3));
-        Assert.Null(item.ArmorManufacturedSizeIndex);
+        Assert.Equal(1, item.ArmorManufacturedSizeIndex);
     }
 
     [Fact]

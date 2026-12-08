@@ -1071,8 +1071,10 @@ public sealed class CharacterSheetRoot
             }
         }
 
-        // Size overrides belong to individual linked items. A null override
-        // retains the authored catalog size; Core evaluates size compatibility.
+        // Size is a property of the item, not its current equipped state.
+        // Routine edits which omit size retain an existing override.
+        armorManufacturedSizeIndex ??= occurrence.ArmorManufacturedSizeIndex;
+        // Null means the catalog default; Core evaluates compatibility.
         if (armorManufacturedSizeIndex is not null &&
             (occurrence.RuleConceptKey is null || quantity != 1))
             throw new ArgumentException("Manufactured size requires one linked armor occurrence.");
