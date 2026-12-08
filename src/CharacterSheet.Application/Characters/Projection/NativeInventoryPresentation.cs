@@ -9,12 +9,12 @@ public static class NativeInventoryPresentation
 {
     public sealed record Input(string OccurrenceId, string? DefinitionId,
         int Quantity, bool IsCarried, bool IsEquipped, bool IsAttuned,
-        string? ContainerOccurrenceId);
+        string? ContainerOccurrenceId, int? ArmorManufacturedSizeIndex = null);
 
     public static Input[] CreateInput(IReadOnlyList<CharacterInventoryItemOccurrenceView> items) =>
         items.Select(item => new Input(item.Id.ToString("D"), item.RuleConceptKey,
             item.Quantity, item.IsCarried, item.IsEquipped, item.IsAttuned,
-            item.ContainerOccurrenceId?.ToString("D"))).ToArray();
+            item.ContainerOccurrenceId?.ToString("D"), item.ArmorManufacturedSizeIndex)).ToArray();
 
     public sealed record ArmorPreviewInput(string? HoldingId = null,
         int? ManufacturedSizeIndex = null, int? WearerSizeIndex = null,
@@ -75,6 +75,8 @@ public static class NativeInventoryPresentation
             var facts = new List<DisplayFieldPresentationView>();
             if (Decimal(item, "unitWeightPounds") is decimal pounds)
                 facts.Add(new("weight", "Weight per unit", Weight(pounds)));
+            else if (Decimal(item, "armorReferenceWeightPounds") is decimal referencePounds)
+                facts.Add(new("armor-reference-weight", "Medium armor reference weight", Weight(referencePounds)));
             if (Text(item, "equipmentTypeId") is { Length: > 0 } type &&
                 Text(item, "equipmentCategory") is "weapon" or "armor" or "shield" or "tool")
             {

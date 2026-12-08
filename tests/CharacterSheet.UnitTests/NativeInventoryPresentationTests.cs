@@ -27,6 +27,31 @@ public sealed class NativeInventoryPresentationTests
     }
 
     [Fact]
+    public void NonMediumArmorReferenceMassIsNotPresentedAsActualMass()
+    {
+        var armor = Item with { Quantity = 1, RuleConceptKey = "baseitem.chain-mail",
+            ArmorManufacturedSizeIndex = 1, ArmorFits = true, ArmorOrdinaryUnmodified = true };
+        var input = Assert.Single(NativeInventoryPresentation.CreateInput([armor]));
+        Assert.Equal(1, input.ArmorManufacturedSizeIndex);
+        var node = Result();
+        node["status"] = "partial";
+        node["carriedWeightPounds"] = null;
+        var item = node["items"]![0]!.AsObject();
+        item["definitionId"] = armor.RuleConceptKey;
+        item["equipmentCategory"] = "armor";
+        item["inventoryCategory"] = "armor";
+        item["equipmentTypeId"] = "equipment.armor.chain-mail";
+        item["status"] = "partial";
+        item["unitWeightPounds"] = null;
+        item["armorReferenceWeightPounds"] = 40;
+        var result = NativeInventoryPresentation.Read(node, [armor])!;
+        Assert.Equal("Unavailable", result.Carrying!.Carried!.Value);
+        var facts = Assert.Single(result.ItemOccurrences!).Facts!;
+        Assert.DoesNotContain(facts, f => f.Key == "weight");
+        Assert.Contains(facts, f => f.Key == "armor-reference-weight" && f.Value == "40 lb");
+    }
+
+    [Fact]
     public void ShieldPreviewUsesOnlyAnExactEquippedDeclaredOccurrence()
     {
         var shield = Item with { RuleConceptKey = "baseitem.heavy-shield", Quantity = 1,
