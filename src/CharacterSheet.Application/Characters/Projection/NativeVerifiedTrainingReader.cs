@@ -129,7 +129,7 @@ public static class NativeVerifiedTrainingReader
         IReadOnlyList<string> selectedOptions, CancellationToken cancellationToken,
         NativeInventoryPresentation.ArmorPreviewInput? armor = null,
         NativeSavedTrainingSnapshot? savedSources = null,
-        NativeClassDecisionPrimarySnapshot? sourcePrimary = null)
+        NativeClassDecisionPrimarySnapshot? sourcePrimary = null, string? projectedArmorHoldingId = null)
     {
         if (build.CharacterId != state.CharacterId || build.MutationRevision is not >= 0 ||
             state.MutationRevision != build.MutationRevision || originRevision < 1)
@@ -222,7 +222,7 @@ public static class NativeVerifiedTrainingReader
                 verifiedActions = projection["actionProjection"] as JsonObject;
                 verifiedSpellAccuracy = projection["ordinarySpellAccuracy"] as JsonObject;
             }
-            if (armor.HoldingId is not { } holdingId)
+            if ((projectedArmorHoldingId ?? armor.HoldingId) is not { } holdingId)
                 return composedSources && resolved["status"]?.GetValue<string>() == "no-armor" &&
                     resolved["holdingId"] is null
                     ? new(inputs, null, VerifiedActions: verifiedActions, VerifiedSpellAccuracy: verifiedSpellAccuracy)
