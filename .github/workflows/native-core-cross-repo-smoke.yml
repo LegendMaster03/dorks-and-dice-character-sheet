@@ -121,8 +121,8 @@ jobs:
       - name: Verify exact native class decision candidate
         if: github.head_ref == 'feature/core-defined-repertoire-candidates-20261202'
         run: test "$(git -C rules-core rev-parse HEAD)" = "d6d800f198d4f730423ad382b0d14aefccf69a8c"
-      - name: Published Bard progression through real signed Core plans and Sheet receipts
-        if: github.head_ref == 'feature/core-defined-repertoire-candidates-20261202' || github.head_ref == 'feature/generic-class-projection-20261203'
+      - name: Published Bard progression through native Core plans and Sheet receipts
+        if: github.head_ref == 'fix/consolidate-native-mechanics-20261207' || github.head_ref == 'feature/core-defined-repertoire-candidates-20261202' || github.head_ref == 'feature/generic-class-projection-20261203'
         run: >-
           dotnet run
           --project tests/NativeMagicExecutionProbe/NativeMagicExecutionProbe.csproj
@@ -132,14 +132,14 @@ jobs:
 
 
   exact-core-validation:
-    if: github.head_ref == 'feature/generic-class-projection-20261203'
+    if: github.head_ref == 'fix/consolidate-native-mechanics-20261207' || github.head_ref == 'feature/generic-class-projection-20261203'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           repository: LegendMaster03/dorks-and-dice-rules-core
-          ref: e248235c4abd1ee8e6d07c2ffa458d9159ec6d5d
+          ref: ${{ github.head_ref == 'fix/consolidate-native-mechanics-20261207' && '88e5c48a0406334c3f667fc5119f298b899f2fd6' || 'e248235c4abd1ee8e6d07c2ffa458d9159ec6d5d' }}
           persist-credentials: false
       - name: Verify exact Core checkout
         run: test "$(git rev-parse HEAD)" = "e248235c4abd1ee8e6d07c2ffa458d9159ec6d5d"
