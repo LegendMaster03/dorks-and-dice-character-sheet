@@ -77,17 +77,12 @@ internal static class NativeAutomaticClassDecisionProbe
             {
                 var invalidPrimary = new NativeCharacterRequest(catalog.RulesetId, catalog.Fingerprint,
                     new Dictionary<string, int> { ["charisma"] = 16 }, [new(badClass, 1, track)]);
-                var evidence = new NativeClassDecisionEvidence(SignedNativeClassDecisionAuthority.Purpose,
+                var evidence = new NativeClassDecisionRequest(
                     actor, character, 100, 1, catalog.RulesetId, catalog.Fingerprint,
-                    badClass, null, occurrence, 1, new Dictionary<string, string>(), invalidPrimary, [], now, now + 120);
-                var bytes = JsonSerializer.SerializeToUtf8Bytes(evidence, Wire);
-                var request = new NativeClassDecisionRequest(character, 100, 1, catalog.RulesetId,
-                    catalog.Fingerprint, badClass, null, occurrence, 1, new Dictionary<string, string>(),
-                    new(Convert.ToBase64String(bytes), Convert.ToHexString(HMACSHA256.HashData(signingKey, bytes))));
-                var verified = SignedNativeClassDecisionAuthority.VerifyEvidence(actor, request, catalog.RulesetId,
-                    catalog.Fingerprint, signingKey, now);
-                Check(verified is not null, "valid signature for invalid authored class");
-                var rejected = SignedNativeClassDecisionAuthority.Resolve(catalog, verified!, default);
+                    badClass, null, occurrence, 1, new Dictionary<string, string>(), invalidPrimary, []);
+                var verified = NativeClassDecisionPlanner.Validate(actor, evidence, catalog.RulesetId, catalog.Fingerprint);
+                Check(verified is not null, "valid input for invalid authored class");
+                var rejected = NativeClassDecisionPlanner.Resolve(catalog, verified!, default);
                 Check(rejected.Status != "resolved" && rejected.Plan is null,
                     "must not issue receipt for " + badClass);
                 if (badClass != "class.automatic-unknown-grant")
@@ -113,21 +108,15 @@ internal static class NativeAutomaticClassDecisionProbe
                 {
                     var history = NativeClassDecisionHistoryReader.Read(target, receipts, accepted);
                     Check(history is not null, "receipt history");
-                    var evidence = new NativeClassDecisionEvidence(SignedNativeClassDecisionAuthority.Purpose,
+                    var evidence = new NativeClassDecisionRequest(
                         actor, character, target.CharacterRevision, target.OriginRevision, catalog.RulesetId,
                         catalog.Fingerprint, classId, target.ExistingOccurrenceId, occurrence, target.TargetLevel,
                         target.Selections, primary, history!.Select(h => new NativeEarnedDecisionHistory(h.ClassLevel,
                             h.Decisions.Select(d => new NativeBardAcquisitionDecision(d.DecisionId, d.Outcome)).ToArray())).ToArray(),
-                        now, now + 120, target.Operation);
-                    var bytes = JsonSerializer.SerializeToUtf8Bytes(evidence, Wire);
-                    var request = new NativeClassDecisionRequest(character, target.CharacterRevision, target.OriginRevision,
-                        catalog.RulesetId, catalog.Fingerprint, classId, target.ExistingOccurrenceId, occurrence,
-                        target.TargetLevel, target.Selections, new(Convert.ToBase64String(bytes),
-                            Convert.ToHexString(HMACSHA256.HashData(signingKey, bytes))), target.Operation);
-                    var verified = SignedNativeClassDecisionAuthority.VerifyEvidence(actor, request, catalog.RulesetId,
-                        catalog.Fingerprint, signingKey, now);
-                    Check(verified is not null, "signed evidence");
-                    return SignedNativeClassDecisionAuthority.Resolve(catalog, verified!, default);
+                        target.Operation);
+                    var verified = NativeClassDecisionPlanner.Validate(actor, evidence, catalog.RulesetId, catalog.Fingerprint);
+                    Check(verified is not null, "valid owner decision context");
+                    return NativeClassDecisionPlanner.Resolve(catalog, verified!, default);
                 }
                 Check(Resolve(context with { Selections = new Dictionary<string, string> { ["forged"] = grantSource } })
                     .Status == "invalid-choice", "client choice rejected");
