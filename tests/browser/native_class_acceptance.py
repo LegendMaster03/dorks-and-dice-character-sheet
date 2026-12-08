@@ -139,7 +139,9 @@ def run_browser():
             # after its specialization milestone and after unrelated writes.
             qualified_item = None
             if specialization in ("slow-cooking", "fast-food"):
-                item_key = "baseitem.chain-mail" if specialization == "slow-cooking" else "baseitem.greataxe"
+                # Chain Mail is medium armor in the current catalog and Bard already trains it.
+                # Full Plate is heavy and isolates the Slow Cooking level-three grant.
+                item_key = "baseitem.plate-armor" if specialization == "slow-cooking" else "baseitem.greataxe"
                 inventory = request(page, label + "-item-add", api + "/state/inventory", "POST", {"conceptKey": item_key})
                 qualified_item = next(i["id"] for i in inventory["inventoryItemOccurrences"] if i["ruleConceptKey"] == item_key)
 
