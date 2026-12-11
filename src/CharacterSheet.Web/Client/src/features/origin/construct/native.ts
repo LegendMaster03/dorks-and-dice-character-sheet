@@ -7,8 +7,8 @@ import { decodeConfiguration, decodeConstructPreview, namedOption, record, integ
     type Configuration, type ConstructDraft, type ConstructPreview, type NamedOption } from "./model.js";
 
 type Fetcher = typeof fetch;
-export type ConstructCatalogKind = "construct-component" | "construct-material" | "origin-trait";
-export interface ConstructCatalogOption extends NamedOption { componentCategory: string | null }
+export type ConstructCatalogKind = "construct-component" | "construct-material" | "trait";
+export interface ConstructCatalogOption extends NamedOption { componentCategory: string | null; originFamily?: "biological" | "construct" }
 export interface ConstructCatalog {
     rulesetId: string; fingerprint: string; initialAllowance: number | null;
     components: readonly ConstructCatalogOption[]; materials: readonly NamedOption[]; traits: readonly NamedOption[];
@@ -41,7 +41,11 @@ export async function loadConstructOptions(environment: HostEnvironment, metadat
                 throw new Error("Invalid or duplicate native option.");
             if (role != null && (category !== "construct-component" || typeof role !== "string" || !role.trim() || role.length > 160))
                 throw new Error("Invalid native component category.");
-            seen.add(option.id); options.push({ ...option, componentCategory: typeof role === "string" ? role : null });
+            const family = record(raw).originFamily;
+            if (family != null && (category !== "trait" || (family !== "biological" && family !== "construct")))
+                throw new Error("Invalid native Origin family.");
+            seen.add(option.id); options.push({ ...option, componentCategory: typeof role === "string" ? role : null,
+                ...(family === "biological" || family === "construct" ? { originFamily: family } : {}) });
         }
         if (options.length > total || (!page.options.length && options.length < total))
             throw new Error("Incomplete native Construct catalog page.");
@@ -76,9 +80,10 @@ export async function loadConstructCatalog(environment: HostEnvironment, metadat
     const [components, materials, traits, initialAllowance] = await Promise.all([
         loadConstructOptions(environment, metadata, "construct-component", fetcher),
         loadConstructOptions(environment, metadata, "construct-material", fetcher),
-        loadConstructOptions(environment, metadata, "origin-trait", fetcher),
+        loadConstructOptions(environment, metadata, "trait", fetcher),
         loadConstructAllowance(environment, metadata, fetcher)]);
-    return { rulesetId: metadata.rulesetId, fingerprint: metadata.fingerprint, components, materials, traits, initialAllowance };
+    return { rulesetId: metadata.rulesetId, fingerprint: metadata.fingerprint, components, materials,
+        traits: traits.filter(trait => trait.originFamily !== undefined), initialAllowance };
 }
 export async function loadComponentConfiguration(environment: HostEnvironment, metadata: NativeRulesetMetadata,
     definitionId: string, fetcher: Fetcher = globalThis.fetch.bind(globalThis)): Promise<NativePreviewEnvelope<Configuration>> {

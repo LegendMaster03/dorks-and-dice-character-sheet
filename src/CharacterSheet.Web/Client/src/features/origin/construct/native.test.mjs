@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { loadConstructAllowance, loadConstructOptions } from "../../../../.test-dist/features/origin/construct/native.js";
+import { loadConstructAllowance, loadConstructOptions, loadConstructCatalog } from "../../../../.test-dist/features/origin/construct/native.js";
 
 const fingerprint = "a".repeat(64);
 const metadata = { contractVersion: 1, rulesetId: "first-party-001", fingerprint,
@@ -34,4 +34,23 @@ test("component identity browsing retains only native role metadata", async () =
     await assert.rejects(loadConstructOptions(env, metadata, "construct-component",
         respond({ ...envelope, category: "construct-component", total: 1, offset: 0,
             options: [{ id: "../working", name: "Unsafe", kind: "construct-component" }] })));
+});
+
+test("Construct catalog filters generalized trait options by authored Origin family after paging", async () => {
+    const catalog = await loadConstructCatalog(env, metadata, async url => {
+        if (url.includes("/origins/methods?"))
+            return new Response(JSON.stringify({ ...envelope, methods: [method] }));
+        const category = new URL(url, "https://example.test").searchParams.get("category");
+        const options = category === "trait" ? [
+            { id: "trait.low-light-vision", name: "Low-Light Vision", kind: "trait", originFamily: "biological" },
+            { id: "trait.construct.ordinary-optical-sight", name: "Optical Sight", kind: "trait", originFamily: "construct" },
+            { id: "trait.equipment.cleave", name: "Cleave", kind: "trait", originFamily: null }
+        ] : [];
+        return new Response(JSON.stringify({ ...envelope, category, total: options.length, offset: 0, options }));
+    });
+    assert.deepEqual(catalog.traits.map(x => x.id), ["trait.low-light-vision", "trait.construct.ordinary-optical-sight"]);
+    await assert.rejects(loadConstructOptions(env, metadata, "trait", respond({
+        ...envelope, category: "trait", total: 1, offset: 0, options: [
+            { id: "trait.bad", name: "Bad", kind: "trait", originFamily: "unknown" }
+        ] })));
 });
