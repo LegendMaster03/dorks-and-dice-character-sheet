@@ -37,17 +37,29 @@ test("component identity browsing retains only native role metadata", async () =
 });
 
 test("Construct catalog filters generalized trait options by authored Origin family after paging", async () => {
+    // Exercise the complete native catalog boundary, not a single-page fixture.
+    // An internal record must not appear in the Origin list or alter the next offset.
+    const allTraits = [
+        { id: "trait.low-light-vision", name: "Low-Light Vision", kind: "trait", originFamily: "biological" },
+        ...Array.from({ length: 99 }, (_, i) => ({
+            id: "trait.fixture.internal-" + i, name: "Internal " + i, kind: "trait", originFamily: null
+        })),
+        { id: "trait.construct.ordinary-optical-sight", name: "Optical Sight", kind: "trait", originFamily: "construct" },
+        { id: "trait.equipment.cleave", name: "Cleave", kind: "trait", originFamily: null }
+    ];
+    const traitOffsets = [];
     const catalog = await loadConstructCatalog(env, metadata, async url => {
         if (url.includes("/origins/methods?"))
             return new Response(JSON.stringify({ ...envelope, methods: [method] }));
-        const category = new URL(url, "https://example.test").searchParams.get("category");
-        const options = category === "trait" ? [
-            { id: "trait.low-light-vision", name: "Low-Light Vision", kind: "trait", originFamily: "biological" },
-            { id: "trait.construct.ordinary-optical-sight", name: "Optical Sight", kind: "trait", originFamily: "construct" },
-            { id: "trait.equipment.cleave", name: "Cleave", kind: "trait", originFamily: null }
-        ] : [];
-        return new Response(JSON.stringify({ ...envelope, category, total: options.length, offset: 0, options }));
+        const query = new URL(url, "https://example.test").searchParams;
+        const category = query.get("category");
+        const offset = Number(query.get("offset")), limit = Number(query.get("limit"));
+        const options = category === "trait" ? allTraits : [];
+        if (category === "trait") traitOffsets.push(offset);
+        return new Response(JSON.stringify({ ...envelope, category, total: options.length, offset,
+            options: options.slice(offset, offset + limit) }));
     });
+    assert.deepEqual(traitOffsets, [0, 100]);
     assert.deepEqual(catalog.traits.map(x => x.id), ["trait.low-light-vision", "trait.construct.ordinary-optical-sight"]);
     await assert.rejects(loadConstructOptions(env, metadata, "trait", respond({
         ...envelope, category: "trait", total: 1, offset: 0, options: [
