@@ -464,6 +464,41 @@ public sealed class NativeCharacterPresentationBridgeTests
         Assert.Equal(0, result.Mechanics.Competencies!.Entries.First(e => e.Key == "competency.alchemy").EffectiveValue);
     }
 
+    [Theory]
+    [InlineData("resolved")]
+    [InlineData("provisional")]
+    [InlineData("unsupported")]
+    public async Task AbilityImprovementPresentationUsesCoreAllocationEvidence(string allocationState)
+    {
+        var gateway = new FixtureGateway { AbilityAllocationState = allocationState };
+        var entry = new CharacterAdvancementEntryView(
+            Guid.NewGuid(), 0, "class", "class.warlock", null, Now, Now, 4);
+        var build = Build(entry) with
+        {
+            BaseAbilityScoreInputs = [
+                new BaseAbilityScoreInputView(Guid.NewGuid(), "strength", 14, Now, Now)
+            ]
+        };
+        var result = await NativeCharacterPresentationBridge.ProjectAsync(
+            gateway, build, null, CancellationToken.None);
+        Assert.NotNull(result.Mechanics);
+        if (allocationState == "unsupported")
+        {
+            Assert.Null(result.Mechanics.AbilityValues);
+            Assert.Contains("unverified-authority:class-ability-allocation", result.Diagnostics!);
+        }
+        else
+        {
+            Assert.Equal(14, Assert.Single(result.Mechanics.AbilityValues!).EffectiveValue);
+            Assert.DoesNotContain("unverified-authority:class-ability-allocation", result.Diagnostics!);
+            if (allocationState == "provisional")
+                Assert.Contains("provisional:class-ability-allocation", result.Diagnostics!);
+            else
+                Assert.DoesNotContain("provisional:class-ability-allocation", result.Diagnostics!);
+        }
+        Assert.Equal(2, Assert.Single(result.Mechanics.Training!).EffectiveValue);
+    }
+
     [Fact]
     public async Task InvalidHitPointHistoryKeepsCurrentHitPointsAndIndependentClassValues()
     {
@@ -1089,6 +1124,7 @@ public sealed class NativeCharacterPresentationBridgeTests
         public bool LastCompetencyAllocatedProficiency { get; private set; }
         public JsonElement LastCompetencyGrants { get; private set; }
         public bool IncludeGrantedFeatures { get; init; }
+        public string? AbilityAllocationState { get; init; }
         public bool IncludeConditionValueIsolation { get; init; } = true;
         public int Calls { get; private set; }
         public bool ReturnClass { get; init; } = true;
@@ -1280,6 +1316,25 @@ public sealed class NativeCharacterPresentationBridgeTests
                         : JsonSerializer.Serialize(new {
                             status = "resolved", value = (int?)walk
                         }));
+            if (AbilityAllocationState is string allocation)
+            {
+                // The identity is present for both allocated and unallocated
+                // choices. The issue and value status, not its spelling, govern.
+                projection["featureIds"] = JsonNode.Parse("""["class-feature.warlock.ability-score-improvement"]""");
+                if (allocation != "resolved")
+                {
+                    projection["issues"]!.AsArray().Add(new JsonObject
+                    {
+                        ["code"] = "ability-improvement-allocation-unresolved"
+                    });
+                    foreach (var key in new[] { "ability.strength.score", "ability.strength.modifier", "skill.arcana.total" })
+                    {
+                        projection["values"]![key]!["status"] = allocation;
+                        if (allocation == "unsupported")
+                            projection["values"]![key]!["value"] = null;
+                    }
+                }
+            }
             if (IncludeGrantedFeatures)
             {
                 projection["featureIds"] = JsonNode.Parse("""["class-feature.warlock.pact-magic"]""");
