@@ -221,7 +221,9 @@ public sealed class CharacterOriginMixedActivationService(
             rulesetId = draft.RulesetId,
             fingerprint,
             intrinsics,
-            vision
+            vision,
+            traitPresentation = evaluated.RootElement.TryGetProperty("traitPresentation", out var traitView) &&
+                traitView.ValueKind == JsonValueKind.Object ? traitView : (JsonElement?)null
         }, WireJson);
 
         // The immutable audit and authoritative profile enter PostgreSQL in

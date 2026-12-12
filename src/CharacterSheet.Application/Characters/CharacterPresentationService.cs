@@ -141,7 +141,10 @@ public sealed class CharacterPresentationService(
                     else
                     {
                         using var stored = JsonDocument.Parse(saved.ProfileJson);
-                        establishedOriginFeatures = EstablishedOriginFeatureReader.Read(stored.RootElement);
+                        using var mixedProjectionDocument = JsonDocument.Parse(saved.EvaluatedProjectionJson);
+                        var traitPresentation = mixedProjectionDocument.RootElement.TryGetProperty("traitPresentation", out var traitView) &&
+                            traitView.ValueKind == JsonValueKind.Object ? traitView : (JsonElement?)null;
+                        establishedOriginFeatures = EstablishedOriginFeatureReader.Read(stored.RootElement, traitPresentation);
                         establishedOriginFingerprint = verifiedOrigin.Fingerprint;
                     }
                 }
@@ -164,7 +167,7 @@ public sealed class CharacterPresentationService(
                 {
                     if (reviewed.VerifiedInitialProfile is { } established)
                     {
-                        establishedOriginFeatures = EstablishedOriginFeatureReader.Read(established);
+                        establishedOriginFeatures = EstablishedOriginFeatureReader.Read(established, reviewed.EvaluatedTraitPresentation);
                         establishedOriginFingerprint = reviewed.Review.LatestNativeFingerprint;
                     }
                     var scalars = VerifiedOriginIntrinsicReader.Read(

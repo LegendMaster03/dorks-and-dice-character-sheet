@@ -56,16 +56,7 @@ public static class VerifiedOriginVisionReader
                 identity.ValueKind != JsonValueKind.Object ||
                 !identity.TryGetProperty("kind", out var kind) ||
                 !EnumIs(kind, "Trait", 1) ||
-                // Core's 20261121 biological-gene migration renamed the
-                // shared trait to trait.low-light-vision. Accept that exact
-                // ID and both historical IDs; all provenance and payload
-                // checks remain mandatory for every representation.
-                (!StringIs(identity, "mechanicalDefinitionId",
-                    "trait.low-light-vision") &&
-                 !StringIs(identity, "mechanicalDefinitionId",
-                    "trait.shared.low-light-vision") &&
-                 !StringIs(identity, "mechanicalDefinitionId",
-                    sourceId + "#trait:low-light-vision")) ||
+                !StringIs(identity, "mechanicalDefinitionId", "trait.low-light-vision") ||
                 !identity.TryGetProperty("occurrence", out var occurrence) ||
                 occurrence.ValueKind != JsonValueKind.Object ||
                 !StringIs(occurrence, "occurrencePath", path!) ||

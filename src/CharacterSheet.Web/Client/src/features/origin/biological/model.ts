@@ -1,3 +1,4 @@
+import { authoredDescription, offerDescriptions, manifestedDescriptions } from "../trait-description.js";
 /** Biological draft operations and read-only native evaluation adapters.
  * No candidate, grant, price, or authority is synthesized here. */
 import type { NativeOriginDraftProposal, NativeOriginDraftChoice } from "../origin-api.js";
@@ -88,6 +89,7 @@ export interface Offer {
     eligibility: string | number;
     explanation: string;
     value: unknown;
+    description?: string;
     parameters: unknown;
     requirements: readonly RecordValue[];
     unresolvedEvidence: readonly string[];
@@ -185,14 +187,15 @@ export function evaluateBiological(proposal: BiologicalProposal, envelope: unkno
         presentation: record(group.presentation) && typeof group.presentation.name === "string" &&
             group.presentation.name.length <= 160 ? {
                 name: group.presentation.name,
-                description: typeof group.presentation.description === "string" && group.presentation.description.length <= 4000 ? group.presentation.description : undefined,
+                description: authoredDescription(group.presentation.description),
                 category: typeof group.presentation.category === "string" && group.presentation.category.length <= 160 ? group.presentation.category : undefined,
                 recombinableParameters: Array.isArray(group.presentation.recombinableParameters) &&
                     group.presentation.recombinableParameters.length <= 32 &&
                     group.presentation.recombinableParameters.every(k => typeof k === "string" && k.length > 0 && k.length <= 160) ?
                     [...new Set(strings(group.presentation.recombinableParameters))] : []
             } : undefined,
-        expressions: records(group.expressions),
+        expressions: records(group.expressions).map(grant => ({...grant,
+            nativeDescription: manifestedDescriptions(envelope.traitPresentation, grant, "underlying")})),
         offers: records(group.offers).flatMap(item => {
             const c = item.candidate;
             if (!record(c) || !record(c.identity) || !record(c.identity.occurrence) ||
@@ -210,6 +213,7 @@ export function evaluateBiological(proposal: BiologicalProposal, envelope: unkno
                 occurrence: text(c.identity.occurrence.occurrencePath), kind: String(group.kind),
                 characteristicId: text(group.characteristicId), eligibility: typeof c.selectionBasis.eligibility === "number" ? c.selectionBasis.eligibility : text(c.selectionBasis.eligibility),
                 explanation: text(c.selectionBasis.explanation), value: c.offeredValue, parameters: c.offeredParameters,
+                description: offerDescriptions(envelope.traitPresentation, c.id, c.identity.mechanicalDefinitionId, c.offeredValue),
                 requirements: records(c.requiredChoices), unresolvedEvidence: strings(c.unresolvedEvidence),
                 expressionIds, state, inherited, requestedExpression }];
         })

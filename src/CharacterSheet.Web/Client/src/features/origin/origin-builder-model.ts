@@ -1,3 +1,4 @@
+import { offerDescriptions, manifestedDescriptions } from "./trait-description.js";
 /**
  * Pure Origin draft operations. These only describe player selections;
  * Rules Core must adjudicate every resulting proposal.
@@ -409,22 +410,24 @@ export function originPreviewCandidates(
                 basis.eligibility : -1] ??
             (typeof basis.eligibility === "string" ? basis.eligibility : "Unreviewed");
         const selection = selected.get(raw.id);
+        const manifested = Array.isArray(underlying?.inherentGrants) ? underlying.inherentGrants.filter(g =>
+            isRecord(g) && isRecord(g.identity) && g.identity.mechanicalDefinitionId === identity.mechanicalDefinitionId &&
+            Array.isArray(g.sourceCandidateIds) && g.sourceCandidateIds.includes(raw.id)) : [];
         result.push({
             id: raw.id,
             contributorId,
             sourceId,
             occurrencePath: path,
-            characteristic: [identity.mechanicalDefinitionId, identity.traitConceptId,
-                identity.intrinsicSlotId].find(x => typeof x === "string") as string ??
+            characteristic: [identity.mechanicalDefinitionId, identity.intrinsicSlotId].find(x => typeof x === "string") as string ??
                 (typeof occurrence.occurrencePath === "string" ?
                     occurrence.occurrencePath : raw.id),
             displayName: isRecord(raw.offeredValue) &&
                 typeof raw.offeredValue.name === "string"
                 ? raw.offeredValue.name : (typeof identity.mechanicalDefinitionId === "string"
                     ? identity.mechanicalDefinitionId : raw.id),
-            description: isRecord(raw.offeredValue) &&
-                typeof raw.offeredValue.description === "string"
-                ? raw.offeredValue.description : null,
+            description: (manifested.length === 1
+                ? manifestedDescriptions(preview.traitPresentation, manifested[0], "underlying")
+                : offerDescriptions(preview.traitPresentation, raw.id, identity.mechanicalDefinitionId, raw.offeredValue)) ?? null,
             kind, eligibility,
             explanation: typeof basis.explanation === "string" ?
                 basis.explanation : null,

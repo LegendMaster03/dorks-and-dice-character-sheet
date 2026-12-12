@@ -16,7 +16,7 @@ public sealed class VerifiedOriginVisionReaderTests
                 "description":"Dim Light appears Bright.","rule":"rule.low-light-vision"
               },
               "identity":{"kind":1,
-                "mechanicalDefinitionId":"species.orc#trait:low-light-vision",
+                "mechanicalDefinitionId":"trait.low-light-vision",
                 "occurrence":{"source":{"kind":0,"id":"species.orc"},
                               "occurrencePath":"/traits/0"}}
             }]
@@ -28,7 +28,7 @@ public sealed class VerifiedOriginVisionReaderTests
                 "description":"Dim Light appears Bright.","rule":"rule.low-light-vision"
               },
               "identity":{"kind":1,
-                "mechanicalDefinitionId":"species.orc#trait:low-light-vision",
+                "mechanicalDefinitionId":"trait.low-light-vision",
                 "occurrence":{"source":{"kind":0,"id":"species.orc"},
                               "occurrencePath":"/traits/0"}}
             }]
@@ -66,22 +66,20 @@ public sealed class VerifiedOriginVisionReaderTests
     }
 
     [Theory]
-    [InlineData("trait.low-light-vision")]
     [InlineData("trait.shared.low-light-vision")]
-    public void CanonicalSharedTraitIdMatchesExactNativeGrantAndDoesNotAllowOtherDefinitions(string canonicalId)
+    [InlineData("species.orc#trait:low-light-vision")]
+    [InlineData("trait.other.low-light-vision")]
+    public void HistoricalAndMismatchedDefinitionIdsCannotCertifyCurrentVision(string definitionId)
     {
-        var canonical = Profile.Replace(
-            "species.orc#trait:low-light-vision",
-            canonicalId, StringComparison.Ordinal);
-        var view = Assert.IsType<VerifiedOriginLowLightVision>(
-            Read(stored: canonical));
-        Assert.Equal("species.orc", view.SourceId);
-        Assert.Equal("grant:vision", view.GrantId);
-
-        var mismatched = canonical.Replace(
-            canonicalId,
-            "trait.other.low-light-vision", StringComparison.Ordinal);
+        var mismatched = Profile.Replace(
+            "trait.low-light-vision", definitionId, StringComparison.Ordinal);
         Assert.Null(Read(stored: mismatched));
+    }
+
+    [Fact]
+    public void CanonicalDefinitionStillRequiresExactSourceAndPayload()
+    {
+        var canonical = Profile;
 
         var forgedSource = JsonNode.Parse(canonical)!;
         foreach (var state in new[] { "underlying", "current" })

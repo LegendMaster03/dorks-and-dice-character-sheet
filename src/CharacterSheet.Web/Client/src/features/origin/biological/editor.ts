@@ -1,3 +1,4 @@
+import { authoredDescription } from "../trait-description.js";
 /** Method-specific workspace. The shared controller owns navigation, canonical
  * draft writes, revision conflicts, and authorization; this editor owns no grants. */
 import { createButton, createElement, createSectionCard } from "../../../ui/components.js";
@@ -41,7 +42,7 @@ function valueText(value: unknown, depth = 0): string {
     if (typeof value === "number" || typeof value === "boolean") return String(value);
     if (Array.isArray(value)) return value.map(v => valueText(v, depth + 1)).filter(Boolean).join(", ");
     if (!record(value)) return "";
-    return Object.entries(value).filter(([k]) => !["id", "source", "occurrence", "authorization"].includes(k))
+    return Object.entries(value).filter(([k]) => !["id", "source", "occurrence", "authorization", "description", "nativeDescription"].includes(k))
         .map(([k,v]) => { const label = valueText(v, depth + 1); return label ? human(k) + ": " + label : ""; })
         .filter(Boolean).join("; ");
 }
@@ -147,6 +148,7 @@ function renderOffer(context: BiologicalEditorContext, proposal: BiologicalPropo
         [authored.spell, authored.level == null ? null : "Level " + authored.level]
             .filter(v => typeof v === "string").join(" · ") : valueText(offer.value));
     if (summary) card.append(createElement("p", undefined, summary));
+    if (offer.description) card.append(createElement("p", undefined, offer.description));
     const evidence = createElement("details");
     evidence.append(createElement("summary", undefined, "Source configuration and requirements"),
         renderFacts([
@@ -361,8 +363,8 @@ function renderCharacteristics(context: BiologicalEditorContext, proposal: Biolo
             detail.addEventListener("toggle", () => {
                 if (!term && detail.isConnected) browser?.expanded.set(key, detail.open);
             });
-            const description = group.presentation?.description ?? context.characteristicDescription?.(group.id) ??
-                (record(authored) && typeof authored.description === "string" ? authored.description : undefined);
+            const description = group.presentation?.description ?? authoredDescription(context.characteristicDescription?.(group.id)) ??
+                (record(authored) ? authoredDescription(authored.description) : undefined);
             if (description) detail.append(createElement("p", undefined, description));
             for (const charge of groupAllocationCharges(evaluation, group))
                 detail.append(createElement("p", "dd-biological-charge", "Evaluated charge: " + charge.load +
@@ -374,6 +376,7 @@ function renderCharacteristics(context: BiologicalEditorContext, proposal: Biolo
                 const effects = createElement("details");
                 effects.append(createElement("summary", undefined, "Evaluated consequences — preview only"));
                 for (const grant of group.expressions) {
+                    if (typeof grant.nativeDescription === "string") effects.append(createElement("p", undefined, grant.nativeDescription));
                     effects.append(createElement("p", undefined, valueText(grant.parameters) || valueText(grant.effectiveValue) ||
                         "Native effective characteristic"));
                     if (record(grant.parameterSources)) effects.append(renderFacts(Object.entries(grant.parameterSources).map(([key, id]) => {

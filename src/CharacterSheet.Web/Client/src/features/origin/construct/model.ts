@@ -1,3 +1,4 @@
+import { offerDescriptions } from "../trait-description.js";
 import type { AllocationView, ValidationIssue } from "../../guided/contracts.js";
 import type { NativeOriginDraftProposal, NativeOriginDraftManifestation } from "../origin-api.js";
 
@@ -198,7 +199,7 @@ export interface AssemblyResult {
 }
 export interface Candidate {
     id: string; kind: "Intrinsic" | "Trait" | "Other"; labelId: string;
-    offeredValue: unknown; unresolvedEvidence: string[];
+    offeredValue: unknown; description?: string; unresolvedEvidence: string[];
     sourceDefinitionId: string; occurrencePath: string;
     eligibility: "Unreviewed" | "Eligible" | "Restricted" | "Unresolved" | "DmAuthorized";
     eligibilityExplanation: string | null;
@@ -348,26 +349,26 @@ export function decodeAssembly(v: unknown): AssemblyResult {
                 operational: bool(t.operational), protectedRegionId: optional(t.protectedRegionId, str) };
         })) ?? [] };
 }
-function candidate(v: unknown): Candidate {
+function candidate(v: unknown, traitPresentation: unknown): Candidate {
     const r = record(v), identity = record(r.identity), basis = record(r.selectionBasis);
     const occurrence = record(identity.occurrence), source = record(occurrence.source);
     return { id: str(r.id), kind: enumValue(identity.kind, ["Intrinsic", "Trait", "Other"] as const),
         sourceDefinitionId: str(source.id), occurrencePath: str(occurrence.occurrencePath),
         eligibility: enumValue(basis.eligibility, ["Unreviewed", "Eligible", "Restricted", "Unresolved", "DmAuthorized"] as const),
         eligibilityExplanation: optional(basis.explanation, str),
-        labelId: str(identity.intrinsicSlotId ?? identity.mechanicalDefinitionId ?? identity.traitConceptId),
-        offeredValue: r.offeredValue, unresolvedEvidence: optional(r.unresolvedEvidence, strings) ?? [],
+        labelId: str(identity.intrinsicSlotId ?? identity.mechanicalDefinitionId),
+        offeredValue: r.offeredValue, description: offerDescriptions(traitPresentation, r.id, identity.mechanicalDefinitionId, r.offeredValue), unresolvedEvidence: optional(r.unresolvedEvidence, strings) ?? [],
         requiredChoices: optional(r.requiredChoices, x => list(x, raw => {
             const t = record(raw); return { id: str(t.id), minimum: nonnegative(t.minimum), maximum: nonnegative(t.maximum),
                 finiteOptions: optional(t.finiteOptions, strings), optionCatalogId: optional(t.optionCatalogId, str),
                 parameterKey: optional(t.parameterKey, str) };
         })) ?? [] };
 }
-export function decodeConstructPreview(raw: unknown, movement: unknown): ConstructPreview {
+export function decodeConstructPreview(raw: unknown, movement: unknown, traitPresentation?: unknown): ConstructPreview {
     const r = record(raw), origin = record(r.origin), proposal = record(origin.evaluatedProposal);
     return { assembly: decodeAssembly(r.assembly),
         origin: { status: status(origin.status), issues: list(origin.issues, issue),
-            candidates: list(proposal.candidates, candidate) },
+            candidates: list(proposal.candidates, v => candidate(v, traitPresentation)) },
         movement: optional(movement, x => { const t = record(x);
             if (t.previewOnly !== true) throw new Error("Movement is not a native preview.");
             return {

@@ -7,8 +7,8 @@ import { decodeConfiguration, decodeConstructPreview, namedOption, record, integ
     type Configuration, type ConstructDraft, type ConstructPreview, type NamedOption } from "./model.js";
 
 type Fetcher = typeof fetch;
-export type ConstructCatalogKind = "construct-component" | "construct-material" | "origin-trait";
-export interface ConstructCatalogOption extends NamedOption { componentCategory: string | null }
+export type ConstructCatalogKind = "construct-component" | "construct-material" | "trait";
+export interface ConstructCatalogOption extends NamedOption { componentCategory: string | null; characteristicFamilies: readonly ("biological" | "construct")[] }
 export interface ConstructCatalog {
     rulesetId: string; fingerprint: string; initialAllowance: number | null;
     components: readonly ConstructCatalogOption[]; materials: readonly NamedOption[]; traits: readonly NamedOption[];
@@ -41,7 +41,12 @@ export async function loadConstructOptions(environment: HostEnvironment, metadat
                 throw new Error("Invalid or duplicate native option.");
             if (role != null && (category !== "construct-component" || typeof role !== "string" || !role.trim() || role.length > 160))
                 throw new Error("Invalid native component category.");
-            seen.add(option.id); options.push({ ...option, componentCategory: typeof role === "string" ? role : null });
+            const families = record(raw).characteristicFamilies;
+            if (!Array.isArray(families) || families.some(f => f !== "biological" && f !== "construct") ||
+                new Set(families).size !== families.length || (category !== "trait" && families.length !== 0))
+                throw new Error("Invalid native Origin usage families.");
+            seen.add(option.id); options.push({ ...option, componentCategory: typeof role === "string" ? role : null,
+                characteristicFamilies: families as ("biological" | "construct")[] });
         }
         if (options.length > total || (!page.options.length && options.length < total))
             throw new Error("Incomplete native Construct catalog page.");
@@ -76,9 +81,10 @@ export async function loadConstructCatalog(environment: HostEnvironment, metadat
     const [components, materials, traits, initialAllowance] = await Promise.all([
         loadConstructOptions(environment, metadata, "construct-component", fetcher),
         loadConstructOptions(environment, metadata, "construct-material", fetcher),
-        loadConstructOptions(environment, metadata, "origin-trait", fetcher),
+        loadConstructOptions(environment, metadata, "trait", fetcher),
         loadConstructAllowance(environment, metadata, fetcher)]);
-    return { rulesetId: metadata.rulesetId, fingerprint: metadata.fingerprint, components, materials, traits, initialAllowance };
+    return { rulesetId: metadata.rulesetId, fingerprint: metadata.fingerprint, components, materials,
+        traits: traits.filter(trait => trait.characteristicFamilies.length > 0), initialAllowance };
 }
 export async function loadComponentConfiguration(environment: HostEnvironment, metadata: NativeRulesetMetadata,
     definitionId: string, fetcher: Fetcher = globalThis.fetch.bind(globalThis)): Promise<NativePreviewEnvelope<Configuration>> {
@@ -96,7 +102,7 @@ export function decodeSavedConstructPreview(raw: unknown, metadata: NativeRulese
         envelope.rulesetId !== metadata.rulesetId || envelope.fingerprint !== metadata.fingerprint)
         throw new Error("Invalid or stale saved Construct evaluation.");
     return { contractVersion: 1, previewOnly: true, rulesetId: metadata.rulesetId,
-        fingerprint: metadata.fingerprint, result: decodeConstructPreview(envelope.result, envelope.movementModes) };
+        fingerprint: metadata.fingerprint, result: decodeConstructPreview(envelope.result, envelope.movementModes, envelope.traitPresentation) };
 }
 /** Stateless and initial-only. The native preview receives raw player choices,
  * not evaluated candidates, a profile, an operating session, or authority. */
@@ -110,5 +116,5 @@ export async function evaluateConstructDraft(environment: HostEnvironment, metad
     // contract expects the numeric Custom value for a native preview.
     const envelope = await previewNativeConstruct(environment, metadata, { ...proposal, intent: 2 }, assembly, fetcher);
     return { contractVersion: 1, rulesetId: envelope.rulesetId, fingerprint: envelope.fingerprint,
-        previewOnly: true, result: decodeConstructPreview(envelope.result, envelope.movementModes) };
+        previewOnly: true, result: decodeConstructPreview(envelope.result, envelope.movementModes, envelope.traitPresentation) };
 }

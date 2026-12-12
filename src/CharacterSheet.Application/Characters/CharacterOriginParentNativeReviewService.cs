@@ -66,7 +66,8 @@ public sealed record CharacterOriginParentNativeReviewResult(
     [property: JsonIgnore] JsonElement? EvaluatedInnateSpells = null,
     [property: JsonIgnore] JsonElement? EvaluatedSkillProficiencies = null,
     [property: JsonIgnore] JsonElement? EvaluatedPassiveEntitlements = null,
-    [property: JsonIgnore] JsonElement? EvaluatedHitPointContribution = null);
+    [property: JsonIgnore] JsonElement? EvaluatedHitPointContribution = null,
+    [property: JsonIgnore] JsonElement? EvaluatedTraitPresentation = null);
 
 public sealed class CharacterOriginParentNativeReviewService(
     CharacterOriginParentSnapshotService snapshots,
@@ -209,6 +210,8 @@ public sealed class CharacterOriginParentNativeReviewService(
                 passiveView.ValueKind == JsonValueKind.Object ? passiveView.Clone() : (JsonElement?)null;
             var hitPointContribution = response.RootElement.TryGetProperty("originHitPointContribution", out var hpView)
                 ? hpView.Clone() : (JsonElement?)null;
+            var traitPresentation = response.RootElement.TryGetProperty("traitPresentation", out var traitView) &&
+                traitView.ValueKind == JsonValueKind.Object ? traitView.Clone() : (JsonElement?)null;
             var evidence = new CharacterOriginParentInitialEvidence(
                 saved.Fingerprint, saved.UpdatedAt, revision, draft.ProposalJson,
                 draft.Fingerprint, draft.UpdatedAt,
@@ -216,7 +219,7 @@ public sealed class CharacterOriginParentNativeReviewService(
             return new(CharacterOriginParentNativeReviewStatus.Ready,
                 new(parentCharacterId, saved.RulesetId, saved.Revision,
                     latestFingerprint!, proposalId!), intrinsics, vision,
-                verifiedProfile, evidence, coverage, innateSpells, skillProficiencies, passiveEntitlements, hitPointContribution);
+                verifiedProfile, evidence, coverage, innateSpells, skillProficiencies, passiveEntitlements, hitPointContribution, traitPresentation);
         }
         catch (JsonException)
         {

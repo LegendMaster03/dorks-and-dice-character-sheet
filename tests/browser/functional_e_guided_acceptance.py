@@ -90,13 +90,34 @@ def run_browser():
                    prefix + "invocation.1": "invocation.eldritch-mind"}
         configure = {"classAdvancementEntryId": entry_id, "classConceptKey": "class.warlock",
                      "configureCurrentLevel": True, "expectedClassLevel": 1, "selectedOptions": choices}
+        # Earn the starting level through the same public training and Hit Die
+        # contracts used by native_class_acceptance.py. Do not bypass receipts.
+        request(page, "infernal-initial-hp", infernal_api + "/state/hit-point-gains/" + entry_id + "/1",
+                "PUT", {"hitDieValue": 8})
+        life = request(page, "infernal-life-draft", infernal_api + "/life-experiences/draft")
+        request(page, "infernal-life-save", infernal_api + "/life-experiences/draft", "PUT", {
+            "expectedRevision": life["revision"], "rulesetId": catalog["rulesetId"], "fingerprint": fingerprint,
+            "proposal": {"upbringingId": "upbringing.giant-foundling", "backgroundId": "background.sage",
+                         "selections": {}, "startingItemIds": {}}})
+        for attempt in range(20):
+            mechanics = request(page, "infernal-training-preview-" + str(attempt), infernal_api + "/presentation")["mechanics"]
+            training = mechanics.get("ruleChoices", []) or []
+            pending = [c for c in training if c["kind"] in ("class-skill-proficiency", "skill-duplicate-replacement",
+                                                            "class-equipment-proficiency", "equipment-duplicate-replacement")
+                       and c["state"] != "resolved"]
+            if not pending:
+                break
+            choice = pending[0]
+            used = {c.get("selectedValue") for c in training if c["groupKey"] == choice["groupKey"]}
+            eligible = [o for o in choice["options"] if o["value"] not in used]
+            assert eligible, choice
+            request(page, "infernal-training-select-" + str(attempt), infernal_api + "/state/rules-inputs", "PUT",
+                    {"kind": "choice", "key": choice["choiceKey"], "textValue": eligible[0]["value"]})
+        else:
+            raise AssertionError("Unresolved Infernal starting training")
         plan = request(page, "infernal-configure-preview", infernal_api + "/advancement/preview", "POST", configure)
         assert plan["canApply"], plan
         request(page, "infernal-configure-apply", infernal_api + "/advancement/apply", "POST", configure)
-        for index, skill in enumerate(("skill.arcana", "skill.religion"), 1):
-            request(page, "infernal-class-skill-" + skill, infernal_api + "/state/rules-inputs", "PUT",
-                    {"kind": "choice", "key": "native-class-skill." + entry_id + ":" + str(index),
-                     "textValue": skill}, 200)
         assert request(page, "infernal-before-initialize", ledger_url)["ledger"] is None
         applied = request(page, "infernal-initialize", ledger_url, "POST",
                           {"action": "initialize", "grantId": None, "expectedRevision": None})
@@ -500,26 +521,47 @@ def run_browser():
             return {v["key"]: v["effectiveValue"] for v in presentation(label)["defenses"]["values"]}
 
         before = armor("medium-unarmored")
-        assert before == {"ac.normal": 12, "ac.touch": 12,
+        assert before == {"ac.base": 10, "ac.normal": 12, "ac.touch": 12,
                           "ac.flat-footed": 10, "ac.touch-flat-footed": 10}, before
-        request(page, "declared-armor", char_api + "/state/rules-inputs", "PUT",
-                {"kind": "integerFact", "key": "native-defense.armor", "integerValue": 2}, 200)
-        after = armor("declared-armor-projection")
-        assert after == {"ac.normal": 14, "ac.touch": 12,
+        # Ordinary armor and shields are actual inventory occurrences, not
+        # manually supplied AC contribution facts. Use the established owner
+        # inventory contract, preserving the exact defense-profile assertions.
+        armor_inventory = char_api + "/state/inventory"
+
+        def add_defense_item(key):
+            state = request(page, "defense-add-" + key, armor_inventory, "POST", {"conceptKey": key})
+            return next(item["id"] for item in state["inventoryItemOccurrences"] if item["ruleConceptKey"] == key)
+
+        def equip_defense_item(item_id, label, manufactured_size=False, usable_shield=None):
+            body = {"quantity": 1, "isCarried": True, "isEquipped": True,
+                    "isAttuned": False, "containerOccurrenceId": None}
+            if manufactured_size:
+                body["armorManufacturedSizeIndex"] = 0
+            if usable_shield is not None:
+                body["shieldUsableOrdinaryUnmodified"] = usable_shield
+            request(page, label, armor_inventory + "/" + item_id, "PUT", body)
+
+        leather = add_defense_item("baseitem.leather-armor")
+        equip_defense_item(leather, "equip-leather", manufactured_size=True)
+        # Intrinsic Base AC is independent of ordinary worn equipment contributions.
+        after = armor("ordinary-armor-projection")
+        assert after == {"ac.base": 10, "ac.normal": 14, "ac.touch": 12,
                          "ac.flat-footed": 12, "ac.touch-flat-footed": 10}, after
-        request(page, "declared-shield", char_api + "/state/rules-inputs", "PUT",
-                {"kind": "integerFact", "key": "native-defense.shield", "integerValue": 1})
-        shielded = armor("declared-armor-and-shield-projection")
-        assert shielded == {"ac.normal": 15, "ac.touch": 12,
+        buckler = add_defense_item("baseitem.buckler")
+        equip_defense_item(buckler, "equip-buckler")
+        # Equipping alone is not a declaration of ordinary usable shield state.
+        assert armor("undeclared-shield-projection") == {
+            "ac.base": 10, "ac.touch": 12, "ac.touch-flat-footed": 10}
+        equip_defense_item(buckler, "declare-usable-ordinary-buckler", usable_shield=True)
+        shielded = armor("ordinary-armor-and-shield-projection")
+        assert shielded == {"ac.base": 10, "ac.normal": 15, "ac.touch": 12,
                             "ac.flat-footed": 13, "ac.touch-flat-footed": 10}, shielded
         assert all(not x["label"].endswith(" (baseline)") for x in presentation("ordinary-defense-labels")["defenses"]["values"])
-        request(page, "remove-shield", char_api + "/state/rules-inputs/integerFact?" +
-                urlencode({"key": "native-defense.shield"}), "DELETE")
+        request(page, "remove-shield", armor_inventory + "/" + buckler, "DELETE")
         assert armor("shield-removed") == after
-        request(page, "remove-armor", char_api + "/state/rules-inputs/integerFact?" +
-                urlencode({"key": "native-defense.armor"}), "DELETE")
+        request(page, "remove-armor", armor_inventory + "/" + leather, "DELETE")
         assert armor("armor-removed") == before
-        event("native-unarmored-and-manual-defense", True)
+        event("native-unarmored-and-inventory-defense", True)
 
         request(page, "cooking-task-ability", char_api + "/state/rules-inputs", "PUT",
                 {"kind": "choice", "key": "native-competency-ability.competency.cooking",
@@ -705,7 +747,29 @@ def run_browser():
             request(page, "manual-item-" + label, inventory_url + "/" + item["id"], "PUT",
                     {"quantity": 1, "isCarried": True, "isEquipped": equipped,
                      "isAttuned": attuned, "containerOccurrenceId": None}, 200)
-            assert primary("manual-item-projection-" + label) == expected_primary
+            actual = primary("manual-item-projection-" + label)
+            # An unclassified equipped item might be armor or a shield. Core
+            # withholds dependent AC and walking speed, not independent stats.
+            expected = dict(expected_primary)
+            if equipped:
+                expected["defenses"] = {"ac.base": expected_primary["defenses"]["ac.base"]}
+                expected["movement"] = None
+                # Pinned Core's AffectedArmorSkillIds plus the authored
+                # composite ancestors (Acrobatics, Athletics, Stealth).
+                # Other Skills and all Competencies retain their values.
+                affected = {
+                    "skill.balance", "skill.climb", "skill.jump", "skill.swim",
+                    "skill.tumble", "skill.escape-artist", "skill.move-silently",
+                    "skill.perform-dance", "skill.acrobatics", "skill.athletics",
+                    "skill.stealth",
+                }
+                assert affected <= expected_primary["training"].keys()
+                expected["training"] = {
+                    key: "—" if key in affected else value
+                    for key, value in expected_primary["training"].items()
+                }
+            assert actual == expected, {key: {"actual": actual.get(key), "expected": expected.get(key)}
+                                        for key in expected if actual.get(key) != expected.get(key)}
         request(page, "manual-item-remove", inventory_url + "/" + item["id"], "DELETE")
         assert primary("manual-item-removed-projection") == expected_primary
         if os.environ.get("INVENTORY_PROJECTION") == "1":

@@ -738,19 +738,11 @@ public static class NativeCharacterPresentationBridge
             conditionIssues.Any(issue => ReadText(issue, "code") == "condition-manual-adjudication");
         manualConditions |= manualNativeCondition;
 
-        // Compatibility with a Core deployment that predates raw-score
-        // isolation: the known ASI feature identity still must not turn
-        // unallocated creation scores into an authoritative total.
+        // Core identifies outstanding allocation and explicitly labels the
+        // pre-allocation values. A feature identity alone is not a decision.
         var classAbilityAllocationUnresolved = effectiveScores is null &&
-            (projection["issues"] is JsonArray projectionIssues && projectionIssues.Any(issue =>
-                ReadText(issue, "code") == "ability-improvement-allocation-unresolved") ||
-             projection["abilityImprovementChoices"] is not JsonArray &&
-             projection["featureIds"] is JsonArray featureIds && featureIds.Any(feature =>
-                feature is JsonValue value && value.TryGetValue<string>(out var id) &&
-                (id == "class-feature.warlock.ability-score-improvement" ||
-                    id.Contains(".ability-score-improvement-level-", StringComparison.Ordinal))));
-        // A newer Core labels already calculated pre-allocation numbers
-        // explicitly. Older Core responses retain the conservative gate.
+            projection["issues"] is JsonArray projectionIssues && projectionIssues.Any(issue =>
+                ReadText(issue, "code") == "ability-improvement-allocation-unresolved");
         var provisionalAbilityValues = classAbilityAllocationUnresolved &&
             values.Any(pair => ReadText(pair.Value, "status") == "provisional");
         var allocationWithholdsValues = classAbilityAllocationUnresolved && !provisionalAbilityValues;

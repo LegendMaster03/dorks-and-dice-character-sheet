@@ -257,6 +257,7 @@ public sealed class CustomOriginEstablishmentService(
             // These are calculated by Core at establishment, not supplied by the player.
             intrinsics = OptionalProperty(envelope, "intrinsics"),
             vision = OptionalProperty(envelope, "vision"),
+            traitPresentation = OptionalProperty(envelope, "traitPresentation"),
             primaryProjectionCoverage = OptionalProperty(envelope, "primaryProjectionCoverage"),
             installationAuthorized = construct,
             operatingState = construct ? "unverified" : null

@@ -50,7 +50,7 @@ public sealed class CharacterPresentationWorkflowTests
               {"id":"grant:vision","effectiveValue":{
                 "id":"low-light-vision","rule":"rule.low-light-vision"},
                 "identity":{"kind":1,
-                "mechanicalDefinitionId":"species.orc#trait:low-light-vision",
+                "mechanicalDefinitionId":"trait.low-light-vision",
                 "occurrence":{"source":{"kind":0,"id":"species.orc"},
                 "occurrencePath":"/traits/0"}}}
             ]
@@ -74,7 +74,7 @@ public sealed class CharacterPresentationWorkflowTests
               {"id":"grant:vision","effectiveValue":{
                 "id":"low-light-vision","rule":"rule.low-light-vision"},
                 "identity":{"kind":1,
-                "mechanicalDefinitionId":"species.orc#trait:low-light-vision",
+                "mechanicalDefinitionId":"trait.low-light-vision",
                 "occurrence":{"source":{"kind":0,"id":"species.orc"},
                 "occurrencePath":"/traits/0"}}}
             ]
@@ -561,8 +561,6 @@ public sealed class CharacterPresentationWorkflowTests
                         ["adjudication"] = 3, ["tableDecisionId"] = "candidate-" + i
                     };
                 }
-                grants[3]!["identity"]!["mechanicalDefinitionId"] =
-                    "species.elf#trait:low-light-vision";
             }
 
             var projection = JsonNode.Parse("""
