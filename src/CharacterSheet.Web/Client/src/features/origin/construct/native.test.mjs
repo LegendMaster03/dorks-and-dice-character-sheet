@@ -26,25 +26,25 @@ test("component identity browsing retains only native role metadata", async () =
         called = { url, request };
         return new Response(JSON.stringify({ ...envelope, category: "construct-component", total: 1, offset: 0,
             options: [{ id: "construct-component.frame", name: "Frame", kind: "construct-component",
-                componentCategory: "structural", privateDefinition: { ignored: true } }] }));
+                componentCategory: "structural", characteristicFamilies: [], privateDefinition: { ignored: true } }] }));
     });
     assert.match(called.url, /\/api\/native-rules\/options\?/);
     assert.equal(called.request.credentials, "same-origin");
-    assert.deepEqual(options, [{ id: "construct-component.frame", name: "Frame", componentCategory: "structural" }]);
+    assert.deepEqual(options, [{ id: "construct-component.frame", name: "Frame", componentCategory: "structural", characteristicFamilies: [] }]);
     await assert.rejects(loadConstructOptions(env, metadata, "construct-component",
         respond({ ...envelope, category: "construct-component", total: 1, offset: 0,
             options: [{ id: "../working", name: "Unsafe", kind: "construct-component" }] })));
 });
 
-test("Construct catalog filters generalized trait options by authored Origin family after paging", async () => {
+test("Construct catalog filters generalized trait options by source usage families after paging", async () => {
     // Exercise the complete native catalog boundary, not a single-page fixture.
     // An internal record must not appear in the Origin list or alter the next offset.
     const allTraits = [
-        { id: "trait.low-light-vision", name: "Low-Light Vision", kind: "trait", originFamily: "biological" },
+        { id: "trait.low-light-vision", name: "Low-Light Vision", kind: "trait", characteristicFamilies: ["biological", "construct"] },
         ...Array.from({ length: 99 }, (_, i) => ({
-            id: "trait.fixture.internal-" + i, name: "Internal " + i, kind: "trait", originFamily: null
+            id: "trait.fixture.internal-" + i, name: "Internal " + i, kind: "trait", characteristicFamilies: []
         })),
-        { id: "trait.construct.ordinary-optical-sight", name: "Optical Sight", kind: "trait", originFamily: "construct" },
+        { id: "trait.construct.ordinary-optical-sight", name: "Optical Sight", kind: "trait", characteristicFamilies: ["construct"] },
         { id: "trait.equipment.cleave", name: "Cleave", kind: "trait", originFamily: null }
     ];
     const traitOffsets = [];
@@ -61,8 +61,10 @@ test("Construct catalog filters generalized trait options by authored Origin fam
     });
     assert.deepEqual(traitOffsets, [0, 100]);
     assert.deepEqual(catalog.traits.map(x => x.id), ["trait.low-light-vision", "trait.construct.ordinary-optical-sight"]);
-    await assert.rejects(loadConstructOptions(env, metadata, "trait", respond({
-        ...envelope, category: "trait", total: 1, offset: 0, options: [
-            { id: "trait.bad", name: "Bad", kind: "trait", originFamily: "unknown" }
-        ] })));
+    assert.deepEqual(catalog.traits[0].characteristicFamilies, ["biological", "construct"]);
+    for (const families of [undefined, ["unknown"], ["biological", "biological"], "construct"])
+        await assert.rejects(loadConstructOptions(env, metadata, "trait", respond({
+            ...envelope, category: "trait", total: 1, offset: 0, options: [
+                { id: "trait.bad", name: "Bad", kind: "trait", characteristicFamilies: families }
+            ] })));
 });
