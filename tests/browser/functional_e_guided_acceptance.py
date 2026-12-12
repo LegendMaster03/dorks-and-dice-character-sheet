@@ -523,24 +523,38 @@ def run_browser():
         before = armor("medium-unarmored")
         assert before == {"ac.base": 10, "ac.normal": 12, "ac.touch": 12,
                           "ac.flat-footed": 10, "ac.touch-flat-footed": 10}, before
-        request(page, "declared-armor", char_api + "/state/rules-inputs", "PUT",
-                {"kind": "integerFact", "key": "native-defense.armor", "integerValue": 2}, 200)
-        after = armor("declared-armor-projection")
+        # Ordinary armor and shields are actual inventory occurrences, not
+        # manually supplied AC contribution facts. Use the established owner
+        # inventory contract, preserving the exact defense-profile assertions.
+        armor_inventory = char_api + "/state/inventory"
+
+        def add_defense_item(key):
+            state = request(page, "defense-add-" + key, armor_inventory, "POST", {"conceptKey": key})
+            return next(item["id"] for item in state["inventoryItemOccurrences"] if item["ruleConceptKey"] == key)
+
+        def equip_defense_item(item_id, label, manufactured_size=False):
+            body = {"quantity": 1, "isCarried": True, "isEquipped": True,
+                    "isAttuned": False, "containerOccurrenceId": None}
+            if manufactured_size:
+                body["armorManufacturedSizeIndex"] = 0
+            request(page, label, armor_inventory + "/" + item_id, "PUT", body)
+
+        leather = add_defense_item("baseitem.leather-armor")
+        equip_defense_item(leather, "equip-leather", manufactured_size=True)
+        after = armor("ordinary-armor-projection")
         assert after == {"ac.base": 12, "ac.normal": 14, "ac.touch": 12,
                          "ac.flat-footed": 12, "ac.touch-flat-footed": 10}, after
-        request(page, "declared-shield", char_api + "/state/rules-inputs", "PUT",
-                {"kind": "integerFact", "key": "native-defense.shield", "integerValue": 1})
-        shielded = armor("declared-armor-and-shield-projection")
+        buckler = add_defense_item("baseitem.buckler")
+        equip_defense_item(buckler, "equip-buckler")
+        shielded = armor("ordinary-armor-and-shield-projection")
         assert shielded == {"ac.base": 13, "ac.normal": 15, "ac.touch": 12,
                             "ac.flat-footed": 13, "ac.touch-flat-footed": 10}, shielded
         assert all(not x["label"].endswith(" (baseline)") for x in presentation("ordinary-defense-labels")["defenses"]["values"])
-        request(page, "remove-shield", char_api + "/state/rules-inputs/integerFact?" +
-                urlencode({"key": "native-defense.shield"}), "DELETE")
+        request(page, "remove-shield", armor_inventory + "/" + buckler, "DELETE")
         assert armor("shield-removed") == after
-        request(page, "remove-armor", char_api + "/state/rules-inputs/integerFact?" +
-                urlencode({"key": "native-defense.armor"}), "DELETE")
+        request(page, "remove-armor", armor_inventory + "/" + leather, "DELETE")
         assert armor("armor-removed") == before
-        event("native-unarmored-and-manual-defense", True)
+        event("native-unarmored-and-inventory-defense", True)
 
         request(page, "cooking-task-ability", char_api + "/state/rules-inputs", "PUT",
                 {"kind": "choice", "key": "native-competency-ability.competency.cooking",
