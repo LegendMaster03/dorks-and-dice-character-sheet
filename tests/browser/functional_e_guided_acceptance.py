@@ -747,7 +747,15 @@ def run_browser():
             request(page, "manual-item-" + label, inventory_url + "/" + item["id"], "PUT",
                     {"quantity": 1, "isCarried": True, "isEquipped": equipped,
                      "isAttuned": attuned, "containerOccurrenceId": None}, 200)
-            assert primary("manual-item-projection-" + label) == expected_primary
+            actual = primary("manual-item-projection-" + label)
+            # An unclassified equipped item might be armor or a shield. Core
+            # withholds dependent AC and walking speed, not independent stats.
+            expected = dict(expected_primary)
+            if equipped:
+                expected["defenses"] = {"ac.base": expected_primary["defenses"]["ac.base"]}
+                expected["movement"] = None
+            assert actual == expected, {key: {"actual": actual.get(key), "expected": expected.get(key)}
+                                        for key in expected if actual.get(key) != expected.get(key)}
         request(page, "manual-item-remove", inventory_url + "/" + item["id"], "DELETE")
         assert primary("manual-item-removed-projection") == expected_primary
         if os.environ.get("INVENTORY_PROJECTION") == "1":
