@@ -480,11 +480,11 @@ export async function previewNativeLifeExperiences(environment: HostEnvironment,
 export async function previewNativeConstruct(environment: HostEnvironment, metadata: NativeRulesetMetadata,
     proposal: import("./features/origin/origin-api.js").NativeOriginDraftProposal, assembly: object,
     fetcher: NativeFetcher = globalThis.fetch.bind(globalThis)):
-    Promise<NativePreviewEnvelope<Record<string, unknown>> & { movementModes: unknown }> {
+    Promise<NativePreviewEnvelope<Record<string, unknown>> & { movementModes: unknown; traitPresentation: unknown }> {
     const response = await guidedPreview(environment, metadata, "/api/native-rules/origins/construct/preview",
         { proposal, assembly }, fetcher);
     return { ...discoveryIdentity(metadata), result: response.result as Record<string, unknown>,
-        movementModes: response.movementModes };
+        movementModes: response.movementModes, traitPresentation: response.traitPresentation };
 }
 
 /** Evaluate saved native conditions for an ordinary check, without persisting a roll. */

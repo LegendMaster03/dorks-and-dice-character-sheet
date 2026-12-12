@@ -650,3 +650,15 @@ test("unchanged Drow finite choice and stale draft evidence survive an unrelated
     assert.equal(replaced.tableDecisions, undefined);
 });
 
+
+import { offerDescriptions, manifestedDescriptions } from "../.test-dist/features/origin/trait-description.js";
+test("trait prose is selected by occurrence and scope, not interpolated by Sheet", () => {
+    const value={description:"Deal {damage.type} damage.", alternateStrikeMode:{description:"Reach {reach}."}};
+    const entry={occurrenceId:"offer-1",traitId:"trait.breath-weapon",descriptionPresentation:{text:"Deal fire damage.",validTemplate:true,isResolved:true,unresolvedPaths:[]},alternateStrikeModeDescriptionPresentation:{text:null,validTemplate:true,isResolved:false,unresolvedPaths:["reach"]}};
+    const sidecar={offers:[entry],manifested:{underlying:[{...entry,occurrenceId:"grant-1",descriptionPresentation:{...entry.descriptionPresentation,text:"Deal acid damage."}}]}};
+    assert.match(offerDescriptions(sidecar,"offer-1","trait.breath-weapon",value),/Deal fire damage\./);
+    assert.match(offerDescriptions(sidecar,"offer-2","trait.breath-weapon",value),/configuration unresolved/);
+    assert.match(offerDescriptions({offers:[entry,entry]},"offer-1","trait.breath-weapon",value),/configuration unresolved/);
+    assert.match(manifestedDescriptions(sidecar,{id:"grant-1",identity:{mechanicalDefinitionId:"trait.breath-weapon"},effectiveValue:value},"underlying"),/Deal acid damage\./);
+    assert.match(manifestedDescriptions(sidecar,{id:"grant-1",identity:{mechanicalDefinitionId:"trait.breath-weapon"},effectiveValue:value},"current"),/configuration unresolved/);
+});
