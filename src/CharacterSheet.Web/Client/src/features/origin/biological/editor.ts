@@ -42,7 +42,7 @@ function valueText(value: unknown, depth = 0): string {
     if (typeof value === "number" || typeof value === "boolean") return String(value);
     if (Array.isArray(value)) return value.map(v => valueText(v, depth + 1)).filter(Boolean).join(", ");
     if (!record(value)) return "";
-    return Object.entries(value).filter(([k]) => !["id", "source", "occurrence", "authorization"].includes(k))
+    return Object.entries(value).filter(([k]) => !["id", "source", "occurrence", "authorization", "description", "nativeDescription"].includes(k))
         .map(([k,v]) => { const label = valueText(v, depth + 1); return label ? human(k) + ": " + label : ""; })
         .filter(Boolean).join("; ");
 }
