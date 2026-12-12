@@ -192,6 +192,7 @@ function renderEditor(context: ConstructEditorContext): HTMLElement {
                 (installedSource && sourceInstance ? " — " + partName(sourceInstance) : "")));
             if (offer.eligibility !== "Eligible") card.append(createElement("p", undefined,
                 "Native eligibility: " + offer.eligibility + (offer.eligibilityExplanation ? " — " + offer.eligibilityExplanation : "")));
+            if (offer.description) card.append(createElement("p", undefined, offer.description));
             if (offer.offeredValue !== undefined && offer.offeredValue !== null &&
                 ["string", "number", "boolean"].includes(typeof offer.offeredValue))
                 card.append(createElement("p", undefined, "Native offer: " + String(offer.offeredValue)));

@@ -102,7 +102,7 @@ export function decodeSavedConstructPreview(raw: unknown, metadata: NativeRulese
         envelope.rulesetId !== metadata.rulesetId || envelope.fingerprint !== metadata.fingerprint)
         throw new Error("Invalid or stale saved Construct evaluation.");
     return { contractVersion: 1, previewOnly: true, rulesetId: metadata.rulesetId,
-        fingerprint: metadata.fingerprint, result: decodeConstructPreview(envelope.result, envelope.movementModes) };
+        fingerprint: metadata.fingerprint, result: decodeConstructPreview(envelope.result, envelope.movementModes, envelope.traitPresentation) };
 }
 /** Stateless and initial-only. The native preview receives raw player choices,
  * not evaluated candidates, a profile, an operating session, or authority. */
@@ -116,5 +116,5 @@ export async function evaluateConstructDraft(environment: HostEnvironment, metad
     // contract expects the numeric Custom value for a native preview.
     const envelope = await previewNativeConstruct(environment, metadata, { ...proposal, intent: 2 }, assembly, fetcher);
     return { contractVersion: 1, rulesetId: envelope.rulesetId, fingerprint: envelope.fingerprint,
-        previewOnly: true, result: decodeConstructPreview(envelope.result, envelope.movementModes) };
+        previewOnly: true, result: decodeConstructPreview(envelope.result, envelope.movementModes, envelope.traitPresentation) };
 }

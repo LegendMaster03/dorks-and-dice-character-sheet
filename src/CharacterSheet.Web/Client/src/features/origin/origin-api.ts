@@ -61,6 +61,7 @@ export interface NativeOriginPreview {
     fingerprint: string;
     contentChangedSinceRequest: boolean;
     previewOnly: true;
+    traitPresentation?: unknown;
     result: {
         status: "Invalid" | "Incomplete" | "Unresolved" | "Conflicting" | "Authorized" | number;
         evaluatedProposal: unknown;
