@@ -541,13 +541,14 @@ def run_browser():
 
         leather = add_defense_item("baseitem.leather-armor")
         equip_defense_item(leather, "equip-leather", manufactured_size=True)
+        # Intrinsic Base AC is independent of ordinary worn equipment contributions.
         after = armor("ordinary-armor-projection")
-        assert after == {"ac.base": 12, "ac.normal": 14, "ac.touch": 12,
+        assert after == {"ac.base": 10, "ac.normal": 14, "ac.touch": 12,
                          "ac.flat-footed": 12, "ac.touch-flat-footed": 10}, after
         buckler = add_defense_item("baseitem.buckler")
         equip_defense_item(buckler, "equip-buckler")
         shielded = armor("ordinary-armor-and-shield-projection")
-        assert shielded == {"ac.base": 13, "ac.normal": 15, "ac.touch": 12,
+        assert shielded == {"ac.base": 10, "ac.normal": 15, "ac.touch": 12,
                             "ac.flat-footed": 13, "ac.touch-flat-footed": 10}, shielded
         assert all(not x["label"].endswith(" (baseline)") for x in presentation("ordinary-defense-labels")["defenses"]["values"])
         request(page, "remove-shield", armor_inventory + "/" + buckler, "DELETE")
