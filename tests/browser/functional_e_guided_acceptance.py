@@ -754,6 +754,20 @@ def run_browser():
             if equipped:
                 expected["defenses"] = {"ac.base": expected_primary["defenses"]["ac.base"]}
                 expected["movement"] = None
+                # Pinned Core's AffectedArmorSkillIds plus the authored
+                # composite ancestors (Acrobatics, Athletics, Stealth).
+                # Other Skills and all Competencies retain their values.
+                affected = {
+                    "skill.balance", "skill.climb", "skill.jump", "skill.swim",
+                    "skill.tumble", "skill.escape-artist", "skill.move-silently",
+                    "skill.perform-dance", "skill.acrobatics", "skill.athletics",
+                    "skill.stealth",
+                }
+                assert affected <= expected_primary["training"].keys()
+                expected["training"] = {
+                    key: "—" if key in affected else value
+                    for key, value in expected_primary["training"].items()
+                }
             assert actual == expected, {key: {"actual": actual.get(key), "expected": expected.get(key)}
                                         for key in expected if actual.get(key) != expected.get(key)}
         request(page, "manual-item-remove", inventory_url + "/" + item["id"], "DELETE")
