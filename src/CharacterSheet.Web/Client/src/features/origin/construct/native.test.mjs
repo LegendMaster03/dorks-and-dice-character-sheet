@@ -45,7 +45,7 @@ test("Construct catalog filters generalized trait options by source usage famili
             id: "trait.fixture.internal-" + i, name: "Internal " + i, kind: "trait", characteristicFamilies: []
         })),
         { id: "trait.construct.ordinary-optical-sight", name: "Optical Sight", kind: "trait", characteristicFamilies: ["construct"] },
-        { id: "trait.equipment.cleave", name: "Cleave", kind: "trait", originFamily: null }
+        { id: "trait.equipment.cleave", name: "Cleave", kind: "trait", characteristicFamilies: [] }
     ];
     const traitOffsets = [];
     const catalog = await loadConstructCatalog(env, metadata, async url => {
