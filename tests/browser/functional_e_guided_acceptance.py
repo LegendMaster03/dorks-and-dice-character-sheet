@@ -532,11 +532,13 @@ def run_browser():
             state = request(page, "defense-add-" + key, armor_inventory, "POST", {"conceptKey": key})
             return next(item["id"] for item in state["inventoryItemOccurrences"] if item["ruleConceptKey"] == key)
 
-        def equip_defense_item(item_id, label, manufactured_size=False):
+        def equip_defense_item(item_id, label, manufactured_size=False, usable_shield=None):
             body = {"quantity": 1, "isCarried": True, "isEquipped": True,
                     "isAttuned": False, "containerOccurrenceId": None}
             if manufactured_size:
                 body["armorManufacturedSizeIndex"] = 0
+            if usable_shield is not None:
+                body["shieldUsableOrdinaryUnmodified"] = usable_shield
             request(page, label, armor_inventory + "/" + item_id, "PUT", body)
 
         leather = add_defense_item("baseitem.leather-armor")
@@ -547,6 +549,10 @@ def run_browser():
                          "ac.flat-footed": 12, "ac.touch-flat-footed": 10}, after
         buckler = add_defense_item("baseitem.buckler")
         equip_defense_item(buckler, "equip-buckler")
+        # Equipping alone is not a declaration of ordinary usable shield state.
+        assert armor("undeclared-shield-projection") == {
+            "ac.base": 10, "ac.touch": 12, "ac.touch-flat-footed": 10}
+        equip_defense_item(buckler, "declare-usable-ordinary-buckler", usable_shield=True)
         shielded = armor("ordinary-armor-and-shield-projection")
         assert shielded == {"ac.base": 10, "ac.normal": 15, "ac.touch": 12,
                             "ac.flat-footed": 13, "ac.touch-flat-footed": 10}, shielded
