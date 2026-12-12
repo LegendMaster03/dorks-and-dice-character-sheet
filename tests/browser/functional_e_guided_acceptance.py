@@ -90,13 +90,34 @@ def run_browser():
                    prefix + "invocation.1": "invocation.eldritch-mind"}
         configure = {"classAdvancementEntryId": entry_id, "classConceptKey": "class.warlock",
                      "configureCurrentLevel": True, "expectedClassLevel": 1, "selectedOptions": choices}
+        # Earn the starting level through the same public training and Hit Die
+        # contracts used by native_class_acceptance.py. Do not bypass receipts.
+        request(page, "infernal-initial-hp", infernal_api + "/state/hit-point-gains/" + entry_id + "/1",
+                "PUT", {"hitDieValue": 8})
+        life = request(page, "infernal-life-draft", infernal_api + "/life-experiences/draft")
+        request(page, "infernal-life-save", infernal_api + "/life-experiences/draft", "PUT", {
+            "expectedRevision": life["revision"], "rulesetId": catalog["rulesetId"], "fingerprint": fingerprint,
+            "proposal": {"upbringingId": "upbringing.giant-foundling", "backgroundId": "background.sage",
+                         "selections": {}, "startingItemIds": {}}})
+        for attempt in range(20):
+            mechanics = request(page, "infernal-training-preview-" + str(attempt), infernal_api + "/presentation")["mechanics"]
+            training = mechanics.get("ruleChoices", []) or []
+            pending = [c for c in training if c["kind"] in ("class-skill-proficiency", "skill-duplicate-replacement",
+                                                            "class-equipment-proficiency", "equipment-duplicate-replacement")
+                       and c["state"] != "resolved"]
+            if not pending:
+                break
+            choice = pending[0]
+            used = {c.get("selectedValue") for c in training if c["groupKey"] == choice["groupKey"]}
+            eligible = [o for o in choice["options"] if o["value"] not in used]
+            assert eligible, choice
+            request(page, "infernal-training-select-" + str(attempt), infernal_api + "/state/rules-inputs", "PUT",
+                    {"kind": "choice", "key": choice["choiceKey"], "textValue": eligible[0]["value"]})
+        else:
+            raise AssertionError("Unresolved Infernal starting training")
         plan = request(page, "infernal-configure-preview", infernal_api + "/advancement/preview", "POST", configure)
         assert plan["canApply"], plan
         request(page, "infernal-configure-apply", infernal_api + "/advancement/apply", "POST", configure)
-        for index, skill in enumerate(("skill.arcana", "skill.religion"), 1):
-            request(page, "infernal-class-skill-" + skill, infernal_api + "/state/rules-inputs", "PUT",
-                    {"kind": "choice", "key": "native-class-skill." + entry_id + ":" + str(index),
-                     "textValue": skill}, 200)
         assert request(page, "infernal-before-initialize", ledger_url)["ledger"] is None
         applied = request(page, "infernal-initialize", ledger_url, "POST",
                           {"action": "initialize", "grantId": None, "expectedRevision": None})
