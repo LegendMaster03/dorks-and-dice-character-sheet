@@ -93,4 +93,26 @@ public sealed class EstablishedOriginFeatureReaderTests
         using var doc = JsonDocument.Parse("""{"underlying":{"inherentGrants":[]},"current":{"inherentGrants":[],"changed":true}}""");
         Assert.Empty(EstablishedOriginFeatureReader.Read(doc.RootElement));
     }
+
+    [Fact]
+    public void DescriptiveSidecarMatchesExactGrantAndDoesNotInterpolate()
+    {
+        using var configuration = JsonDocument.Parse("""
+            {"inherentGrants":[{"id":"grant","identity":{"kind":1,"mechanicalDefinitionId":"trait.breath-weapon",
+              "occurrence":{"source":{"id":"species.dragonborn"},"occurrencePath":"/traits/0"}},
+              "effectiveValue":{"name":"Breath","description":"Deal {damage.type} damage.","alternateStrikeMode":{"description":"Reach {reach}."}},
+              "parameters":{"damageType":"fire"}}]}
+            """);
+        var profile = JsonSerializer.SerializeToElement(new { underlying = configuration.RootElement, current = configuration.RootElement });
+        using var sidecar = JsonDocument.Parse("""
+            {"manifested":{"current":[{"occurrenceId":"grant","traitId":"trait.breath-weapon",
+              "descriptionPresentation":{"text":"Deal fire damage.","validTemplate":true,"isResolved":true,"unresolvedPaths":[]},
+              "alternateStrikeModeDescriptionPresentation":{"text":null,"validTemplate":true,"isResolved":false,"unresolvedPaths":["reach"]}}]}}
+            """);
+        var feature = Assert.Single(EstablishedOriginFeatureReader.Read(profile, sidecar.RootElement));
+        Assert.Equal("Deal fire damage.", feature.Effects!.Single(x => x.Key == "description").Value);
+        Assert.Equal("Description configuration unresolved.", feature.Effects!.Single(x => x.Key == "alternateStrikeDescription").Value);
+        var without = Assert.Single(EstablishedOriginFeatureReader.Read(profile));
+        Assert.Equal("Description configuration unresolved.", without.Effects!.Single(x => x.Key == "description").Value);
+    }
 }

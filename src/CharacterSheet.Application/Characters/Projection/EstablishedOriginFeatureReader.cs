@@ -43,12 +43,13 @@ public static class EstablishedOriginFeatureReader
         Object(evidence, "nativeResult", out var nativeOrigin);
         if (methodId == "construct-assembly" && Object(nativeOrigin, "origin", out var origin))
             nativeOrigin = origin;
-        return Read(profile, Object(nativeOrigin, "evaluatedProposal", out var proposal) ? proposal : null);
+        return Read(profile, Object(nativeOrigin, "evaluatedProposal", out var proposal) ? proposal : null,
+            Object(evidence, "traitPresentation", out var presentation) ? presentation : null);
     }
 
-    public static IReadOnlyList<CharacterFeaturePresentationView> Read(JsonElement profile) => Read(profile, null);
+    public static IReadOnlyList<CharacterFeaturePresentationView> Read(JsonElement profile, JsonElement? presentation = null) => Read(profile, null, presentation);
 
-    private static IReadOnlyList<CharacterFeaturePresentationView> Read(JsonElement profile, JsonElement? evaluatedProposal)
+    private static IReadOnlyList<CharacterFeaturePresentationView> Read(JsonElement profile, JsonElement? evaluatedProposal, JsonElement? presentation)
     {
         if (!Object(profile, "underlying", out var underlying) ||
             !Object(profile, "current", out var current) ||
@@ -100,12 +101,16 @@ public static class EstablishedOriginFeatureReader
                 !Object(occurrence, "source", out var source) ||
                 Text(source, "id") is not { Length: > 0 } sourceId)
                 continue;
-            var definition = Text(identity, "mechanicalDefinitionId") ?? Text(identity, "traitConceptId");
+            var definition = Text(identity, "mechanicalDefinitionId");
             var value = Object(grant, "effectiveValue", out var effect) ? effect : default;
             var name = Text(value, "name") ?? DisplayId(definition ?? Text(value, "id") ?? id);
             var fields = new List<DisplayFieldPresentationView>();
-            if (Text(value, "description") is { Length: > 0 } description)
+            var description = Description(presentation, id, definition, value, false);
+            if (description is { Length: > 0 })
                 fields.Add(new("description", "Rules", description));
+            var alternate = Description(presentation, id, definition, value, true);
+            if (alternate is { Length: > 0 })
+                fields.Add(new("alternateStrikeDescription", "Alternate strike", alternate));
             // Effective parameters, not a source's original offered defaults,
             // describe the configured trait (e.g. recombined damage and area).
             if (Object(grant, "parameters", out var parameters))
@@ -151,6 +156,34 @@ public static class EstablishedOriginFeatureReader
                 Effects: fields, SourceAttributions: attributions));
         }
         return entries;
+    }
+
+    // The sidecar is only descriptive evidence for the same verified grant.
+    private static string? Description(JsonElement? presentation, string id, string? definition, JsonElement value, bool alternate)
+    {
+        const string unresolved = "Description configuration unresolved.";
+        string? authored = alternate
+            ? Object(value, "alternateStrikeMode", out var mode) ? Text(mode, "description") : null
+            : Text(value, "description");
+        if (definition is not null && presentation is { } sidecar &&
+            Object(sidecar, "manifested", out var manifested) &&
+            manifested.TryGetProperty("current", out var current) && current.ValueKind == JsonValueKind.Array)
+        {
+            var matches = current.EnumerateArray().Where(entry =>
+                Text(entry, "occurrenceId") == id && Text(entry, "traitId") == definition).ToArray();
+            if (matches.Length == 1 && Object(matches[0], alternate ?
+                "alternateStrikeModeDescriptionPresentation" : "descriptionPresentation", out var description))
+            {
+                if (description.TryGetProperty("validTemplate", out var valid) && valid.ValueKind == JsonValueKind.True &&
+                    description.TryGetProperty("isResolved", out var resolved) && resolved.ValueKind == JsonValueKind.True &&
+                    description.TryGetProperty("unresolvedPaths", out var paths) && paths.ValueKind == JsonValueKind.Array &&
+                    paths.GetArrayLength() == 0 && Text(description, "text") is { } prose &&
+                    !prose.Contains('{') && !prose.Contains('}'))
+                    return prose;
+                return unresolved;
+            }
+        }
+        return authored is not null && (authored.Contains('{') || authored.Contains('}')) ? unresolved : authored;
     }
 
     private static bool Object(JsonElement parent, string key, out JsonElement value)

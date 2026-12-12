@@ -164,7 +164,7 @@ public sealed class CharacterPresentationService(
                 {
                     if (reviewed.VerifiedInitialProfile is { } established)
                     {
-                        establishedOriginFeatures = EstablishedOriginFeatureReader.Read(established);
+                        establishedOriginFeatures = EstablishedOriginFeatureReader.Read(established, reviewed.EvaluatedTraitPresentation);
                         establishedOriginFingerprint = reviewed.Review.LatestNativeFingerprint;
                     }
                     var scalars = VerifiedOriginIntrinsicReader.Read(
