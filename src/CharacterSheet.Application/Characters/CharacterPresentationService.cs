@@ -141,7 +141,10 @@ public sealed class CharacterPresentationService(
                     else
                     {
                         using var stored = JsonDocument.Parse(saved.ProfileJson);
-                        establishedOriginFeatures = EstablishedOriginFeatureReader.Read(stored.RootElement);
+                        using var projection = JsonDocument.Parse(saved.EvaluatedProjectionJson);
+                        var traitPresentation = projection.RootElement.TryGetProperty("traitPresentation", out var traitView) &&
+                            traitView.ValueKind == JsonValueKind.Object ? traitView : (JsonElement?)null;
+                        establishedOriginFeatures = EstablishedOriginFeatureReader.Read(stored.RootElement, traitPresentation);
                         establishedOriginFingerprint = verifiedOrigin.Fingerprint;
                     }
                 }

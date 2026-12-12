@@ -441,6 +441,16 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
             Assert.Equal("dim", supportedVision.ActualLightLevel);
             Assert.Equal("bright", supportedVision.PerceivedLightLevel);
             using var profile = JsonDocument.Parse(saved.ProfileJson);
+            // Actual approved Core evaluation must preserve its descriptive sidecar
+            // separately from the persisted mechanical profile.
+            var traitPresentation = projection.RootElement.GetProperty("traitPresentation");
+            var currentDescriptions = traitPresentation.GetProperty("manifested").GetProperty("current");
+            Assert.Contains(currentDescriptions.EnumerateArray(), entry =>
+                entry.GetProperty("traitId").GetString() == "trait.low-light-vision" &&
+                entry.GetProperty("descriptionPresentation").GetProperty("isResolved").GetBoolean());
+            var features = EstablishedOriginFeatureReader.Read(profile.RootElement, traitPresentation);
+            Assert.Contains(features, feature => feature.SourceConceptKey == "trait.low-light-vision" &&
+                feature.Effects!.Any(effect => effect.Key == "description" && effect.Value.Contains("Dim Light")));
             Assert.Equal("custom.human-elf",
                 profile.RootElement.GetProperty("underlying")
                     .GetProperty("speciesId").GetString());
