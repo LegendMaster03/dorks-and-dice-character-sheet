@@ -521,17 +521,17 @@ def run_browser():
             return {v["key"]: v["effectiveValue"] for v in presentation(label)["defenses"]["values"]}
 
         before = armor("medium-unarmored")
-        assert before == {"ac.normal": 12, "ac.touch": 12,
+        assert before == {"ac.base": 10, "ac.normal": 12, "ac.touch": 12,
                           "ac.flat-footed": 10, "ac.touch-flat-footed": 10}, before
         request(page, "declared-armor", char_api + "/state/rules-inputs", "PUT",
                 {"kind": "integerFact", "key": "native-defense.armor", "integerValue": 2}, 200)
         after = armor("declared-armor-projection")
-        assert after == {"ac.normal": 14, "ac.touch": 12,
+        assert after == {"ac.base": 12, "ac.normal": 14, "ac.touch": 12,
                          "ac.flat-footed": 12, "ac.touch-flat-footed": 10}, after
         request(page, "declared-shield", char_api + "/state/rules-inputs", "PUT",
                 {"kind": "integerFact", "key": "native-defense.shield", "integerValue": 1})
         shielded = armor("declared-armor-and-shield-projection")
-        assert shielded == {"ac.normal": 15, "ac.touch": 12,
+        assert shielded == {"ac.base": 13, "ac.normal": 15, "ac.touch": 12,
                             "ac.flat-footed": 13, "ac.touch-flat-footed": 10}, shielded
         assert all(not x["label"].endswith(" (baseline)") for x in presentation("ordinary-defense-labels")["defenses"]["values"])
         request(page, "remove-shield", char_api + "/state/rules-inputs/integerFact?" +
