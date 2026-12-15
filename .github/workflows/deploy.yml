@@ -29,7 +29,12 @@ jobs:
 
       - name: Build image
         timeout-minutes: 10
-        run: docker build -t dorks-and-dice-character-sheet:latest -f src/CharacterSheet.Web/Dockerfile .
+        run: docker build --pull -t dorks-and-dice-character-sheet:latest -f src/CharacterSheet.Web/Dockerfile .
+
+      - name: Verify current .NET runtime
+        uses: LegendMaster03/dorks-and-dice-site/.github/actions/verify-dotnet@ca60526e55c44aec62298ff349caa84a75324226
+        with:
+          image: dorks-and-dice-character-sheet:latest
 
       - name: Start smoke-test PostgreSQL
         timeout-minutes: 2
@@ -122,6 +127,11 @@ jobs:
           docker rm -f dorks-and-dice-character-sheet-smoketest 2>/dev/null || true
           docker rm -f dorks-and-dice-character-sheet-test-postgres 2>/dev/null || true
           docker network rm dorks-and-dice-character-sheet-test 2>/dev/null || true
+
+      - name: Reverify current .NET runtime before deployment
+        uses: LegendMaster03/dorks-and-dice-site/.github/actions/verify-dotnet@ca60526e55c44aec62298ff349caa84a75324226
+        with:
+          image: dorks-and-dice-character-sheet:latest
 
       - name: Deploy
         timeout-minutes: 5
