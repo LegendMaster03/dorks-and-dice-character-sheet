@@ -499,3 +499,64 @@ test("Campaign helper roster uses native harvesting rules and changing the Skill
         assert.equal(manual.isProficient, false);
     } finally { globalThis.fetch = previousFetch; globalThis.window = previousWindow; }
 });
+
+test("Harvesting uses a consolidated creature's selected level and preset through evaluation", async () => {
+    const { application, workflow } = createWorkflowHarness();
+    const table = { source: sourceAttribution, creatureType: "dragon", creatureTypeDisplayName: "Dragon",
+        skillKey: "skill.survival", skillDisplayName: "Survival",
+        components: [{ key: "scale", displayName: "Scale", componentDc: 5, quantity: 1, origin: null }],
+        creatureSize: "Small", creatureConceptKey: "monster.dragon-red",
+        creatureProgression: { minimumLevel: 1, maximumLevel: 20, selectedLevel: 1, selectedPresetId: null,
+            presets: [{id: "adult", name: "Adult Red Dragon", totalLevel: 10}] } };
+    const state = () => application.getState().harvestingCrafting;
+    application.dispatch({ type: "harvesting-crafting-updated", state: {
+        ...state(), sourceKind: "monster", creatureConceptKey: "monster.dragon-red",
+        creatureSize: "Small", table, tableStatus: "ready",
+        tableRequest: { creatureConceptKey: "monster.dragon-red", manualEdits: { removeComponentKeys: ["hide"] } },
+        harvestOrder: ["scale"], assessmentResult: 12, carvingResult: 14
+    } }, { render: false });
+
+    const calls = [];
+    const previousFetch = globalThis.fetch;
+    const previousWindow = globalThis.window;
+    const fetcher = async (url, init) => {
+        const path = String(url);
+        if (path.endsWith("/api/native-rules/ruleset")) return Response.json({
+            contractVersion: 1, rulesetId: "first-party-001", fingerprint: "a".repeat(64),
+            capabilities: { harvestingResolution: "type-monster-manual-edits" }
+        });
+        const payload = JSON.parse(init.body);
+        calls.push({path, payload});
+        if (path.endsWith("/harvesting/resolve")) return Response.json({
+            ...table, creatureSize: payload.creatureLevel === 16 ? "Huge" : "Medium",
+            creatureProgression: { ...table.creatureProgression, selectedLevel: payload.creatureLevel ?? 10,
+                selectedPresetId: payload.creaturePresetId ?? null }
+        });
+        if (path.endsWith("/harvesting/outcome")) return Response.json({ table, harvestingResult: 26, components: [] });
+        throw Error("Unexpected request: " + path);
+    };
+    globalThis.fetch = fetcher;
+    globalThis.window = { fetch: fetcher };
+    try {
+        await workflow.setCreatureProgression("adult", null);
+        assert.equal(state().table.creatureProgression.selectedLevel, 10);
+        assert.equal(state().creatureSize, "Medium");
+        assert.equal(calls[0].payload.creaturePresetId, "adult");
+        assert.equal(calls[0].payload.creatureLevel, undefined);
+        workflow.setCreatureSize("Large");
+        await workflow.setCreatureProgression("adult", 16);
+        assert.equal(state().table.creatureSize, "Huge");
+        assert.equal(state().creatureSize, "Large");
+        assert.deepEqual(state().harvestOrder, ["scale"]);
+        await workflow.evaluate();
+        assert.equal(calls[2].payload.table.creaturePresetId, "adult");
+        assert.equal(calls[2].payload.table.creatureLevel, 16);
+        assert.equal(calls[2].payload.creatureSize, "Large");
+        assert.deepEqual(calls[2].payload.table.manualEdits.removeComponentKeys, ["hide"]);
+        await workflow.setCreatureProgression("fake", 1);
+        assert.equal(calls.length, 3);
+    } finally {
+        globalThis.fetch = previousFetch;
+        globalThis.window = previousWindow;
+    }
+});

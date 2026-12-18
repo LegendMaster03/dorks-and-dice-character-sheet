@@ -75,6 +75,7 @@ export interface HarvestingCraftingWorkflow {
     setCreatureType(creatureType: string): void;
     searchMonsters(query: string): Promise<void>;
     selectMonster(conceptKey: string): void;
+    setCreatureProgression(presetId: string | null, level: number | null): Promise<void>;
     resolveTable(): Promise<void>;
     setHarvestManualComponentName(value: string): void;
     setHarvestManualComponentDc(value: number | null): void;
@@ -136,6 +137,8 @@ export function createHarvestingCraftingWorkflow(
     presentation: PresentationWorkflow,
     environment: HostEnvironment
 ): HarvestingCraftingWorkflow {
+    let tableRequestVersion = 0;
+
     function update(
         transform: (state: HarvestingCraftingUiState) => HarvestingCraftingUiState
     ): void {
@@ -149,6 +152,7 @@ export function createHarvestingCraftingWorkflow(
     function clearResolution(
         state: HarvestingCraftingUiState
     ): HarvestingCraftingUiState {
+        tableRequestVersion++;
         return {
             ...state,
             tableStatus: "idle",
@@ -829,6 +833,7 @@ export function createHarvestingCraftingWorkflow(
             return;
         }
 
+        const version = ++tableRequestVersion;
         update(current => ({
             ...current,
             tableStatus: "loading",
@@ -845,6 +850,7 @@ export function createHarvestingCraftingWorkflow(
             const table = await resolveHarvestingTable(
                 environment,
                 request);
+            if (version !== tableRequestVersion) return;
             update(current => ({
                 ...current,
                 tableStatus: "ready",
@@ -857,6 +863,7 @@ export function createHarvestingCraftingWorkflow(
                 message: undefined
             }));
         } catch (error) {
+            if (version !== tableRequestVersion) return;
             update(current => ({
                 ...current,
                 tableStatus: "error",
@@ -873,6 +880,7 @@ export function createHarvestingCraftingWorkflow(
     ): Promise<void> {
         const state = application.getState().harvestingCrafting;
         const previousOrder = state.harvestOrder;
+        const version = ++tableRequestVersion;
         update(current => ({
             ...current,
             tableStatus: "loading",
@@ -886,6 +894,7 @@ export function createHarvestingCraftingWorkflow(
             const table = await resolveHarvestingTable(
                 environment,
                 request);
+            if (version !== tableRequestVersion) return;
             const availableKeys = new Set(table.components.map(component => component.key));
             const retainedOrder = previousOrder.filter(key => availableKeys.has(key));
             const retainedKeys = new Set(retainedOrder);
@@ -900,7 +909,8 @@ export function createHarvestingCraftingWorkflow(
                 tableStatus: "ready",
                 tableRequest: request,
                 table,
-                creatureSize: table.creatureSize ?? current.creatureSize,
+                creatureSize: current.creatureSize === (state.table?.creatureSize ?? "")
+                    ? table.creatureSize ?? current.creatureSize : current.creatureSize,
                 harvestOrder,
                 harvestManualComponentName: clearDraft ? "" : current.harvestManualComponentName,
                 harvestManualComponentDc: clearDraft ? null : current.harvestManualComponentDc,
@@ -908,6 +918,7 @@ export function createHarvestingCraftingWorkflow(
                 message: undefined
             }));
         } catch (error) {
+            if (version !== tableRequestVersion) return;
             update(current => ({
                 ...current,
                 tableStatus: "error",
@@ -1372,6 +1383,21 @@ export function createHarvestingCraftingWorkflow(
             if (normalized.length > 0) {
                 void resolveTable();
             }
+        },
+
+        async setCreatureProgression(presetId, level): Promise<void> {
+            const state = application.getState().harvestingCrafting;
+            const progression = state.table?.creatureProgression;
+            const request = state.tableRequest;
+            if (state.sourceKind !== "monster" || !progression || !request?.creatureConceptKey ||
+                (presetId !== null && !progression.presets.some(preset => preset.id === presetId)) ||
+                (level !== null && (!Number.isInteger(level) ||
+                    level < progression.minimumLevel || level > progression.maximumLevel))) return;
+            await applyHarvestTableRequest({
+                ...request,
+                creaturePresetId: presetId ?? undefined,
+                creatureLevel: level ?? undefined
+            });
         },
 
         resolveTable,
