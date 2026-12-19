@@ -52,3 +52,27 @@ export function takeEncounterDamageDraft(storage: Pick<Storage,"getItem"|"remove
         return null;
     }
 }
+
+
+/** Previewing is non-destructive because a Sheet rerender can discard its controls. */
+export function peekEncounterDamageDraft(
+    storage: Pick<Storage,"getItem">,
+    now: number
+): EncounterDamageDraft | null {
+    const raw = storage.getItem(encounterDamageDraftKey);
+    if (!raw || raw.length > 4096) return null;
+    try { return parseEncounterDamageDraft(JSON.parse(raw), now); }
+    catch { return null; }
+}
+
+/** Only the reviewed, still-current draft may be consumed at confirmation. */
+export function claimEncounterDamageDraft(
+    storage: Pick<Storage,"getItem"|"removeItem">,
+    expected: EncounterDamageDraft,
+    now: number
+): boolean {
+    const current = peekEncounterDamageDraft(storage, now);
+    if (!current || JSON.stringify(current) !== JSON.stringify(expected)) return false;
+    storage.removeItem(encounterDamageDraftKey);
+    return true;
+}
