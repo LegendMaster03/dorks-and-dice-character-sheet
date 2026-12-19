@@ -159,6 +159,7 @@ builder.Services.AddScoped<INativeMagicAdvancementAuthority>(services =>
 builder.Services.AddSingleton(NativeOwnerShortRestPolicy.FirstParty(
     builder.Configuration["CharacterAuthority:AllowOwnerShortRestDeclaration"]));
 builder.Services.AddScoped<NativeOwnerShortRestService>();
+builder.Services.AddScoped<NativeManualHealthService>();
 builder.Services.AddScoped<CharacterCraftingService>();
 builder.Services.AddScoped<CharacterPresentationService>();
 builder.Services.AddHealthChecks();

@@ -250,6 +250,7 @@ export function renderCharacterWorkspace(
             saving: routine.mutation?.kind === "health-update"
                 || routine.mutation?.kind === "death-saves-update",
             onSetCurrentHitPoints: handlers.routine.setCurrentHitPoints,
+            onAdjustNativeHealth: handlers.routine.adjustNativeHealth,
             onSetDeathSaves: handlers.routine.setDeathSaves
         },
         {

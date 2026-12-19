@@ -1,3 +1,4 @@
+import type { NativeManualHealthInput } from "../character-state-api.js";
 /**
  * Defines the callbacks handed to sheet rendering; mutation effects belong to workflows, not DOM
  * construction.
@@ -52,6 +53,7 @@ export interface RoutineCharacterHandlers {
     clearPortrait(): void;
     deleteArt(assetId: string): void;
     artContentUrl(assetId: string): string;
+    adjustNativeHealth?(input: NativeManualHealthInput): Promise<boolean>;
     setCurrentHitPoints(currentHitPoints: number | null): void;
     setDeathSaves(successes: number, failures: number): void;
     addNote(content: string): void;

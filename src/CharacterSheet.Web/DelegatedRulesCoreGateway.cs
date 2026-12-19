@@ -183,6 +183,11 @@ public sealed class DelegatedRulesCoreGateway(
         SendJsonAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/conditions/roll-mode",
             JsonContent.Create(request, options: JsonOptions), cancellationToken);
 
+    public async Task<JsonNode> PlanNativeManualHealthAsync(JsonElement request, CancellationToken cancellationToken) =>
+        await SendJsonCoreAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/characters/health/adjust/plan",
+            JsonContent.Create(request, options: JsonOptions), cancellationToken, allowUnprocessable: true)
+        ?? throw new RulesCoreGatewayException("Rules Core returned an empty health response.");
+
     public Task<JsonNode> PlanVerifiedNativeRestAsync(
         JsonElement request, CancellationToken cancellationToken = default) =>
         SendJsonAsync<JsonNode>(HttpMethod.Post, "/api/mechanics/v1/characters/rest/plan",

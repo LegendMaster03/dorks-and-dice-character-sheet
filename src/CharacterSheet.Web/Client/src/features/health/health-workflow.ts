@@ -3,6 +3,8 @@
  * subsequent presentation refresh.
  */
 import {
+    adjustNativeCharacterHealth,
+    type NativeManualHealthInput,
     setCharacterCurrentHitPoints,
     setCharacterDeathSaves
 } from "../../character-state-api.js";
@@ -10,6 +12,7 @@ import type { HostEnvironment } from "../../host-environment.js";
 import type { RoutineStateWorkflow } from "../../core/application/routine-state-workflow.js";
 
 export interface HealthWorkflow {
+    adjustNative(characterId: string, input: NativeManualHealthInput): Promise<boolean>;
     setCurrentHitPoints(
         characterId: string,
         currentHitPoints: number | null
@@ -26,6 +29,11 @@ export function createHealthWorkflow(
     environment: HostEnvironment
 ): HealthWorkflow {
     return {
+        adjustNative(characterId, input) {
+            return routine.mutate("health-update", () => adjustNativeCharacterHealth(
+                environment, characterId, { ...input, eventId: crypto.randomUUID() }),
+                undefined, { reloadOnConflict: true });
+        },
         async setCurrentHitPoints(
             characterId: string,
             currentHitPoints: number | null

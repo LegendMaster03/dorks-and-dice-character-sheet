@@ -4,7 +4,7 @@
  */
 import { claimEncounterDamageDraft, peekEncounterDamageDraft, type EncounterDamageDraft } from "./encounter-damage-draft.js";
 import type { RecoveryUiState } from "../../app-state.js";
-import type { CharacterRecoveryRequestInput } from "../../character-state-api.js";
+import type { CharacterRecoveryRequestInput, NativeManualHealthInput } from "../../character-state-api.js";
 import {
     formatHealthTrack,
     type CharacterMechanicsView,
@@ -34,6 +34,7 @@ export interface HealthControlOptions {
     deathSaves?: DeathSaveState;
     readOnly?: boolean;
     saving?: boolean;
+    onAdjustNativeHealth?: (input: NativeManualHealthInput) => Promise<boolean>;
     onSetCurrentHitPoints?: (currentHitPoints: number | null) => void;
     onSetDeathSaves?: (successes: number, failures: number) => void;
 }
@@ -163,7 +164,7 @@ export function renderHealthQuickCard(
             toFiniteInteger(currentValue),
             hitPoints?.maximum,
             control.saving === true,
-            control.onSetCurrentHitPoints!)
+            control.onSetCurrentHitPoints!, control.onAdjustNativeHealth)
         : null;
 
     card.append(header, values, recovery);
@@ -609,7 +610,7 @@ export function renderHealthMechanicsCard(
             toFiniteInteger(currentValue),
             hitPoints?.maximum,
             control.saving === true,
-            control.onSetCurrentHitPoints));
+            control.onSetCurrentHitPoints, control.onAdjustNativeHealth));
     }
 
     const secondary = createElement(
@@ -741,7 +742,8 @@ function renderQuickHitPointAdjustment(
     current: number | null,
     maximum: unknown,
     saving: boolean,
-    onSetCurrentHitPoints: (currentHitPoints: number | null) => void
+    onSetCurrentHitPoints: (currentHitPoints: number | null) => void,
+    onNative?: HealthControlOptions["onAdjustNativeHealth"]
 ): HTMLElement {
     const controls = createElement("div", "dd-health-quick__adjust");
     controls.setAttribute("role", "group");
@@ -776,6 +778,13 @@ function renderQuickHitPointAdjustment(
     heal.disabled = disabled;
     amount.disabled = saving;
 
+    const critical = createElement("label", "dd-health-quick__critical");
+    const criticalInput = createElement("input") as HTMLInputElement;
+    criticalInput.type = "checkbox";
+    criticalInput.disabled = disabled;
+    critical.append(criticalInput, createElement("span", "", "Critical hit at 0 HP"));
+    let submitting = false;
+
     let staged: EncounterDamageDraft | null = null;
     const importStatus = createElement("p", "dd-health-quick__import-status");
     importStatus.setAttribute("aria-live", "polite");
@@ -809,12 +818,16 @@ function renderQuickHitPointAdjustment(
         }
     }, disabled);
 
-    const apply = (direction: -1 | 1): void => {
-        if (disabled || (staged && direction > 0)) return;
+    const apply = async (direction: -1 | 1): Promise<void> => {
+        if (disabled || submitting || (staged && direction > 0)) return;
         const parsed = parseOptionalInteger(amount.value);
         if (!parsed.valid || parsed.value === null || parsed.value < 0) return;
-        const next = adjustCurrentHitPoints(current, maximum, parsed.value, direction);
-        if (next === null) return;
+        if (onNative && (current === null || current < 0 || parsed.value < 1 || parsed.value > 1_000_000)) {
+            importStatus.textContent = current !== null && current < 0
+                ? "Use Details to correct negative Current HP before recording damage or healing."
+                : "Enter a positive whole-number amount.";
+            return;
+        }
         if (staged) {
             try {
                 if (!claimEncounterDamageDraft(window.localStorage, staged, Date.now())) {
@@ -829,11 +842,27 @@ function renderQuickHitPointAdjustment(
             clearPreview();
             importStatus.textContent = "";
         }
-        onSetCurrentHitPoints(next);
+        if (onNative && current !== null) {
+            submitting = true;
+            try {
+                await onNative({
+                    expectedCurrentHitPoints: current, operation: direction < 0 ? "damage" : "heal",
+                    amount: parsed.value,
+                    critical: current === 0 && direction < 0 && criticalInput.checked
+                });
+            } finally {
+                submitting = false;
+            }
+            return;
+        }
+        const next = adjustCurrentHitPoints(current, maximum, parsed.value, direction);
+        if (next !== null) onSetCurrentHitPoints(next);
     };
-    damage.addEventListener("click", () => apply(-1));
-    heal.addEventListener("click", () => apply(1));
-    controls.append(damage, amount, heal, receive, discard, importStatus);
+    damage.addEventListener("click", () => void apply(-1));
+    heal.addEventListener("click", () => void apply(1));
+    controls.append(damage, amount, heal);
+    if (onNative && current === 0) controls.append(critical);
+    controls.append(receive, discard, importStatus);
     return controls;
 }
 
@@ -883,7 +912,8 @@ function renderHitPointEditor(
     current: number | null,
     maximum: unknown,
     saving: boolean,
-    onSetCurrentHitPoints: (currentHitPoints: number | null) => void
+    onSetCurrentHitPoints: (currentHitPoints: number | null) => void,
+    onNative?: HealthControlOptions["onAdjustNativeHealth"]
 ): HTMLElement {
     const details = createElement("details", "dd-health-editor");
     details.setAttribute("data-health-editor", "true");
@@ -974,7 +1004,9 @@ function renderHitPointEditor(
     add.addEventListener("click", () => apply(1));
 
     adjust.append(amountField, subtract, add);
-    body.append(direct, adjust);
+    body.append(direct);
+    if (!onNative) body.append(adjust);
+    else body.append(renderQuickHitPointAdjustment(current, maximum, saving, onSetCurrentHitPoints, onNative));
     details.append(body);
     attachFloatingDisclosure(details, "Adjust hit points", true);
     return details;

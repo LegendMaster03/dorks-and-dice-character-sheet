@@ -128,6 +128,17 @@ public static class CharacterStateEndpointExtensions
                     cancellationToken),
                 mutating: true));
 
+        app.MapPost("/api/characters/{characterId:guid}/state/health/adjust", async (
+            Guid characterId,
+            NativeManualHealthDeclaration request,
+            NativeManualHealthService service,
+            CancellationToken cancellationToken) =>
+        {
+            var change = await service.AdjustAsync(characterId, request, cancellationToken);
+            return change.Result is { } result ? ToApiResult(result, mutating: true) :
+                Results.Json(new { error = change.Error }, statusCode: change.Conflict ? 409 : 422);
+        });
+
         app.MapPut("/api/characters/{characterId:guid}/state/death-saves", async (
             Guid characterId,
             CharacterDeathSavesRequest request,
