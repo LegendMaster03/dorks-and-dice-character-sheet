@@ -932,3 +932,41 @@ test("Sheet damage is sent only on a separate explicit click after a typed roll"
         else globalThis.window = prior;
     }
 });
+
+test("the Sheet stages each Tracker damage type but only applies the reviewed amount", async () => {
+    const { renderHealthQuickCard } = await import("../.test-dist/features/health/health.js");
+    const { writeEncounterDamageDraft, takeEncounterDamageDraft } = await import("../.test-dist/features/health/encounter-damage-draft.js");
+    const prior = globalThis.window;
+    const records = new Map();
+    globalThis.window = { localStorage: {
+        getItem: key => records.get(key) ?? null,
+        setItem: (key, value) => records.set(key, value),
+        removeItem: key => records.delete(key)
+    }};
+    try {
+        const changes = [];
+        const card = renderHealthQuickCard(null, {currentHitPoints: 11,onSetCurrentHitPoints: n=>changes.push(n)});
+        const receive = byTag(card, "button").find(b=>b.textContent==="Use Tracker damage");
+        const amount = byAttribute(card, "aria-label", "Hit point adjustment amount")[0];
+        const damage = byAttribute(card, "data-health-action", "damage")[0];
+        const now = Date.now();
+        assert.ok(writeEncounterDamageDraft(window.localStorage,{version:1,action:"Wolf · bite",
+            parts:[{type:"piercing",total:4},{type:"poison",total:2}],createdAt:now},now));
+        receive.dispatchEvent({type:"click"});
+        assert.equal(amount.value,"6");
+        assert.match(visibleText(card), /4 piercing \+ 2 poison/);
+        assert.deepEqual(changes,[]);
+        assert.equal(takeEncounterDamageDraft(window.localStorage, now), null);
+        amount.value="4";
+        damage.dispatchEvent({type:"click"});
+        assert.deepEqual(changes,[7]);
+        assert.equal(amount.value,"");
+        damage.dispatchEvent({type:"click"});
+        assert.deepEqual(changes,[7]);
+        const readOnly=renderHealthQuickCard(null,{currentHitPoints:11,readOnly:true,onSetCurrentHitPoints:()=>{}});
+        assert.equal(byTag(readOnly,"button").some(b=>b.textContent==="Use Tracker damage"),false);
+    } finally {
+        if (prior === undefined) delete globalThis.window;
+        else globalThis.window = prior;
+    }
+});
