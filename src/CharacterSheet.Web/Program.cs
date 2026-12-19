@@ -154,12 +154,10 @@ builder.Services.AddScoped<NativeMagicOwnerService>();
 // independently trusted gameplay evidence source is installed.
 builder.Services.AddScoped<INativeMagicAdvancementAuthority>(services =>
     services.GetRequiredService<SiteNativeMagicAuthority>());
-// Explicit table-adjudication option, not a selected global healing policy.
-builder.Services.AddSingleton(new NativeOwnerShortRestPolicy(
-    string.Equals(builder.Configuration["CharacterAuthority:AllowOwnerShortRestDeclaration"],
-        "true", StringComparison.OrdinalIgnoreCase),
-    int.TryParse(builder.Configuration["CharacterAuthority:ShortRestMinimumDieHealing"], out var restMinimumHealing)
-        ? restMinimumHealing : null));
+// Native Short Rest is enabled by default. An explicit deployment opt-out
+// does not change the authored healing floor when recovery is enabled.
+builder.Services.AddSingleton(NativeOwnerShortRestPolicy.FirstParty(
+    builder.Configuration["CharacterAuthority:AllowOwnerShortRestDeclaration"]));
 builder.Services.AddScoped<NativeOwnerShortRestService>();
 builder.Services.AddScoped<CharacterCraftingService>();
 builder.Services.AddScoped<CharacterPresentationService>();

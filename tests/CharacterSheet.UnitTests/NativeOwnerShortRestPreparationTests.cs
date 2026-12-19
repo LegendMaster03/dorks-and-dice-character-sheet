@@ -35,6 +35,23 @@ public sealed class NativeOwnerShortRestPreparationTests
         new(Guid.NewGuid(), true, true, true, [new(Occurrence, 5)]);
     private static NativeOwnerShortRestPolicy Policy() => new(true, 0);
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("true", true)]
+    [InlineData("false", false)]
+    [InlineData("invalid", false)]
+    public void FirstPartyShortRestUsesOneHpMinimumWithAnExplicitAvailabilityOptOut(string? setting, bool enabled)
+    {
+        var policy = NativeOwnerShortRestPolicy.FirstParty(setting);
+        Assert.Equal(enabled, policy.Enabled);
+        Assert.Equal(1, policy.MinimumDieHealing);
+        var prepared = NativeOwnerShortRestPreparationBuilder.Prepare(State(), Primary(), Declaration(), policy);
+        if (enabled)
+            Assert.Equal(1, prepared.Completed!.Command.GetProperty("policy").GetProperty("minimumDieHealing").GetInt32());
+        else
+            Assert.Null(prepared.Completed);
+    }
+
     [Fact]
     public void HitDiceSetupRequiresExplicitCurrentBalancesAndNeverReplacesAnExistingPool()
     {

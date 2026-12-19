@@ -5,8 +5,13 @@ using CharacterSheet.Domain.Characters;
 
 namespace CharacterSheet.Application.Characters;
 
-/// <summary>Explicit server policy; no global default healing rule.</summary>
-public sealed record NativeOwnerShortRestPolicy(bool Enabled, int? MinimumDieHealing);
+/// <summary>Server-owned Short Rest policy; the client never selects its healing floor.</summary>
+public sealed record NativeOwnerShortRestPolicy(bool Enabled, int? MinimumDieHealing)
+{
+    public static NativeOwnerShortRestPolicy FirstParty(string? configuredAvailability) =>
+        new(configuredAvailability is null ||
+            string.Equals(configuredAvailability, "true", StringComparison.OrdinalIgnoreCase), 1);
+}
 
 /// <summary>Table-adjudicated facts and die rolls only, never an HP amount,
 /// modifier, current balance, resource maximum or signed snapshot.</summary>
