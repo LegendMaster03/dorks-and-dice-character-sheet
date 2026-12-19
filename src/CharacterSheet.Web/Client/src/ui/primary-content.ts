@@ -175,6 +175,7 @@ export function renderPrimaryContent(
                     readOnly: readOnly || structuralEditing || routine.status !== "ready" || routine.state === null,
                     resourceMutationPending: routine.mutation !== undefined && routine.mutation !== null,
                     onSpendResource: handlers.rules.spendResource,
+                    loadVerifiedSpellAccess: handlers.spells.loadVerifiedAccess,
                     toolbarHost: header
                 }),
                 renderChecksAndProceduresPresentation(
