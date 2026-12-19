@@ -26,7 +26,12 @@ public sealed record NativeClassDecisionPrimarySnapshot(Guid CharacterId, long C
 public interface INativeClassDecisionAuthority
 {
     Task<JsonNode?> ResolveAsync(NativeClassDecisionContext context, CancellationToken token);
+    Task<JsonNode?> PlanGeneralFeatAsync(NativeClassDecisionContext context,
+        NativeGeneralFeatSelection? selection, CancellationToken token) => Task.FromResult<JsonNode?>(null);
 }
+
+public sealed record NativeGeneralFeatSelection(string EventId, string OpportunityId,
+    string FeatId, string? AbilityAllocation = null, string? TrainingAllocation = null);
 
 public sealed record NativeClassDecisionHistory(int ClassLevel,
     IReadOnlyList<CharacterResolvedClassDecision> Decisions);

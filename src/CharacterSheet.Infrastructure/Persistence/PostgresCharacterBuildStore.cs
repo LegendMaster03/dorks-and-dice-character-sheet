@@ -368,6 +368,11 @@ public sealed class PostgresCharacterBuildStore(CharacterSheetDbContext dbContex
     {
         var root = await GetTrackedAsync(characterId, cancellationToken);
         if (root is null) return null;
+        var earned = await dbContext.Database.SqlQuery<int>(
+            $"""SELECT 1 AS "Value" FROM character_verified_state_events WHERE "CharacterId" = {characterId} AND "EarnedFeat" IS NOT NULL AND "EarnedFeat"::jsonb->>'advancementEntryId' = {featAdvancementEntryId.ToString("D")} LIMIT 1""")
+            .ToArrayAsync(cancellationToken);
+        if (earned.Length != 0)
+            throw new InvalidOperationException("An earned feat can not be removed through the manual feat editor.");
         root.RemoveFeatOccurrence(featAdvancementEntryId, changedAt);
         await dbContext.SaveChangesAsync(cancellationToken);
         return root;

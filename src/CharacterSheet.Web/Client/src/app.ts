@@ -460,7 +460,8 @@ function renderWorkspace(
                     void abilityWorkflow.clear(character.characterId, abilityKey)
             },
             feats: {
-                openChooser: () => featWorkflow.openChooser(),
+                earned: featWorkflow.earned(character.characterId),
+                openChooser: () => featWorkflow.openChooser("earned"),
                 closeChooser: () => featWorkflow.closeChooser(),
                 search: query => void featWorkflow.search(query),
                 add: conceptKey => void featWorkflow.add(character.characterId, conceptKey),

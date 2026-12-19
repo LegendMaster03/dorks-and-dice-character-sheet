@@ -701,7 +701,7 @@ public static class NativeCharacterPresentationBridge
         JsonNode? resourceChange = null;
         string? classHistoryReview = null;
         if (classDecisionAuthority is not null && decisionPrimary is { } primary &&
-            projection["classDecisionTracks"] is JsonArray { Count: 1 } decisionTracks &&
+            projection["classDecisionTracks"] is JsonArray { Count: > 0 } decisionTracks &&
             decisionTracks[0] is JsonObject track &&
             ReadText(track, "classId") is { Length: > 0 } decisionClass &&
             Guid.TryParseExact(ReadText(track, "occurrenceId"), "D", out var decisionOccurrence) &&

@@ -166,6 +166,8 @@ public interface INativeRulesCoreGateway
         Task.FromException<JsonNode>(new RulesCoreGatewayException("Reviewed local magic effects are unavailable."));
     Task<JsonNode> PlanVerifiedNativeClassDecisionAsync(JsonElement request, CancellationToken cancellationToken) =>
         Task.FromException<JsonNode>(new RulesCoreGatewayException("Native verified class decision authority is unavailable."));
+    Task<JsonNode> PlanVerifiedGeneralFeatAsync(JsonElement request, CancellationToken cancellationToken) =>
+        Task.FromException<JsonNode>(new RulesCoreGatewayException("Native verified general feat authority is unavailable."));
     Task<JsonNode> PlanVerifiedNativeMagicAsync(JsonElement request, CancellationToken cancellationToken) =>
         Task.FromException<JsonNode>(new RulesCoreGatewayException("Native verified magic authority is unavailable."));
     Task<JsonNode> ResolveNativeResourceAsync(
