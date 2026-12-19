@@ -1245,7 +1245,7 @@ foreach (var (origin, classId, level, expectedHp, expectedProf) in new[]
         : Equals(sheetResult.Mechanics?.HealthTracks?.Single().Maximum, expectedHp),
         "Native primary maximum HP did not respect ability allocation coverage");
     Ensure(Equals(sheetResult.Mechanics?.HealthTracks?.Single().Current, 5), "Persisted current HP was lost");
-    Ensure(Equals(sheetResult.Mechanics?.Training?.SingleOrDefault()?.EffectiveValue, expectedProf),
+    Ensure(Equals(sheetResult.Mechanics?.Training?.SingleOrDefault(value => value.Key == "proficiency.bonus")?.EffectiveValue, expectedProf),
         "Sheet fabricated or lost native proficiency");
     Ensure(sheetResult.Mechanics?.Competencies?.Entries.All(x =>
         x.Kind == "skill-family" || x.FormattedValue == "Unresolved" || x.FormattedValue?.EndsWith(" (baseline)", StringComparison.Ordinal) == true) == true,
