@@ -51,6 +51,20 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         return receipts;
     }
 
+    public async Task<IReadOnlyList<CharacterEarnedFeatReceipt>> GetEarnedFeatReceiptsAsync(
+        Guid characterId, CancellationToken cancellationToken = default)
+    {
+        var rows = await dbContext.Database.SqlQuery<string>(
+            $"""SELECT CASE WHEN ("EarnedFeat"::jsonb->>'eventId') = "EventId" THEN "EarnedFeat" ELSE '' END AS "Value" FROM character_verified_state_events WHERE "CharacterId" = {characterId} AND "EarnedFeat" IS NOT NULL""")
+            .ToArrayAsync(cancellationToken);
+        var receipts = rows.Select(CharacterEarnedFeatReceipt.Decode).OrderBy(r => r.ExpectedRevision).ToArray();
+        if (receipts.Any(r => r.CharacterId != characterId) ||
+            receipts.Select(r => r.OpportunityId).Distinct(StringComparer.Ordinal).Count() != receipts.Length ||
+            receipts.Select(r => r.AdvancementEntryId).Distinct().Count() != receipts.Length)
+            throw new InvalidOperationException("Earned feat history is inconsistent.");
+        return receipts;
+    }
+
     public async Task<IReadOnlyList<CharacterMagicCastReceipt>> GetPendingTableCastsAsync(Guid characterId,
         CancellationToken cancellationToken = default)
     {
@@ -368,7 +382,7 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
             batch.Mutations is null || batch.Mutations.Count > 300 ||
             (batch.HealthInputs?.Count ?? 0) > 300 ||
             batch.Mutations.Count + (batch.HealthInputs?.Count ?? 0) == 0 &&
-                batch.OrdinaryCasting is null && batch.SpellAcquisition is null && batch.MagicCast is null && batch.MagicLifecycle is null && batch.Advancement is null)
+                batch.OrdinaryCasting is null && batch.SpellAcquisition is null && batch.MagicCast is null && batch.MagicLifecycle is null && batch.Advancement is null && batch.EarnedFeat is null)
             throw new ArgumentException("A bounded verified batch and distinct event IDs are required.", nameof(batch));
 
         // Copy the plan before asynchronous work. Restrict it to exact Set
@@ -460,6 +474,17 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
                 batch.OrdinaryCasting is not null && advancementPrior != previousCasting)
                 throw new ArgumentException("Verified advancement must bind its ordinary transition and event.", nameof(batch));
         }
+        var feat = batch.EarnedFeat;
+        string? featEvidence = null;
+        if (feat is not null)
+        {
+            featEvidence = feat.Encode();
+            if (feat.CharacterId != characterId || feat.ExpectedRevision != batch.ExpectedRevision ||
+                batch.ExpectedOriginRevision is null || events.Length != 1 || events[0] != feat.EventId ||
+                batch.OrdinaryCasting is not null || acquisition is not null || cast is not null ||
+                lifecycle is not null || advancement is not null || healthInputs.Length != 0 || mutations.Length != 0)
+                throw new ArgumentException("An earned feat must use the exact isolated verified event.", nameof(batch));
+        }
         var healthKeys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var change in healthInputs)
         {
@@ -539,6 +564,15 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
         var root = await GetTrackedAsync(characterId, cancellationToken);
         if (root is null || root.MutationRevision != batch.ExpectedRevision)
             throw new InvalidOperationException("Character state changed since the operation was evaluated.");
+
+        if (feat is not null)
+        {
+            var priorFeats = await GetEarnedFeatReceiptsAsync(characterId, cancellationToken);
+            if (priorFeats.Any(r => r.OpportunityId == feat.OpportunityId ||
+                    r.AdvancementEntryId == feat.AdvancementEntryId) ||
+                root.AdvancementEntries.Any(e => e.Id == feat.AdvancementEntryId))
+                throw new InvalidOperationException("The earned feat opportunity is already spent.");
+        }
 
         // Managed casting is one complete saved snapshot, never a second
         // pool alongside legacy ordinary balances. A legacy migration requires
@@ -765,6 +799,9 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
                     root.ApplyInventoryTransaction(materials.Select(m => new CharacterInventoryConsumption(
                         m.OccurrenceId, m.ExpectedQuantity - m.NextQuantity)).ToArray(), [], changedAt);
             }
+            if (feat is not null)
+                root.AddAdvancement(CharacterAdvancementKind.Feat, feat.FeatId,
+                    null, null, changedAt, feat.AdvancementEntryId);
             if (cast is not null || lifecycle is not null)
                 root.RecordVerifiedStateChange(changedAt);
             await dbContext.SaveChangesAsync(cancellationToken);
@@ -781,7 +818,11 @@ public sealed class PostgresCharacterStateStore(CharacterSheetDbContext dbContex
             // revision once, irrespective of the number of aggregate setters.
             foreach (var eventId in events)
             {
-                if (acquisition is not null && eventId == acquisition.Receipt.EventId)
+                if (feat is not null && eventId == feat.EventId)
+                    await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                        $"""INSERT INTO character_verified_state_events ("CharacterId", "EventId", "CreatedAt", "EarnedFeat") VALUES ({characterId}, {eventId}, {changedAt}, {featEvidence})""",
+                        cancellationToken);
+                else if (acquisition is not null && eventId == acquisition.Receipt.EventId)
                     await dbContext.Database.ExecuteSqlInterpolatedAsync(
                         $"""INSERT INTO character_verified_state_events ("CharacterId", "EventId", "CreatedAt", "SpellAcquisition") VALUES ({characterId}, {eventId}, {changedAt}, {acquisitionEvidence})""",
                         cancellationToken);

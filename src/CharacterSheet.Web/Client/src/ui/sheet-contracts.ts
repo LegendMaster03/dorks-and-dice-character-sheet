@@ -113,6 +113,7 @@ export interface KnownSpellCharacterHandlers {
 }
 
 export interface FeatCharacterHandlers {
+    earned?: import("../features/features/earned-feats.js").EarnedFeatHandlers;
     openChooser(): void;
     closeChooser(): void;
     search(query: string): void;
