@@ -118,6 +118,8 @@ export interface HarvestingComponentEditInput {
 
 export interface HarvestingTableResolutionInput {
     creatureConceptKey?: string | null;
+    creatureLevel?: number;
+    creaturePresetId?: string;
     creatureType?: string | null;
     manualEdits?: {
         removeComponentKeys?: string[] | null;
@@ -135,6 +137,13 @@ export interface HarvestingResolvedTableResponse {
     creatureConceptKey: string | null;
     creatureDisplayName: string | null;
     creatureSize: string | null;
+    creatureProgression?: {
+        minimumLevel: number;
+        maximumLevel: number;
+        selectedLevel: number;
+        selectedPresetId: string | null;
+        presets: { id: string; name: string; totalLevel: number; sizeId?: string }[];
+    } | null;
     creatureOverridesApplied: boolean;
     manualEditsApplied: boolean;
 }

@@ -333,6 +333,46 @@ function renderCreatureSelection(
         }
     }
 
+    const progression = state.sourceKind === "monster" ? state.table?.creatureProgression : null;
+    if (progression) {
+        const grid = createElement("div", "dd-harvesting-input-grid");
+        const loading = state.tableStatus === "loading";
+        if (progression.presets.length) {
+            const label = createElement("label", "dd-harvesting-field");
+            label.append(createElement("span", "dd-harvesting-field__label", "Creature preset"));
+            const select = createElement("select", "dd-harvesting-field__control");
+            select.add(new Option("Base creature", ""));
+            for (const preset of progression.presets) {
+                select.add(new Option(`${preset.name} (level ${preset.totalLevel})`, preset.id));
+            }
+            select.value = progression.selectedPresetId ?? "";
+            select.disabled = loading;
+            select.addEventListener("change", () =>
+                void handlers.setCreatureProgression(select.value || null, null));
+            label.append(select);
+            grid.append(label);
+        }
+
+        const label = createElement("label", "dd-harvesting-field");
+        label.append(createElement("span", "dd-harvesting-field__label", "Creature level"));
+        const input = createElement("input", "dd-harvesting-field__control");
+        input.type = "number";
+        input.min = String(progression.minimumLevel);
+        input.max = String(progression.maximumLevel);
+        input.step = "1";
+        input.required = true;
+        input.value = String(progression.selectedLevel);
+        input.disabled = loading;
+        input.addEventListener("change", () => {
+            if (input.reportValidity()) {
+                void handlers.setCreatureProgression(progression.selectedPresetId, input.valueAsNumber);
+            }
+        });
+        label.append(input);
+        grid.append(label);
+        card.append(grid);
+    }
+
     if (state.table !== null) {
         const facts = createElement("dl", "dd-harvesting-facts");
         appendFact(
