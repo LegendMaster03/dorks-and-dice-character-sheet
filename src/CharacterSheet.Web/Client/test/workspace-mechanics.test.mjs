@@ -795,6 +795,26 @@ test("top-row Hit Points tracker exposes D&D Beyond-style Heal and Damage contro
     assert.match(visibleText(card), /Nonlethal Damage\s+2/);
 });
 
+test("missing current HP offers a direct setter without assuming full HP", () => {
+    const saved = [];
+    const rendered = renderCharacterWorkspace(character, builder, routine([], {}, false, null), "actions",
+        false, "view", guidedBuilder, null,
+        { healthTracks: [{ key: "hp", label: "Hit Points", role: "hit-points", maximum: 10 }] },
+        { ...handlers, routine: { ...handlers.routine, setCurrentHitPoints(value) { saved.push(value); } } });
+    const card = byClass(rendered, "dd-health-quick")[0];
+    const toggle = byClass(card, "dd-health-quick__details-toggle")[0];
+    assert.equal(toggle.textContent, "Set Current HP");
+    assert.equal(byAttribute(card, "data-health-action", "damage")[0].disabled, true);
+    assert.equal(byAttribute(card, "data-health-action", "heal")[0].disabled, true);
+    const setter = byAttribute(card, "data-health-direct-setter", "true")[0];
+    const field = byClass(setter, "dd-health-editor__input")[0];
+    assert.equal(field.value, "");
+    assert.deepEqual(saved, []);
+    field.value = "7";
+    byAttribute(setter, "data-health-action", "set-current")[0].dispatchEvent({ type: "click" });
+    assert.deepEqual(saved, [7]);
+});
+
 test("Death Saves remain visible and editable through persisted runtime handlers", () => {
     const saved = [];
     const rendered = renderCharacterWorkspace(
@@ -2814,6 +2834,10 @@ test("partial actions offer only structured baseline damage from Core", () => {
             { key: "feature:blast", name: "Eldritch Blast", actionKind: "attack", actionStatus: "partial",
                 ordinaryDamage: [{ profileId: "beam", delivery: "spell", count: 1, sides: 10, modifier: 0, damageType: "force" }] },
             { key: "weapon:dagger", name: "Dagger", actionKind: "attack", actionStatus: "partial",
+                ordinaryAccuracy: { status: "resolved", knownSourcesOnly: true, trainingLevel: 1,
+                    options: [{ profileId: "melee", delivery: "melee", governingAbility: "dexterity", modifier: 2,
+                        baseAttackBonus: 0, proficiencyModifier: 0, trainingContribution: 0,
+                        abilityModifier: 2, armorAdjustment: 0, conditionAdjustment: 0 }] },
                 ordinaryDamage: [
                     { profileId: "melee", delivery: "melee", governingAbility: "strength", count: 1, sides: 4, modifier: -1, damageType: "piercing" },
                     { profileId: "melee", delivery: "melee", governingAbility: "dexterity", count: 1, sides: 4, modifier: 2, damageType: "piercing" }
@@ -2824,6 +2848,13 @@ test("partial actions offer only structured baseline damage from Core", () => {
     const sheet = renderCharacterWorkspace(character, builder, routine([], {}, false), "actions", false, "view", guidedBuilder, null, report, handlers);
     assert.match(visibleText(byAttribute(sheet, "data-action-damage-roll", "feature:blast")[0]), /1d10 force \/ beam/);
     const dagger = byAttribute(sheet, "data-action-row-key", "weapon:dagger")[0];
+    assert.match(visibleText(dagger), /\+2 \(baseline\)/);
+    assert.doesNotMatch(visibleText(dagger), /Unresolved/);
+    const blast = byAttribute(sheet, "data-action-row-key", "feature:blast")[0];
+    assert.match(visibleText(blast), /Hit unavailable/);
+    assert.doesNotMatch(visibleText(blast), /Unresolved/);
+    const unverified = byAttribute(sheet, "data-action-row-key", "weapon:unverified")[0];
+    assert.match(visibleText(unverified), /Unresolved/);
     assert.match(visibleText(dagger), /Melee · Strength · 1d4 − 1 piercing/);
     assert.match(visibleText(dagger), /Melee · Dexterity · 1d4 \+ 2 piercing/);
     assert.equal(byAttribute(sheet, "data-action-damage-roll", "weapon:unverified").length, 0);
