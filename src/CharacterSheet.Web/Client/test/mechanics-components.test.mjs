@@ -900,3 +900,35 @@ test("ordinary damage rolls are independent and unsupported formulas remain refe
     assert.equal(byAttribute(renderActionsPresentation([row("archived")], { readOnly: true }),
         "data-action-damage-roll", "archived").length, 0);
 });
+
+test("Sheet damage is sent only on a separate explicit click after a typed roll", async () => {
+    const { sheetDamageDraftKey, takeSheetDamageDraft } = await import("../.test-dist/features/actions/sheet-damage-draft.js");
+    const prior = globalThis.window;
+    const state = new Map();
+    globalThis.window = { localStorage: {
+        getItem: key => state.get(key) ?? null,
+        setItem: (key, value) => state.set(key, value),
+        removeItem: key => state.delete(key)
+    }};
+    try {
+        const rendered = renderActionsPresentation([{
+            key: "eldritch", name: "Eldritch Blast", actionType: "attack", actionStatus: "resolved",
+            ordinaryDamage: [{ profileId: "beam", count: 1, sides: 10, modifier: 0, damageType: "force", delivery: "spell" }]
+        }], {readOnly: false});
+        const button = name => byTag(rendered, "button").find(button => button.textContent === name);
+        const send = button("Send to Tracker");
+        assert.equal(send.disabled, true);
+        button("Roll damage").dispatchEvent({type: "click"});
+        assert.equal(send.disabled, false);
+        assert.equal(state.has(sheetDamageDraftKey), false);
+        send.dispatchEvent({type: "click"});
+        const draft = takeSheetDamageDraft(window.localStorage, Date.now());
+        assert.equal(draft.action, "Eldritch Blast");
+        assert.equal(draft.option, "Per beam");
+        assert.equal(draft.type, "force");
+        assert.ok(draft.total >= 1 && draft.total <= 10);
+    } finally {
+        if (prior === undefined) delete globalThis.window;
+        else globalThis.window = prior;
+    }
+});

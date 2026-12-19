@@ -7,6 +7,7 @@ import { createButton, createElement, createInlineState } from "../../ui/compone
 import { bindFloatingCard, closeFloatingCards, prepareFloatingCard } from "../../ui/floating-card.js";
 import type { NativeMagicAccessResponse } from "../../character-state-api.js";
 import { renderSpellAttack } from "../../ui/spell-attack-roll.js";
+import { writeSheetDamageDraft, type SheetDamageDraft } from "./sheet-damage-draft.js";
 import { readOrdinaryDamageDice, rollOrdinaryDamage } from "./damage-roll.js";
 import { D20_ROLL_MODES, formatD20Selection, rollD20, rollModeLabel, type D20RollMode } from "../../dice/roll-selection.js";
 import {
@@ -238,7 +239,7 @@ function ordinaryDamageLayouts(action: ActionAttackView) {
         const formula = ordinaryDamageFormula(value);
         const dice = readOrdinaryDamageDice(formula);
         if (!dice) return [];
-        return [{ dice, formula, type: value.damageType,
+        return [{ dice, formula, type: value.damageType, canSend: true,
             label: value.delivery === "spell" ? "Per beam" :
                 typeLabel(value.profileId) + " · " + typeLabel(value.governingAbility ?? "") }];
     });
@@ -249,7 +250,7 @@ function renderDamageCell(entry: Entry, options: ActionPresentationOptions): HTM
     const layouts = ordinaryDamageLayouts(action);
     const legacy = action.actionStatus === "resolved" ? readOrdinaryDamageDice(action.damage) : null;
     if (layouts.length === 0 && legacy)
-        layouts.push({ dice: legacy, formula: ordinaryDamageFormula(legacy), type: action.damageType ?? "", label: "" });
+        layouts.push({ dice: legacy, formula: ordinaryDamageFormula(legacy), type: action.damageType ?? "", label: "", canSend: false });
     const summaries = [...new Set(layouts.map(layout => layout.formula + (layout.type ? " " + layout.type : "")))];
     const formula = summaries.length === 1 ? summaries[0] + (layouts[0].label === "Per beam" ? " / beam" : "")
         : summaries.length > 1 ? "Damage options" : damage(action);
@@ -264,11 +265,35 @@ function renderDamageCell(entry: Entry, options: ActionPresentationOptions): HTM
     const result = createElement("p", "dd-contextual-check__result");
     result.setAttribute("role", "status");
     result.setAttribute("data-action-damage-result", action.key);
-    const controls = layouts.map(({ dice, label, formula, type }) =>
+    let draft: SheetDamageDraft | null = null;
+    const transferStatus = createElement("p", "dd-contextual-check__hint");
+    transferStatus.setAttribute("aria-live", "polite");
+    const send = createButton("Send to Tracker", "dd-button", () => {
+        if (!draft) return;
+        try {
+            const now = Date.now();
+            const sent = writeSheetDamageDraft(window.localStorage, { ...draft, createdAt: now }, now);
+            transferStatus.textContent = sent
+                ? "In the Tracker, open the target’s HP and choose Use Sheet damage."
+                : "Could not send this roll. Enter it in the Tracker manually.";
+        } catch {
+            transferStatus.textContent = "Browser storage is unavailable. Enter the roll in the Tracker manually.";
+        }
+    });
+    send.hidden = !layouts.some(layout => layout.canSend && layout.type);
+    send.disabled = true;
+    const controls = layouts.map(({ dice, label, formula, type, canSend }) =>
         createButton(layouts.length === 1 ? "Roll damage" : label + " · " + formula + " " + type,
             "dd-button dd-button--primary", () => {
+            draft = null;
+            send.disabled = true;
+            transferStatus.textContent = "";
             try {
                 const { dice: values, total } = rollOrdinaryDamage(dice);
+                if (canSend && type && total > 0) {
+                    draft = {version: 1, action: action.name, option: label, type, total, createdAt: Date.now()};
+                    send.disabled = false;
+                }
                 const modifier = dice.modifier === 0 ? "" : (dice.modifier > 0 ? " + " : " − ") + Math.abs(dice.modifier);
                 result.textContent = (label ? label + ": " : "") + values.join(" + ") + modifier +
                     " = " + total + (type ? " " + type : "") + " damage";
@@ -279,7 +304,7 @@ function renderDamageCell(entry: Entry, options: ActionPresentationOptions): HTM
     panel.append(createElement("h4", undefined, action.name + " Damage Roll"),
         createElement("p", "dd-contextual-check__hint",
             "Base damage only. Apply additional damage modifiers, criticals, and target effects separately."),
-        ...controls, result);
+        ...controls, result, send, transferStatus);
     column.append(trigger, panel);
     return column;
 }
