@@ -99,6 +99,11 @@ public interface ICharacterStateStore
         CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("Earned class level history is unavailable.");
 
+    /// <summary>Read exact owner-persisted feat provenance; pair with the same root revision.</summary>
+    Task<IReadOnlyList<CharacterEarnedFeatReceipt>> GetEarnedFeatReceiptsAsync(Guid characterId,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Earned feat history is unavailable.");
+
     /// <summary>Pending local table cast receipts; no inference from resource balances.</summary>
     Task<IReadOnlyList<CharacterMagicCastReceipt>> GetPendingTableCastsAsync(Guid characterId,
         CancellationToken cancellationToken = default) =>

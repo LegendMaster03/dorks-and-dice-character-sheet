@@ -16,6 +16,7 @@ import {
     hasPendingBuildMutation,
     toRuleReferenceDisplay
 } from "../../ui/sheet-model.js";
+import { renderEarnedFeatChooser } from "./earned-feats.js";
 import type { FeatCharacterHandlers } from "../../ui/sheet-contracts.js";
 import { bindFloatingCard, closeFloatingCards, createFloatingCardClose, prepareFloatingCard } from "../../ui/floating-card.js";
 
@@ -216,7 +217,8 @@ export function renderFeaturesSection(
                 "dd-button dd-button--secondary",
                 builder.featChooser.kind === "open" ? handlers.closeChooser : handlers.openChooser, pending));
         }
-        if (builder.featChooser.kind === "open" && editable) content.append(renderFeatChooser(builder, handlers));
+        if (builder.featChooser.kind === "open" && editable)
+            content.append(handlers.earned ? renderEarnedFeatChooser(handlers.earned, true) : renderFeatChooser(builder, handlers));
         for (const occurrence of builder.build.progressionEntries.filter(value => value.kind === "feat")) {
             const reference = builder.featReferences[occurrence.id] ?? {
                 status: "loading" as const, conceptKey: occurrence.ruleConceptKey

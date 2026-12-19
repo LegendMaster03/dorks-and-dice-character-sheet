@@ -17,4 +17,4 @@ public sealed record CharacterVerifiedIntegerBatch(
     CharacterMagicCastChange? MagicCast = null,
     CharacterMagicLifecycleChange? MagicLifecycle = null,
     CharacterVerifiedAdvancementChange? Advancement = null,
-    bool RequireNoLiveMagicEffects = false);
+    bool RequireNoLiveMagicEffects = false, CharacterEarnedFeatReceipt? EarnedFeat = null);

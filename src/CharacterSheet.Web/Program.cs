@@ -478,6 +478,8 @@ app.MapPut("/api/characters/{characterId:guid}/build/advancements/{advancementEn
     }
 });
 
+app.MapNativeGeneralFeatSheet();
+
 app.MapPost("/api/characters/{characterId:guid}/build/feats", async (
     Guid characterId,
     RuleConceptSelectionRequest request,

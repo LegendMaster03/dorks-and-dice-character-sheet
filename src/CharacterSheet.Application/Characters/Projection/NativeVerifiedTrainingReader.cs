@@ -45,8 +45,8 @@ public static class NativeVerifiedTrainingReader
             var origin = await origins.GetAsync(characterId, token);
             if (root is null || root.MutationRevision != characterRevision ||
                 origin is null || origin.Revision != originRevision || originRevision < 1 ||
-                root.AdvancementEntries.Count != 1 ||
-                root.AdvancementEntries.Single() is not { Kind: CharacterAdvancementKind.Class, Level: >= 1 and <= 20 } track ||
+                root.AdvancementEntries.Count(e => e.Kind != CharacterAdvancementKind.Feat) != 1 ||
+                root.AdvancementEntries.Single(e => e.Kind != CharacterAdvancementKind.Feat) is not { Kind: CharacterAdvancementKind.Class, Level: >= 1 and <= 20 } track ||
                 root.FoundationalSelections.Any(s => s.Category is not
                     (CharacterFoundationalSelectionCategory.Species or CharacterFoundationalSelectionCategory.Subspecies or
                      CharacterFoundationalSelectionCategory.Upbringing or CharacterFoundationalSelectionCategory.Background)))
