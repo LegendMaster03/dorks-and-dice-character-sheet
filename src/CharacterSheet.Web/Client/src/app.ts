@@ -290,7 +290,8 @@ function render(): void {
     if ((wasEditorFocused || returningFromAdvancement) && nextEditor &&
         !nextEditor.hasAttribute("inert") && !nextEditor.querySelector('[role="dialog"] [role="dialog"]')) {
         const replacement = returningFromAdvancement
-            ? nextEditor.querySelector<HTMLElement>("[data-editor-configure-class]")
+            ? nextEditor.querySelector<HTMLElement>('[data-advancement-entry-point="edit-character"]')
+                ?? nextEditor.querySelector<HTMLElement>("[data-editor-configure-class]")
                 ?? nextEditor.querySelector<HTMLElement>('[data-character-editor-navigation][aria-current="page"]')
             : navKey
                 ? nextEditor.querySelector<HTMLElement>('[data-character-editor-navigation="' + CSS.escape(navKey) + '"]')

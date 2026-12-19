@@ -20,7 +20,8 @@ import {
 
 export function renderCombatSummaryBand(
     mechanics: CharacterMechanicsView | null,
-    conditions: HTMLElement
+    conditions: HTMLElement,
+    savingThrows?: HTMLElement
 ): HTMLElement {
     const band = createElement("section", "dd-combat-band");
     band.setAttribute("aria-label", "Combat summary");
@@ -30,6 +31,7 @@ export function renderCombatSummaryBand(
         createElement("h3", "dd-combat-band__heading", "Initiative"),
         renderQuickMechanicalValue(findInitiativeValue(mechanics?.combatFundamentals)),
         renderCombatFundamentalRows(mechanics));
+    if (savingThrows) initiative.append(savingThrows);
 
     band.append(
         initiative,

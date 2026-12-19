@@ -5,7 +5,7 @@
  */
 import { formatD20Selection, rollD20, type D20RollMode } from "../../dice/roll-selection.js";
 import { createButton, createElement } from "../../ui/components.js";
-import { createFloatingCardClose, prepareFloatingCard, showFloatingCard, toggleFloatingCard } from "../../ui/floating-card.js";
+import { prepareFloatingCard, showFloatingCard, toggleFloatingCard } from "../../ui/floating-card.js";
 import type { NativeMagicRollContribution } from "../../character-state-api.js";
 import type { CharacterMechanicsView, CompetencyView, MechanicalScalar } from "../../ui/character-mechanics.js";
 
@@ -252,8 +252,7 @@ export function attachContextualChecks(
         const label = target?.label ?? task!.label;
         const button = createButton(value.textContent ?? "", "dd-contextual-roll-trigger", () => {
             if (!toggleFloatingCard(popover, button)) return;
-            popover.replaceChildren(renderContextualCheck(target, task, resolveMode, resolveTaskCheck, fearRelevant, resolveMagic),
-                createFloatingCardClose(popover));
+            popover.replaceChildren(renderContextualCheck(target, task, resolveMode, resolveTaskCheck, fearRelevant, resolveMagic));
             showFloatingCard(popover, button);
             popover.querySelector<HTMLElement>('[data-check-roll-mode="automatic"]')?.focus();
         });

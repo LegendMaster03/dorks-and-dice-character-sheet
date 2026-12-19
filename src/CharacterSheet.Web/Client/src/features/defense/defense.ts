@@ -8,6 +8,7 @@ import {
     type CalculatedMechanicalValueView,
     type CharacterMechanicsView
 } from "../../ui/character-mechanics.js";
+import { prepareFloatingCard, showFloatingCard, toggleFloatingCard } from "../../ui/floating-card.js";
 import { createElement, createSectionCard } from "../../ui/components.js";
 import {
     appendSources,
@@ -19,11 +20,11 @@ import {
 } from "../../core/mechanics/mechanic-value.js";
 
 export const ARMOR_CLASS_SCAFFOLD: readonly MechanicalScaffoldSlot[] = [
-    { id: "armor-class", label: "Armor Class", keys: ["ac.normal", "defense.ac.total", "defense.ac", "ac"], labels: ["Armor Class", "AC", "Full AC"] },
+    { id: "armor-class", label: "Armor Class", keys: ["ac.normal", "defense.ac.total", "defense.ac", "ac"], labels: ["Armor Class", "AC", "Full AC", "Standard AC"] },
     { id: "touch-armor-class", label: "Touch Armor Class", keys: ["ac.touch", "defense.ac.touch"], labels: ["Touch", "Touch AC"] },
     { id: "flat-footed-armor-class", label: "Flat-Footed Armor Class", keys: ["ac.flat-footed", "defense.ac.flat-footed"], labels: ["Flat-Footed", "Flat-Footed AC"] },
     { id: "touch-flat-footed-armor-class", label: "Exposed Touch AC",
-        keys: ["ac.touch-flat-footed", "defense.ac.touch-flat-footed"], labels: ["Touch Flat-Footed AC", "Touch Flat-Footed Armor Class"] },
+        keys: ["ac.touch-flat-footed", "defense.ac.touch-flat-footed", "defense.ac.exposed-touch"], labels: ["Touch Flat-Footed AC", "Touch Flat-Footed Armor Class", "Exposed Touch Armor Class"] },
     { id: "base-armor-class", label: "Base AC", keys: ["ac.base", "defense.ac.base"], labels: ["Base Armor Class"] }
 ];
 
@@ -71,7 +72,7 @@ function renderShieldOutline(): HTMLElement {
 let shieldSequence = 0;
 
 const SHIELD_REGIONS = [
-    { position: "top", label: "Full AC" },
+    { position: "top", label: "Standard AC" },
     { position: "left", label: "Touch AC" },
     { position: "right", label: "Flat-Footed AC" },
     { position: "bottom", label: "Exposed Touch AC" },
@@ -93,30 +94,44 @@ function renderArmorClassCard(
     const outline = renderShieldOutline();
     shield.append(outline);
     shield.setAttribute("data-ac-selected", "none");
-    const disclosure = createElement("details", "dd-combat-ac__details");
-    const summary = createElement("summary", "dd-combat-ac__details-toggle", "AC Details");
-    disclosure.append(summary);
-    const body = createElement("div", "dd-combat-ac__details-body");
+    const panel = createElement("section", "dd-combat-ac__floating dd-action-detail");
+    const id = "dd-ac-shield-" + ++shieldSequence;
+    prepareFloatingCard(panel, "Armor Class breakdown", id);
+    const heading = createElement("h3", "dd-combat-ac__floating-heading", "Armor Class breakdown");
+    heading.tabIndex = -1;
+    panel.append(heading);
     const sections: HTMLElement[] = [];
     const controls: HTMLButtonElement[] = [];
-    const id = "dd-ac-shield-" + ++shieldSequence;
-    // Disclosure visibility and explicit segment selection are independent.
     let selectedIndex: number | undefined;
-    const showSections = (): void => {
+    const syncSelection = (): void => {
         shield.setAttribute("data-ac-selected",
             selectedIndex === undefined ? "none" : SHIELD_REGIONS[selectedIndex].position);
         sections.forEach((section, index) => {
-            section.hidden = selectedIndex !== undefined && selectedIndex !== index;
-            controls[index].setAttribute("aria-expanded", String(disclosure.open && !section.hidden));
+            section.hidden = selectedIndex !== index;
+            controls[index].setAttribute("aria-expanded", String(selectedIndex === index));
             controls[index].setAttribute("aria-pressed", String(selectedIndex === index));
         });
     };
     const selectSegment = (index: number): void => {
-        const alreadySelected = disclosure.open && selectedIndex === index;
-        selectedIndex = alreadySelected ? undefined : index;
-        disclosure.open = !alreadySelected;
-        showSections();
+        const trigger = controls[index];
+        if (typeof panel.showPopover !== "function") return;
+        if (!toggleFloatingCard(panel, trigger)) {
+            selectedIndex = undefined;
+            syncSelection();
+            trigger.focus({ preventScroll: true });
+            return;
+        }
+        selectedIndex = index;
+        syncSelection();
+        showFloatingCard(panel, trigger);
+        heading.focus({ preventScroll: true });
     };
+    panel.addEventListener("toggle", () => {
+        if (!panel.matches(":popover-open")) {
+            selectedIndex = undefined;
+            syncSelection();
+        }
+    });
     // SVG hit areas follow the actual shield contours; HTML buttons remain the
     // keyboard-accessible controls for the same operation.
     outline.addEventListener("click", event => {
@@ -141,7 +156,8 @@ function renderArmorClassCard(
         const control = createElement("button", "dd-ac-shield__control") as HTMLButtonElement;
         control.type = "button";
         control.setAttribute("aria-label", label + ": " + formatted + ". View details");
-        control.setAttribute("aria-controls", id + "-" + region.position);
+        control.setAttribute("aria-controls", id);
+        control.setAttribute("aria-haspopup", "true");
         control.setAttribute("aria-expanded", "false");
         control.setAttribute("aria-pressed", "false");
         control.append(
@@ -170,7 +186,7 @@ function renderArmorClassCard(
         }
         sections.push(section);
         controls.push(control);
-        body.append(section);
+        panel.append(section);
         control.addEventListener("click", () => selectSegment(index));
     });
 
@@ -180,20 +196,10 @@ function renderArmorClassCard(
         const additional = createElement("section", "dd-combat-ac__detail");
         additional.append(createElement("h4", "dd-combat-ac__detail-title", "Additional AC profiles"));
         for (const value of extras) additional.append(renderMechanicalValue(value, true));
-        body.append(additional);
+        panel.append(additional);
     }
-    // Opening the general disclosure does not select any segment. Clear an
-    // explicit selection synchronously on summary activation, including keyboard activation.
-    summary.addEventListener("click", () => {
-        selectedIndex = undefined;
-        showSections();
-    });
-    disclosure.addEventListener("toggle", () => {
-        if (!disclosure.open) selectedIndex = undefined;
-        showSections();
-    });
-    disclosure.append(body);
-    card.append(shield, disclosure);
+    syncSelection();
+    card.append(shield, panel);
     return card;
 }
 

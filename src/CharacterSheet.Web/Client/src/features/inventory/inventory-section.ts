@@ -1,4 +1,4 @@
-import { bindFloatingCard, closeFloatingCards, createFloatingCardClose, prepareFloatingCard } from "../../ui/floating-card.js";
+import { bindFloatingCard, closeFloatingCards, prepareFloatingCard } from "../../ui/floating-card.js";
 /**
  * Renders persisted item occurrences, including materialized starting equipment and manually
  * acquired items, as a single editable inventory.
@@ -387,7 +387,7 @@ function inventoryDisclosureButton(id: string, label: string, panel: HTMLElement
     panel.className += " dd-inventory-popover";
     prepareFloatingCard(panel, label, id);
     panel.setAttribute("data-inventory-popover", id);
-    panel.append(createFloatingCardClose(panel));
+
     const button = createElement("button", "dd-inventory-disclosure-button", label);
     button.type = "button";
     bindFloatingCard(button, panel);

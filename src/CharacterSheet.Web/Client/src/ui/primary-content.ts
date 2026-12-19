@@ -20,7 +20,7 @@ import {
     renderChecksAndProceduresPresentation,
     renderSpellcastingPresentation
 } from "./procedure-components.js";
-import { renderFeaturesSection } from "../features/features/features-section.js";
+import { renderFeaturesSection, resolveWeaponMasteries } from "../features/features/features-section.js";
 import { renderInventorySection } from "../features/inventory/inventory-section.js";
 import { renderNotesSection } from "../features/notes/notes-section.js";
 import { renderKnownSpellsSection } from "../features/spells/known-spells.js";
@@ -169,6 +169,9 @@ export function renderPrimaryContent(
                     projection: getRulesCoreContext(mechanics),
                     coverageStatus: mechanics?.actionProjectionStatus,
                     armorRolls: mechanics?.armorRolls,
+                    itemConceptByOccurrence: new Map((routine.state?.inventoryItemOccurrences ?? [])
+                        .flatMap(item => item.ruleConceptKey ? [[item.id, item.ruleConceptKey] as const] : [])),
+                    masteries: resolveWeaponMasteries(mechanics?.ruleChoices),
                     readOnly: readOnly || structuralEditing || routine.status !== "ready" || routine.state === null,
                     resourceMutationPending: routine.mutation !== undefined && routine.mutation !== null,
                     onSpendResource: handlers.rules.spendResource,

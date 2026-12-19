@@ -3,8 +3,6 @@
  * light dismissal, Escape, focus state, and visual tokens. Consumers supply content.
  * Details disclosures can retain their native inline behavior on narrow layouts.
  */
-import { createButton } from "./components.js";
-
 let sequence = 0;
 interface CardState {
     trigger?: HTMLElement;
@@ -149,19 +147,6 @@ export function toggleFloatingCard(panel: HTMLElement, trigger: HTMLElement): bo
     return true;
 }
 
-export function createFloatingCardClose(panel: HTMLElement): HTMLButtonElement {
-    const close = createButton("Close", "dd-button dd-button--ghost dd-floating-card__close", () => {
-        if (typeof panel.hidePopover === "function" && panel.matches(":popover-open")) {
-            const trigger = states.get(panel)?.trigger;
-            panel.hidePopover();
-            trigger?.focus();
-        }
-    });
-    close.setAttribute("popovertarget", panel.id);
-    close.setAttribute("popovertargetaction", "hide");
-    return close;
-}
-
 /** Restore an already associated card after a workspace mutation. */
 export function restoreFloatingCard(panel: HTMLElement): void {
     const trigger = states.get(panel)?.trigger;
@@ -198,8 +183,6 @@ export function attachFloatingDisclosure(details: HTMLElement, label: string, al
     if (!summary || !panel || typeof panel.showPopover !== "function") return;
     prepareFloatingCard(panel, label, undefined, false);
     details.setAttribute("data-floating-disclosure", "true");
-    const close = createFloatingCardClose(panel);
-    panel.append(close);
     const sync = (): void => {
         const floating = always || getComputedStyle(details).getPropertyValue("--dd-floating-disclosure").trim() === "1";
         if (disclosure.open && floating && !details.closest("[hidden], [inert]")) {

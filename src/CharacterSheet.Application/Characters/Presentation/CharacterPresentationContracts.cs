@@ -340,7 +340,12 @@ public sealed record ActionAttackPresentationView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     ClassActionGrantPresentationView? FeatureGrant = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    OrdinaryWeaponAccuracyPresentationView? OrdinaryAccuracy = null);
+    OrdinaryWeaponAccuracyPresentationView? OrdinaryAccuracy = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<OrdinaryActionDamagePresentationView>? OrdinaryDamage = null);
+
+public sealed record OrdinaryActionDamagePresentationView(string ProfileId, string Delivery, string? GoverningAbility,
+    int Count, int Sides, int Modifier, string DamageType);
 
 public sealed record OrdinaryWeaponAccuracyPresentationView(string Status, int? TrainingLevel = null,
     IReadOnlyList<OrdinaryWeaponAttackOptionPresentationView>? Options = null, string? Reason = null);
