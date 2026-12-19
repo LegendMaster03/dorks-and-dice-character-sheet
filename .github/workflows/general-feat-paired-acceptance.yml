@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: LegendMaster03/dorks-and-dice-rules-core
-          ref: 68e4433c6aab1068f7819aea2acb0260f42d7357
+          ref: a91c30757f4286572aa77300e2b7e836a1bb8168
           path: rules-core
           persist-credentials: false
       - uses: actions/setup-dotnet@v4
@@ -44,7 +44,7 @@ jobs:
       - name: Verify exact Core and Sheet revisions
         run: |
           test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
-          test "$(git -C rules-core rev-parse HEAD)" = "68e4433c6aab1068f7819aea2acb0260f42d7357"
+          test "$(git -C rules-core rev-parse HEAD)" = "a91c30757f4286572aa77300e2b7e836a1bb8168"
       - name: Plan, persist, reload, reproject, and reject a duplicate feat
         env:
           ConnectionStrings__CharacterSheet: Host=127.0.0.1;Port=55468;Username=feat_test;Password=feat_test;Database=postgres

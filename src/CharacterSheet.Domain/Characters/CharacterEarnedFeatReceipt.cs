@@ -8,7 +8,8 @@ namespace CharacterSheet.Domain.Characters;
 /// actually verified before committing with the shared event transaction.</summary>
 public sealed record CharacterEarnedFeatReceipt(string EventId, Guid CharacterId,
     Guid AdvancementEntryId, long ExpectedRevision, string Fingerprint, string FeatId,
-    string OpportunityId, string SourceOccurrenceId, string? AbilityAllocation = null)
+    string OpportunityId, string SourceOccurrenceId, string? AbilityAllocation = null,
+    string? TrainingAllocation = null)
 {
     private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web)
     {
@@ -35,7 +36,8 @@ public sealed record CharacterEarnedFeatReceipt(string EventId, Guid CharacterId
                 System.Globalization.CultureInfo.InvariantCulture, out var level) ||
             level is < 1 or > 1000 ||
             levelText != level.ToString(System.Globalization.CultureInfo.InvariantCulture) ||
-            AbilityAllocation is not null && !Key(AbilityAllocation, 80))
+            (AbilityAllocation is not null && !Key(AbilityAllocation, 80) ||
+            TrainingAllocation is not null && !Key(TrainingAllocation, 482)))
             throw new InvalidOperationException("Invalid earned feat receipt.");
     }
 

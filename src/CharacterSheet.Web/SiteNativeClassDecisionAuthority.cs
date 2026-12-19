@@ -67,7 +67,7 @@ public sealed class SiteNativeClassDecisionAuthority(ISiteCharacterAccessGateway
             {
                 featHistory = new {
                     receipts = earned.Select(r => new { r.EventId, r.FeatId, r.OpportunityId,
-                        r.SourceOccurrenceId, AcceptedRevision = r.ExpectedRevision + 1, r.AbilityAllocation }).ToArray(),
+                        r.SourceOccurrenceId, AcceptedRevision = r.ExpectedRevision + 1, r.AbilityAllocation, r.TrainingAllocation }).ToArray(),
                     acceptedEventIds = earned.Select(r => r.EventId).ToArray()
                 };
                 foreach (var entry in root.AdvancementEntries.Where(e =>

@@ -97,11 +97,11 @@ export function createFeatWorkflow(
                     if (!response.ok) throw new Error("Earned feat choices are not available for this character.");
                     return await response.json();
                 },
-                async commit(expectedRevision, opportunityId, featId, abilityAllocation) {
+                async commit(expectedRevision, opportunityId, featId, abilityAllocation, trainingAllocation) {
                     if (!canMutate()) throw new Error("Wait for the other character change to finish.");
                     const response = await window.fetch(url, {
                         method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json" },
-                        body: JSON.stringify({ expectedRevision, opportunityId, featId, abilityAllocation })
+                        body: JSON.stringify({ expectedRevision, opportunityId, featId, abilityAllocation, trainingAllocation })
                     });
                     if (!response.ok) {
                         const reason = await readApiError(response, "Unable to save the earned feat.");

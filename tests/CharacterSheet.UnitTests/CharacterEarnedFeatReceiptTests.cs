@@ -17,6 +17,15 @@ public sealed class CharacterEarnedFeatReceiptTests
     }
 
     [Fact]
+    public void RoundTripsSkilledTrainingAllocationsAsSeparateReceiptData()
+    {
+        var receipt = Receipt() with { FeatId = "feat.skilled", AbilityAllocation = null,
+            TrainingAllocation = "skill.spot,competency.cooking,competency.brewing" };
+        Assert.Equal(receipt, CharacterEarnedFeatReceipt.Decode(receipt.Encode()));
+        Assert.Throws<InvalidOperationException>(() => (receipt with { TrainingAllocation = new string('x', 483) }).Encode());
+    }
+
+    [Fact]
     public void RejectsAnUnscopedOrMalformedReceipt()
     {
         var valid = Receipt();

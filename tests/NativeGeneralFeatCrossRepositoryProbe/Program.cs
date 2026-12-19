@@ -85,7 +85,43 @@ await using (var reload=new CharacterSheetDbContext(options)) {
       new(scope,"second-event","feat.ability-score-improvement",slot,NativeGeneralFeatProgression.RuleId,"strength,strength"),authority);
   Check(replay.Status=="duplicate-acquisition","Same opportunity not rejected");
 }
-Console.WriteLine("Paired Core + Sheet/PostgreSQL feat receipt: Strength 20 -> 22 after reload; one revision; no class duplicate; spent opportunity rejected.");
+var skilledCharacter = Guid.NewGuid();
+const string training = "competency.cooking,competency.brewing,competency.alchemy";
+await using (var context = new CharacterSheetDbContext(options))
+{
+    await new PostgresCharacterSheetStore(context).GetOrCreateAsync(skilledCharacter);
+    var store = new PostgresCharacterStateStore(context);
+    var root = (await store.GetAsync(skilledCharacter))!;
+    var scope = new NativeRecipientFeatScope(actor, skilledCharacter, root.MutationRevision,
+        catalog.RulesetId, catalog.Fingerprint);
+    var authority = new Owner(new(scope, [], [], []), 4, scores);
+    var plan = NativeRecipientFeatAcquisition.Plan(catalog,
+        new(scope, "earned-feat:skilled", "feat.skilled", slot, NativeGeneralFeatProgression.RuleId,
+            TrainingAllocation: training), authority);
+    Check(plan.Status == "ready-for-owner-commit", "Core refused native Skilled selections: " + plan.Status);
+    var r = plan.Receipt!;
+    var receipt = new CharacterEarnedFeatReceipt(r.EventId, skilledCharacter, Guid.NewGuid(), root.MutationRevision,
+        catalog.Fingerprint, r.FeatId, r.OpportunityId, r.SourceOccurrenceId, r.AbilityAllocation, r.TrainingAllocation);
+    await store.CommitVerifiedIntegerBatchAsync(skilledCharacter, new(root.MutationRevision, [r.EventId], [],
+        ExpectedOriginRevision: 0, EarnedFeat: receipt), DateTimeOffset.UtcNow.AddSeconds(1));
+}
+await using (var context = new CharacterSheetDbContext(options))
+{
+    var store = new PostgresCharacterStateStore(context);
+    var root = (await store.GetAsync(skilledCharacter))!;
+    var stored = (await store.GetEarnedFeatReceiptsAsync(skilledCharacter)).Single();
+    Check(stored.TrainingAllocation == training && stored.AbilityAllocation is null, "Skilled training receipt did not round trip");
+    var scope = new NativeRecipientFeatScope(actor, skilledCharacter, root.MutationRevision, catalog.RulesetId, catalog.Fingerprint);
+    var receipt = new NativeRecipientFeatReceipt(stored.EventId, stored.FeatId, stored.OpportunityId,
+        stored.SourceOccurrenceId, stored.ExpectedRevision + 1, stored.AbilityAllocation, stored.TrainingAllocation);
+    var events = await store.GetVerifiedEventIdsAsync(skilledCharacter);
+    var restored = NativeRecipientFeatAcquisition.Restore(catalog, scope, new Owner(new(scope, [receipt], events, [slot]), 4, scores));
+    Check(restored.Restored?.Scopes.Single().Acquisitions.Single().Grants
+        .Count(g => g.EffectKind == "competency-ranks" && g.Amount == 1) == 3,
+        "Core did not reconstruct the three Skilled training grants");
+}
+Console.WriteLine("Paired Core + Sheet/PostgreSQL: Strength 20 -> 22 after reload, duplicate opportunity rejected, and three Skilled choices restored.");
+
 static void Check(bool ok,string message) { if (!ok) throw new InvalidOperationException(message); }
 sealed class Owner(NativeRecipientFeatEvidence evidence,int total,IReadOnlyDictionary<string,int> scores) : INativeRecipientFeatAcquisitionAuthority {
  public NativeRecipientFeatEvidence? Load(NativeRecipientFeatScope scope)=>scope==evidence.Scope?evidence:null;

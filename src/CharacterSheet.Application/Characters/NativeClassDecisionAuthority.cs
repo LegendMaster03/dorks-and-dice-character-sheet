@@ -31,7 +31,7 @@ public interface INativeClassDecisionAuthority
 }
 
 public sealed record NativeGeneralFeatSelection(string EventId, string OpportunityId,
-    string FeatId, string? AbilityAllocation = null);
+    string FeatId, string? AbilityAllocation = null, string? TrainingAllocation = null);
 
 public sealed record NativeClassDecisionHistory(int ClassLevel,
     IReadOnlyList<CharacterResolvedClassDecision> Decisions);
