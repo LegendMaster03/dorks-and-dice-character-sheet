@@ -63,12 +63,9 @@ export function renderCoreStats(
         ...(mechanics?.training ?? []),
         ...(mechanics?.combatFundamentals ?? [])
     ];
-    quickGrid.append(
-        renderProficiencyQuickCard(proficiencyValues),
-        movement,
-        renderInspirationQuickCard(inspirationControl),
-        renderHealthQuickCard(mechanics, healthControl)
-    );
+    const compactPair = createElement("div", "dd-core-stats__pair");
+    compactPair.append(renderProficiencyQuickCard(proficiencyValues), renderInspirationQuickCard(inspirationControl));
+    quickGrid.append(compactPair, movement, renderHealthQuickCard(mechanics, healthControl));
     section.append(abilityGrid, quickGrid);
 
     const standardAbilityKeys = new Set(ABILITY_SCORE_DEFINITIONS.map(definition => definition.key));

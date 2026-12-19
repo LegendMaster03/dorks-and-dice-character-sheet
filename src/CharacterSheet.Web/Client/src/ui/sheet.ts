@@ -25,7 +25,7 @@ import {
     formatAdvancementOccurrence,
     type CharacterAdvancementView
 } from "./character-advancement.js";
-import { renderAdvancementDetails } from "./advancement.js";
+import { renderAdvancementDetails, renderAdvancementProgress } from "./advancement.js";
 import { getActiveAdvancementWorkflow } from "../features/advancement/advancement-workflow.js";
 import { buildEditorNavigation, actionableEditorChoice, pendingEditorChoices, selectedElsewhereForChoice, editorPagePendingCount, editorPendingCount, type EditorPage } from "./character-editor-model.js";
 import {
@@ -54,6 +54,8 @@ import {
 } from "./components.js";
 import { renderSkillsCard } from "./skills.js";
 import { installTrainingDisclosureDismissal } from "./training-disclosures.js";
+import { renderTrainingTabs } from "./training-tabs.js";
+import { attachPlaytestStatHelp } from "./stat-help.js";
 import { renderCompetenciesCard, renderCompetencyLevelAdjustments } from "./competencies.js";
 import {
     renderSensesSummaryCard,
@@ -148,14 +150,14 @@ export function renderCharacterWorkspace(
                 readOnly: readOnly || routine.status !== "ready" || routine.state === null,
                 saving: routine.mutation?.kind === "progression-update",
                 onSet: handlers.routine.setAdvancementProgress
-            }, { compact: true, readOnly });
+            }, { compact: true, readOnly, suppressEntry: true });
         // The advancement dialog must not inherit the inert gameplay
         // header when launched by a class page in Edit Character.
         if (structuralEditing && getActiveAdvancementWorkflow()?.current().open) {
             advancementOverlay = advancementDetails.querySelector<HTMLElement>("[data-player-advancement]");
             advancementOverlay?.remove();
         }
-        header.append(advancementDetails);
+        if (advancementDetails.children.length > 0) header.append(advancementDetails);
     }
     if (editable) {
         shell.append(renderModeControls(
@@ -284,27 +286,23 @@ export function renderCharacterWorkspace(
     };
 
     const referenceRail = createElement("aside", "dd-sheet__reference-rail");
-    referenceRail.setAttribute("aria-label", "Saving throws, senses, and training");
-    referenceRail.append(
-        renderSavingThrowsCard(detachedSavingThrows, true),
-        renderSensesSummaryCard(mechanics),
-        renderTrainingCard(mechanics)
-    );
+    referenceRail.setAttribute("aria-label", "Senses");
+    referenceRail.append(renderSensesSummaryCard(mechanics));
 
     const skillsColumn = createElement("aside", "dd-sheet__skills");
     skillsColumn.setAttribute("aria-label", "Skills");
     skillsColumn.append(renderSkillsCard(skillPresentation, competencyRankControls));
 
-    const competenciesColumn = createElement("aside", "dd-sheet__competencies");
-    competenciesColumn.setAttribute("aria-label", "Competencies");
-    competenciesColumn.append(renderCompetenciesCard(
-        broaderCompetencyPresentation,
-        competencyRankControls));
+    const competenciesColumn = renderTrainingTabs(
+        character.characterId,
+        renderTrainingCard(mechanics),
+        renderCompetenciesCard(broaderCompetencyPresentation, competencyRankControls));
 
     const stage = createElement("div", "dd-sheet__stage");
     stage.append(renderCombatSummaryBand(
         mechanics,
-        renderConditionsCard(routine, readOnly, handlers.routine)));
+        renderConditionsCard(routine, readOnly, handlers.routine),
+        renderSavingThrowsCard(detachedSavingThrows, true)), referenceRail);
 
     const primary = createElement("section", "dd-sheet__main");
     primary.setAttribute("aria-label", "Character details and controls");
@@ -317,12 +315,9 @@ export function renderCharacterWorkspace(
         mechanics,
         handlers,
         character.characterId));
-    stage.append(primary);
+    dashboard.append(skillsColumn, competenciesColumn, primary, stage);
 
-    dashboard.append(skillsColumn, competenciesColumn, referenceRail, stage);
-
-    const body = createElement("div", "dd-sheet__body");
-    body.append(topRow);
+    const body = createElement("div", "dd-sheet__body dd-playtest-body");
     if (mechanics?.competencies?.entries.some(entry => entry.formattedValue?.endsWith(" (baseline)"))) {
         body.append(createInlineState(
             "Values marked baseline exclude a specific unresolved contribution. Inspect the affected value for its dependency.",
@@ -339,8 +334,11 @@ export function renderCharacterWorkspace(
             "Calculated values exclude unautomated equipment and condition effects. Apply those effects manually, including any required roll mode or defense contribution.",
             "warning"));
     }
-    body.append(dashboard);
+    const layout = createElement("div", "dd-playtest-layout");
+    layout.append(topRow, dashboard);
+    body.append(layout);
     shell.append(body);
+    if (!structuralEditing) attachPlaytestStatHelp(layout);
     if (!readOnly && !structuralEditing && routine.status === "ready" &&
         routine.state !== null && handlers.resolveOrdinaryCheckMode) {
         attachContextualChecks(shell, mechanics, handlers.resolveOrdinaryCheckMode, handlers.resolveTaskCheck,
@@ -408,15 +406,11 @@ function renderModeControls(
         false,
         recoveryState.kind === "resolving",
         handlers.routine.recover);
-    if (recoveryControls !== null) controls.append(recoveryControls);
-
     const recoveryContinuation = renderRecoveryContinuation(
         recoveryState,
         mechanics?.recoveryProcedures,
         handlers.routine.continueRecovery,
         handlers.routine.cancelRecovery);
-    if (recoveryContinuation !== null) controls.append(recoveryContinuation);
-
     const configuration = createElement("div", "dd-sheet-mode-bar__configuration");
     const editing = sheetMode === "edit";
     const editToggle = createButton(
@@ -439,6 +433,8 @@ function renderModeControls(
         editToggle.setAttribute("aria-label", `${editing ? "Done Editing" : "Edit Character"} · ${outstanding} outstanding selections`);
     }
     controls.append(configuration);
+    if (recoveryControls !== null) controls.append(recoveryControls);
+    if (recoveryContinuation !== null) controls.append(recoveryContinuation);
     return controls;
 }
 
@@ -450,6 +446,15 @@ function outstandingCharacterSelections(mechanics: CharacterMechanicsView | null
             choice.kind === "class-equipment-proficiency" ||
             choice.kind === "equipment-duplicate-replacement" ||
             (choice.kind === "ability-score" && choice.choiceKey.startsWith("native-asi."))));
+}
+
+function renderEditorAdvanceButton(advancement: CharacterAdvancementView | null): HTMLElement | null {
+    const workflow = getActiveAdvancementWorkflow();
+    if (!workflow || !advancement?.occurrences.length) return null;
+    const button = createButton("Advance Character", "dd-button dd-button--primary",
+        () => workflow.openAdvancement());
+    button.setAttribute("data-advancement-entry-point", "edit-character");
+    return button;
 }
 
 function renderEditorNotification(count: number): HTMLElement {
@@ -569,6 +574,16 @@ function renderCharacterEditorOverlay(
             case "classes":
                 content.push(renderCharacterBuilder(characterId, builder, false, handlers.structural,
                     { title: "Class Configuration", choices: ["startingClass", "subclass"] }));
+                const advance = renderEditorAdvanceButton(advancement);
+                if (advance) content.push(advance);
+                if (routine.status === "ready" && routine.state !== null) {
+                    content.push(renderAdvancementProgress({
+                        value: routine.state.advancementProgress,
+                        readOnly: routine.state.readOnly,
+                        saving: routine.mutation?.kind === "progression-update",
+                        onSet: handlers.routine.setAdvancementProgress
+                    }));
+                }
                 break;
             case "class-instance": {
                 const occurrence = advancement?.occurrences.find(value => value.occurrenceId === active.occurrenceId);
@@ -591,6 +606,8 @@ function renderCharacterEditorOverlay(
                             () => void workflow.configureCurrent(characterId, occurrence.occurrenceId));
                         configure.setAttribute("data-editor-configure-class", occurrence.occurrenceId);
                         configuration.append(configure);
+                        const advance = renderEditorAdvanceButton(advancement);
+                        if (advance) configuration.append(advance);
                         content.push(configuration);
                     }
                     const hitPoints = renderHitPointGainEditors([occurrence], routine, false, handlers.rules);

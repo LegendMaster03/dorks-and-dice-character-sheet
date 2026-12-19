@@ -4,7 +4,8 @@
  */
 import { formatMechanicalValue, type ActionAttackView, type ArmorRollView } from "../../ui/character-mechanics.js";
 import { createButton, createElement, createInlineState } from "../../ui/components.js";
-import { bindFloatingCard, closeFloatingCards, createFloatingCardClose, prepareFloatingCard } from "../../ui/floating-card.js";
+import { bindFloatingCard, closeFloatingCards, prepareFloatingCard } from "../../ui/floating-card.js";
+import { readOrdinaryDamageDice, rollOrdinaryDamage } from "./damage-roll.js";
 import { D20_ROLL_MODES, formatD20Selection, rollD20, rollModeLabel, type D20RollMode } from "../../dice/roll-selection.js";
 import {
     appendSources, joinOptional, renderFacts, renderMechanicalValue
@@ -23,6 +24,8 @@ interface ActionPresentationOptions {
     resourceMutationPending?: boolean;
     onSpendResource?: (key: string, amount: number) => void;
     toolbarHost?: HTMLElement;
+    itemConceptByOccurrence?: ReadonlyMap<string, string>;
+    masteries?: readonly { value: string; displayName: string }[];
 }
 
 interface Entry {
@@ -182,7 +185,7 @@ export function renderActionsPresentation(
                 const a = entry.action;
                 row.append(cell(joinOptional(a.range, a.reach, " / ")),
                     renderHitCell(entry, options),
-                    cell(damage(a)));
+                    renderDamageCell(entry, options));
                 if (critical) row.append(cell(joinOptional(a.criticalRange, a.criticalMultiplier, " / ")));
                 row.append(cell(a.notes?.join(" · "), "dd-action-row__notes"));
                 body.append(row);
@@ -219,6 +222,49 @@ export function renderActionsPresentation(
 
 function cell(value: string | undefined, className?: string): HTMLTableCellElement {
     return createElement("td", className, value?.trim() || "—");
+}
+
+function renderDamageCell(entry: Entry, options: ActionPresentationOptions): HTMLElement {
+    const action = entry.action;
+    const formula = damage(action);
+    const dice = readOrdinaryDamageDice(action.damage);
+    if (options.readOnly !== false || !entry.attack || action.actionStatus !== "resolved" || !dice) return cell(formula);
+    const column = createElement("td", "dd-action-row__damage");
+    const panel = createElement("section", "dd-action-detail");
+    prepareFloatingCard(panel, action.name + " damage roll");
+    const trigger = createButton(formula ?? "", "dd-contextual-roll-trigger dd-action-roll-trigger", () => {});
+    trigger.setAttribute("aria-label", "Roll " + action.name + " damage");
+    trigger.setAttribute("data-action-damage-roll", action.key);
+    bindFloatingCard(trigger, panel);
+    const result = createElement("p", "dd-contextual-check__result");
+    result.setAttribute("role", "status");
+    result.setAttribute("data-action-damage-result", action.key);
+    const roll = createButton("Roll damage", "dd-button dd-button--primary", () => {
+        try {
+            const { dice: values, total } = rollOrdinaryDamage(dice);
+            const modifier = dice.modifier === 0 ? "" : (dice.modifier > 0 ? " + " : " − ") + Math.abs(dice.modifier);
+            result.textContent = values.join(" + ") + modifier + " = " + total + (action.damageType ? " " + action.damageType : "") + " damage";
+        } catch {
+            result.textContent = "The damage roll could not be completed.";
+        }
+    });
+    panel.append(createElement("h4", undefined, action.name + " Damage Roll"),
+        createElement("p", "dd-contextual-check__hint", "Rolls the listed damage only. Criticals, target effects, and resource expenditure are not applied."),
+        roll, result);
+    column.append(trigger, panel);
+    return column;
+}
+
+function weaponTraining(entry: Entry, options: ActionPresentationOptions): readonly [string, string][] {
+    const action = entry.action;
+    const accuracy = action.ordinaryAccuracy;
+    const key = action.sourceOccurrenceId && options.itemConceptByOccurrence?.get(action.sourceOccurrenceId);
+    const mastery = key ? options.masteries?.find(value => value.value.toLowerCase() === key.toLowerCase()) : undefined;
+    const fields: [string, string][] = [];
+    if (accuracy?.status === "resolved" && accuracy.trainingLevel != null)
+        fields.push(["Weapon training", String(accuracy.trainingLevel)]);
+    if (mastery) fields.push(["Weapon mastery", mastery.displayName]);
+    return fields;
 }
 
 function damage(action: ActionAttackView): string | undefined {
@@ -291,7 +337,7 @@ function renderHitCell(entry: Entry, options: ActionPresentationOptions): HTMLTa
     trigger.setAttribute("aria-label", "Roll " + entry.action.name);
     bindFloatingCard(trigger, detail);
     const heading = createElement("div", "dd-floating-card__heading");
-    heading.append(createElement("h4", undefined, entry.action.name + " Attack Roll"), createFloatingCardClose(detail));
+    heading.append(createElement("h4", undefined, entry.action.name + " Attack Roll"));
     const outcome = createElement("p", "dd-contextual-check__result");
     outcome.setAttribute("role", "status");
     outcome.setAttribute("data-action-roll-result", entry.action.key);
@@ -340,7 +386,7 @@ function renderOrdinaryWeaponHitCell(entry: Entry, options: ActionPresentationOp
     trigger.setAttribute("aria-label", "Roll " + entry.action.name);
     bindFloatingCard(trigger, detail);
     const heading = createElement("div", "dd-floating-card__heading");
-    heading.append(createElement("h4", undefined, entry.action.name + " Attack Roll"), createFloatingCardClose(detail));
+    heading.append(createElement("h4", undefined, entry.action.name + " Attack Roll"));
     detail.append(heading, createElement("p", "dd-contextual-check__hint",
         "Accuracy only. Automatic mode uses known character conditions, not target or range context. Compare against the target separately; damage, reach and expenditure are not resolved here."));
     const outcome = createElement("p", "dd-contextual-check__result");
@@ -393,13 +439,15 @@ function renderActionName(entry: Entry, options: ActionPresentationOptions): HTM
     const trigger = createButton(action.name, "dd-action-name__button", () => {});
     bindFloatingCard(trigger, detail);
     const heading = createElement("div", "dd-floating-card__heading");
-    heading.append(createElement("h4", undefined, action.name), createFloatingCardClose(detail));
+    heading.append(createElement("h4", undefined, action.name));
     detail.append(heading);
     if (action.actionType) detail.append(createElement("span", "dd-action-card__type", typeLabel(entry.type)));
     if (action.description) detail.append(createElement("p", "dd-action-description", action.description));
     if (action.unresolvedReason) detail.append(createInlineState(action.unresolvedReason, "neutral"));
     if (action.attackOrCheck) detail.append(renderMechanicalValue(action.attackOrCheck, true));
+    const training = weaponTraining(entry, options);
     const facts = renderFacts([
+        ...training,
         ["Damage", damage(action)],
         ["Critical", joinOptional(action.criticalRange, action.criticalMultiplier, " / ")],
         ["Range", action.range], ["Reach", action.reach], ["Ammunition", action.ammunition],
@@ -409,6 +457,8 @@ function renderActionName(entry: Entry, options: ActionPresentationOptions): HTM
         ["State", entry.native?.state && entry.native.state !== "resolved" ? entry.native.state : undefined]
     ]);
     if (facts !== null) detail.append(facts);
+    if (training.length) root.append(createElement("span", "dd-action-row__weapon-training",
+        training.map(([label, value]) => label + " " + value).join(" · ")));
     if (action.notes?.length) {
         const notes = createElement("ul", "dd-action-card__notes");
         for (const note of action.notes) notes.append(createElement("li", undefined, note));

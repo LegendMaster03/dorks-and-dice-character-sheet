@@ -1,0 +1,240 @@
+/* Gameplay composition only; Guided Setup and the modal editor keep their own layouts. */
+.dd-sheet__body.dd-playtest-body {
+    display: block;
+    padding: 0;
+}
+.dd-playtest-body > :not(.dd-playtest-layout) {
+    margin-inline: var(--dd-sheet-space-5);
+}
+.dd-playtest-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .75rem;
+    padding: .75rem clamp(.75rem, 1.5cqw, 1.5rem) 1.5rem;
+    align-items: start;
+}
+.dd-playtest-layout > .dd-sheet__top-row {
+    grid-area: auto;
+    container: playtest-stats / inline-size;
+    padding: 0;
+}
+.dd-playtest-layout .dd-sheet__dashboard {
+    display: contents;
+}
+.dd-playtest-layout .dd-sheet__dashboard > * {
+    grid-area: auto;
+    min-width: 0;
+}
+.dd-playtest-layout .dd-sheet__stage {
+    order: 1;
+    gap: .5rem;
+}
+.dd-playtest-layout .dd-sheet__main {
+    order: 2;
+    container: character-stage / inline-size;
+}
+.dd-playtest-layout .dd-sheet__skills { order: 3; }
+.dd-playtest-layout .dd-sheet__competencies { order: 4; }
+.dd-playtest-layout .dd-sheet__reference-rail { grid-area: auto; order: initial; }
+.dd-playtest-layout .dd-combat-band { margin-bottom: 0; }
+.dd-playtest-layout .dd-skill-list {
+    max-height: none;
+    overflow: visible;
+    scrollbar-gutter: auto;
+}
+.dd-playtest-layout .dd-core-stats {
+    grid-template-columns: minmax(0, 1fr);
+    overflow: visible;
+}
+.dd-playtest-layout :is(.dd-core-stats__abilities, .dd-core-stats__quick) {
+    display: grid;
+    min-width: 0;
+    gap: .5rem;
+}
+.dd-playtest-layout .dd-core-stats__abilities {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.dd-playtest-layout .dd-core-stats__quick {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.dd-playtest-layout .dd-core-stats__pair {
+    display: grid;
+    grid-template-rows: repeat(2, minmax(min-content, 1fr));
+    gap: .375rem;
+    min-width: 0;
+}
+.dd-playtest-layout .dd-core-stats__pair .dd-stat {
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    min-height: 0;
+    padding: .25rem .375rem;
+    gap: .15rem;
+    line-height: 1.15;
+}
+.dd-playtest-layout .dd-core-stats__pair .dd-stat__label { text-align: center; letter-spacing: 0; font-size: .62rem; }
+.dd-playtest-layout .dd-health-quick {
+    grid-column: 1 / -1;
+    justify-self: start;
+    width: min(100%, 19rem);
+    min-width: 0;
+}
+.dd-playtest-layout .dd-health-quick__adjust {
+    grid-template-columns: minmax(0, 1fr) minmax(2.75rem, .7fr) minmax(0, 1fr);
+}
+.dd-playtest-layout .dd-stat-label--short { display: inline; }
+.dd-playtest-layout .dd-stat-label--full { display: none; }
+
+@container playtest-stats (min-width: 36rem) {
+    .dd-playtest-layout .dd-core-stats__abilities { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+@container playtest-stats (min-width: 42rem) {
+    .dd-playtest-layout .dd-core-stats__quick {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(15rem, 19rem);
+    }
+    .dd-playtest-layout .dd-health-quick { grid-column: auto; width: auto; justify-self: stretch; }
+}
+@container playtest-stats (min-width: 56rem) {
+    .dd-playtest-layout :is(.dd-core-stats__abilities, .dd-core-stats__quick) { display: contents; }
+    .dd-playtest-layout .dd-core-stats {
+        grid-template-columns: repeat(6, minmax(3.4rem, 1fr)) minmax(5.25rem, 1fr) minmax(5.5rem, 1.08fr) minmax(16rem, 19rem);
+    }
+}
+@container playtest-stats (min-width: 69rem) {
+    .dd-playtest-layout .dd-stat-label--short { display: none; }
+    .dd-playtest-layout .dd-stat-label--full { display: inline; }
+}
+@container character-sheet (min-width: 59rem) {
+    .dd-playtest-layout {
+        grid-template-columns: minmax(10.5rem, 16%) minmax(10.25rem, 13.25%) minmax(21.5rem, 1fr) minmax(14.5rem, 22%);
+        grid-template-rows: max-content minmax(0, 1fr);
+    }
+    .dd-playtest-layout > .dd-sheet__top-row { grid-area: 1 / 2 / 2 / -1; }
+    .dd-playtest-layout .dd-sheet__dashboard > .dd-sheet__skills { grid-area: 1 / 1 / span 2; }
+    .dd-playtest-layout .dd-sheet__dashboard > .dd-sheet__competencies { grid-area: 2 / 2; }
+    .dd-playtest-layout .dd-sheet__dashboard > .dd-sheet__main {
+        grid-area: 2 / 3;
+        align-self: stretch;
+        align-content: stretch;
+    }
+    .dd-playtest-layout .dd-sheet__dashboard > .dd-sheet__stage { grid-area: 2 / 4; }
+    .dd-playtest-layout .dd-sheet__dashboard > * { order: 0; }
+    .dd-playtest-layout .dd-competencies-card { padding-inline: .65rem; }
+    .dd-playtest-layout .dd-competency-row { column-gap: .25rem; }
+}
+@container character-sheet (min-width: 104rem) {
+    .dd-playtest-layout {
+        grid-template-columns: minmax(20rem, 22%) minmax(10.75rem, 13%) minmax(28rem, 1fr) minmax(15rem, 21%);
+    }
+}
+@container character-sheet (width < 100rem) {
+    .dd-playtest-layout .dd-skill-group--composite { grid-template-columns: minmax(0, 1fr); }
+    .dd-playtest-layout .dd-skill-group__parent {
+        grid-column: 1;
+        grid-row: auto;
+        border-right: 0;
+        border-bottom: 1px solid var(--dd-sheet-border);
+    }
+    .dd-playtest-layout .dd-skill-group__component { grid-column: 1; padding-inline-start: .75rem; }
+}
+@container character-stage (min-width: 15rem) {
+    .dd-playtest-layout .dd-combat-band { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container character-stage (min-width: 26rem) {
+    .dd-playtest-layout .dd-sheet__main .dd-primary-nav {
+        grid-template-columns: 1fr .9fr 1.1fr 1.7fr 1.3fr .8fr;
+    }
+    .dd-playtest-layout .dd-sheet__main .dd-primary-nav__button { border-bottom: 0; }
+}
+.dd-playtest-layout .dd-sheet__main .dd-primary-nav__button {
+    padding-inline: .3rem;
+    min-height: 2.6rem;
+    font-size: .74rem;
+}
+.dd-playtest-layout .dd-primary-content__header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.dd-playtest-layout .dd-action-filters { padding-bottom: 0; border-bottom: 0; }
+
+.dd-playtest-layout .dd-combat-band__initiative {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    text-align: left;
+    padding: .3rem .4rem;
+    column-gap: .25rem;
+}
+.dd-playtest-layout .dd-combat-band__initiative > .dd-quick-mechanic { justify-self: end; }
+.dd-playtest-layout .dd-combat-band__initiative > .dd-combat-band__heading { margin: 0; }
+.dd-playtest-layout .dd-combat-initiative__secondary {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: .3rem;
+    margin-top: .15rem;
+    padding-top: .22rem;
+}
+.dd-playtest-layout .dd-combat-band__initiative .dd-saving-throws-card {
+    grid-column: 1 / -1;
+    min-width: 0;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    margin: .35rem 0 0;
+    padding: 0;
+}
+.dd-playtest-layout .dd-combat-band__initiative .dd-saving-throws-card > .dd-sheet-card__title {
+    color: var(--dd-sheet-muted);
+    text-align: left;
+    text-transform: uppercase;
+    font-size: .66rem;
+    border-top: 1px solid var(--dd-sheet-border);
+    border-bottom: 0;
+    padding: .3rem 0 .12rem;
+    margin: 0 0 .12rem;
+}
+.dd-playtest-layout .dd-saving-throws-card__grid { grid-template-columns: minmax(0, 1fr); gap: .17rem; }
+.dd-playtest-layout .dd-saving-throw .dd-mechanic-value--compact { padding: .1rem .28rem; gap: .15rem; }
+.dd-playtest-layout .dd-saving-throw .dd-mechanic-value__summary { gap: .2rem; }
+.dd-playtest-layout .dd-saving-throw .dd-mechanic-value__label { font-size: .64rem; }
+.dd-playtest-layout .dd-saving-throw .dd-mechanic-value__value { font-size: .8rem; }
+.dd-playtest-layout .dd-senses-summary-card { padding: .55rem .7rem; gap: .3rem; }
+.dd-playtest-layout .dd-senses-summary-card .dd-sheet-card__title { text-align: left; padding-bottom: .25rem; margin-bottom: .2rem; }
+.dd-playtest-layout .dd-senses-summary-card .dd-support-values__group { gap: .22rem; }
+.dd-playtest-layout .dd-senses-summary-card .dd-support-values__group + .dd-support-values__group { padding-top: .27rem; }
+.dd-playtest-layout .dd-senses-summary-card .dd-support-scaffold__row { padding: .28rem .4rem; }
+
+.dd-playtest-layout .dd-training-tabs {
+    gap: 0;
+    border: 1px solid var(--dd-sheet-border);
+    border-radius: var(--dd-sheet-radius);
+    background: var(--dd-sheet-surface);
+    box-shadow: var(--dd-sheet-shadow);
+}
+.dd-playtest-layout .dd-training-tabs__nav { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
+.dd-playtest-layout .dd-training-tabs__nav .dd-primary-nav__button { padding-inline: .25rem; min-height: 2.6rem; font-size: .64rem; }
+.dd-training-tabs > [role="tabpanel"] { min-width: 0; border: 0; background: transparent; box-shadow: none; }
+.dd-training-tabs > [role="tabpanel"][hidden] { display: none; }
+.dd-stat-help-trigger {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-transform: inherit;
+    letter-spacing: inherit;
+    cursor: pointer;
+    text-decoration: underline dotted;
+    text-underline-offset: .16em;
+}
+.dd-stat-help-trigger:focus-visible { outline: 2px solid var(--dd-sheet-focus); outline-offset: 2px; }
+.dd-stat-help-panel__title, .dd-combat-ac__floating-heading { margin: 0 0 .35rem; font-size: .92rem; }
+.dd-stat-help-panel__copy { margin: 0; font-size: .85rem; }
+.dd-combat-ac__floating .dd-combat-ac__detail[hidden] { display: none; }
+.dd-action-row__weapon-training { display: block; margin-top: .18rem; color: var(--dd-sheet-muted); font-size: .68rem; }
+
+
+@container character-sheet (width < 59rem) {
+    .dd-playtest-layout .dd-sheet__dashboard > .dd-sheet__stage { display: contents; }
+    .dd-playtest-layout .dd-combat-band { order: 1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .dd-playtest-layout .dd-sheet__reference-rail { order: 5; }
+}
+@container character-sheet (42rem <= width < 59rem) {
+    .dd-playtest-layout .dd-combat-band { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

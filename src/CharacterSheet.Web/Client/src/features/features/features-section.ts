@@ -18,7 +18,7 @@ import {
 } from "../../ui/sheet-model.js";
 import { renderEarnedFeatChooser } from "./earned-feats.js";
 import type { FeatCharacterHandlers } from "../../ui/sheet-contracts.js";
-import { bindFloatingCard, closeFloatingCards, createFloatingCardClose, prepareFloatingCard } from "../../ui/floating-card.js";
+import { bindFloatingCard, closeFloatingCards, prepareFloatingCard } from "../../ui/floating-card.js";
 
 type Category = "class" | "origin" | "life" | "feat" | "other";
 
@@ -116,7 +116,7 @@ function featureDetail(label: string, meta: string): HTMLElement {
 }
 
 function finishDetail(row: HTMLElement, detail: HTMLElement): HTMLElement {
-    detail.append(createFloatingCardClose(detail));
+
     return row;
 }
 

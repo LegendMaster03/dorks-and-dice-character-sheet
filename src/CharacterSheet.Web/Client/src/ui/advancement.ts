@@ -29,7 +29,7 @@ export function renderAdvancementDetails(
     _editing = false,
     _handlers?: StructuralCharacterHandlers,
     progress?: AdvancementProgressControl,
-    options: { compact?: boolean; readOnly?: boolean } = {}
+    options: { compact?: boolean; readOnly?: boolean; suppressEntry?: boolean } = {}
 ): HTMLElement {
     const wrapper = createElement("section", "dd-advancement-shell");
     wrapper.setAttribute("data-advancement-state", advancement === null ? "unavailable" : "resolved");
@@ -44,12 +44,12 @@ export function renderAdvancementDetails(
         && options.readOnly !== true
         && playerWorkflow !== null
         && characterId !== undefined;
-    if (canAdvance && options.compact) {
+    if (canAdvance && options.compact && !options.suppressEntry) {
         const button = createButton("Advance Character", "dd-button dd-button--primary",
             () => playerWorkflow.openAdvancement());
         button.setAttribute("data-advancement-entry-point", "header");
         wrapper.append(button);
-    } else if (canAdvance) {
+    } else if (canAdvance && !options.suppressEntry) {
         const actionBar = createElement("div", "dd-advancement-shell__actions");
         const text = createElement("div", "dd-advancement-shell__action-copy");
         text.append(
@@ -131,7 +131,7 @@ export function renderAdvancementDetails(
     details.append(body);
     // The editable ordinary sheet exposes one advancement entry point.
     // Details and saved progress belong inside that workspace.
-    if (!options.compact || !canAdvance) wrapper.append(details);
+    if (!options.suppressEntry && (!options.compact || !canAdvance)) wrapper.append(details);
 
     if (canAdvance) {
         const overlay = renderCharacterAdvancementPanel(
@@ -162,7 +162,7 @@ export function renderAdvancementDetails(
     return wrapper;
 }
 
-function renderAdvancementProgress(
+export function renderAdvancementProgress(
     control: AdvancementProgressControl
 ): HTMLElement {
     const section = createElement("section", "dd-advancement-progress");

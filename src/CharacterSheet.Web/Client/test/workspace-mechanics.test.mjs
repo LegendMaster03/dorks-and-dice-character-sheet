@@ -240,7 +240,7 @@ test("guided starting equipment navigates to ordinary inventory", () => {
 
 test("primary sheet sections expose tab and tabpanel semantics", () => {
     const rendered = render("actions", null);
-    const nav = byClass(rendered, "dd-primary-nav")[0];
+    const nav = byClass(byClass(rendered, "dd-sheet__main")[0], "dd-primary-nav")[0];
     assert.ok(nav);
     assert.equal(nav.getAttribute("role"), "tablist");
 
@@ -259,7 +259,7 @@ test("primary sheet sections expose tab and tabpanel semantics", () => {
 
 test("spellcasting tab is absent only for a confirmed noncaster", () => {
     const noCasting = render("spells", { spellcastingProfiles: [] });
-    const tabs = byClass(noCasting, "dd-primary-nav__button");
+    const tabs = byAttribute(noCasting, "role", "tab").filter(tab => tab.getAttribute("data-sheet-section-tab") !== null);
     assert.equal(tabs.length, 5);
     assert.equal(tabs.some(tab =>
         tab.getAttribute("data-sheet-section-tab") === "spells"), false);
@@ -310,7 +310,7 @@ test("primary sheet tabs use roving tabindex and horizontal arrow-key selection"
         character, builder, routine(), "actions", true, "view", guidedBuilder,
         null, null, keyboardHandlers
     );
-    const nav = byClass(rendered, "dd-primary-nav")[0];
+    const nav = byClass(byClass(rendered, "dd-sheet__main")[0], "dd-primary-nav")[0];
     const tabs = byClass(nav, "dd-primary-nav__button");
 
     assert.equal(nav.getAttribute("aria-orientation"), "horizontal");
@@ -358,7 +358,7 @@ test("primary section tabs expose compact overview data for large desktop layout
         features: [{ key: "feature.fixture", label: "Fixture Feature", kind: "feature", state: "resolved" }]
     }, currentRoutine);
 
-    const nav = byClass(rendered, "dd-primary-nav")[0];
+    const nav = byClass(byClass(rendered, "dd-sheet__main")[0], "dd-primary-nav")[0];
     const summaries = byClass(nav, "dd-primary-nav__summary");
     assert.equal(summaries.length, 6);
 
@@ -865,7 +865,8 @@ test("workspace promotes Armor Class beside Initiative and keeps all non-AC defe
     assert.match(visibleText(acCard), /18/);
     assert.match(visibleText(acCard), /13/);
     assert.match(visibleText(acCard), /15/);
-    assert.match(visibleText(acCard), /Details/);
+    assert.match(visibleText(acCard), /Armor Class breakdown/);
+    assert.doesNotMatch(visibleText(acCard), /AC Details/);
     assert.match(visibleText(acCard), /Armor\s+6/);
     assert.match(visibleText(acCard), /Dexterity\s+2/);
 
@@ -925,7 +926,7 @@ test("wide shell gives Competencies an adjacent lane rather than burying it in t
     assert.equal(walk(body).includes(topRow), true);
     assert.equal(walk(body).includes(dashboard), true);
     assert.equal(byClass(topRow, "dd-health-quick").length, 1);
-    assert.equal(walk(rail).includes(byClass(rendered, "dd-saving-throws-card")[0]), true);
+    assert.equal(walk(byClass(rendered, "dd-combat-band__initiative")[0]).includes(byClass(rendered, "dd-saving-throws-card")[0]), true);
     assert.equal(walk(rail).includes(byClass(rendered, "dd-senses-summary-card")[0]), true);
     assert.equal(walk(rail).includes(competencyCard), false);
     assert.equal(walk(competencies).includes(competencyCard), true);
@@ -1135,40 +1136,12 @@ test("read-only Character art remains visible without mutation controls", () => 
     assert.doesNotMatch(text, /Upload Art|Use as Portrait|Clear Portrait|Delete/);
 });
 
-test("Advancement Progress is neutral Character state and delegates edits without XP semantics", () => {
-    let savedProgress = undefined;
-    const editableRoutine = routine([], {}, false);
-    editableRoutine.state.advancementProgress = 1450;
-    const progressHandlers = {
-        ...handlers,
-        routine: {
-            ...handlers.routine,
-            setAdvancementProgress(value) { savedProgress = value; }
-        }
-    };
-    const advancement = {
-        occurrences: [{
-            occurrenceId: "class-one",
-            conceptKey: "class:fighter",
-            kind: "Class",
-            displayName: "Fighter",
-            progression: { label: "Level", value: 3 }
-        }]
-    };
-
-    const rendered = renderCharacterWorkspace(
-        character,
-        builder,
-        editableRoutine,
-        "actions",
-        false,
-        "view",
-        guidedBuilder,
-        advancement,
-        null,
-        progressHandlers
-    );
-
+test("advancement progress renders in its own control and does not imply XP", async () => {
+    const { renderAdvancementProgress } = await import("../.test-dist/ui/advancement.js");
+    let savedProgress;
+    const rendered = renderAdvancementProgress({
+        value: 1450, readOnly: false, saving: false, onSet(value) { savedProgress = value; }
+    });
     assert.match(visibleText(rendered), /Advancement Progress/);
     assert.doesNotMatch(visibleText(rendered), /\bXP\b/);
 
@@ -2433,7 +2406,7 @@ test("compact inventory groups occurrences, filters known equipment, and preserv
         "data-inventory-occurrence-id", "stored").length, 1);
     assert.match(visibleText(row("armor")), /10 lb/);
     assert.equal(byAttribute(row("armor"), "popover", "auto").length, 1);
-    assert.equal(byAttribute(row("armor"), "popovertarget", "inventory-item-armor").length, 2);
+    assert.equal(byAttribute(row("armor"), "popovertarget", "inventory-item-armor").length, 1);
     const toggle = byClass(row("armor"), "dd-inventory-equip-toggle")[0];
     const size = byTag(row("armor"), "select")[0];
     assert.equal(size.value, "0");
@@ -2807,4 +2780,21 @@ test("encumbrance check grants use the Core-supplied ability identities and bloc
     assert.equal(inventorySnapshotMatches(mechanics, [{ ...item, quantity: 2 }]), false);
     assert.equal(inventorySnapshotMatches(mechanics, [{ ...item, isCarried: false }]), false);
     assert.equal(inventorySnapshotMatches(undefined, [item]), false);
+});
+
+test("Training defaults first and replaces the display in its shared Competencies card", () => {
+    const rendered = render("actions", {
+        training: [mechanical("training.armor.light", "Light Armor", "Trained")]
+    });
+    const card = byClass(rendered, "dd-training-tabs")[0];
+    const tabs = byAttribute(card, "role", "tab");
+    assert.deepEqual(tabs.map(tab => tab.textContent), ["Training", "Competencies"]);
+    assert.equal(tabs[0].getAttribute("aria-selected"), "true");
+    assert.equal(byAttribute(card, "role", "tabpanel").find(panel => panel.id === "dd-training-panel-competencies").hidden, true);
+    tabs[0].dispatchEvent({ type: "keydown", key: "End", preventDefault() {} });
+    assert.equal(tabs[1].getAttribute("aria-selected"), "true");
+    assert.equal(tabs[1].focused, true);
+    assert.equal(byAttribute(card, "role", "tabpanel").find(panel => panel.id === "dd-training-panel-training").hidden, true);
+    tabs[1].dispatchEvent({ type: "keydown", key: "Home", preventDefault() {} });
+    assert.equal(tabs[0].getAttribute("aria-selected"), "true");
 });

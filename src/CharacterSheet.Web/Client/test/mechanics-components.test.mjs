@@ -51,6 +51,14 @@ class FakeElement {
         }
         return [];
     }
+    isConnected = true;
+    ownerDocument = document;
+    offsetWidth = 200;
+    offsetHeight = 100;
+    getBoundingClientRect() { return { left: 40, bottom: 70, top: 40 }; }
+    closest() { return null; }
+    matches(selector) { return selector === ":popover-open" && this.popoverOpen === true; }
+    showPopover() { this.popoverOpen = true; }
     hidePopover() { this.popoverOpen = false; }
     focus() { this.focused = true; }
     addEventListener(type, callback) {
@@ -61,7 +69,7 @@ class FakeElement {
     }
 }
 
-globalThis.document = { createElement: tagName => new FakeElement(tagName) };
+globalThis.document = { createElement: tagName => new FakeElement(tagName), documentElement: {clientWidth: 1280, clientHeight: 720} };
 
 function walk(root) {
     const nodes = [root];
@@ -146,7 +154,7 @@ test("both shield surfaces preserve independent AC values, region placement, det
     for (const render of [renderArmorClassQuickCard, renderArmorClassCombatCard]) {
         const card = render(mechanics);
         const expected = [
-            ["top", "ac.normal", "Full AC 24"],
+            ["top", "ac.normal", "Standard AC 24"],
             ["left", "ac.touch", "Touch AC 16"],
             ["right", "ac.flat-footed", "Flat-Footed AC 20"],
             ["bottom", "ac.touch-flat-footed", "Exposed Touch AC 12"],
@@ -162,7 +170,7 @@ test("both shield surfaces preserve independent AC values, region placement, det
         assert.doesNotMatch(visibleText(card), /Damage Reduction/);
         const center = byClass(card, "dd-ac-shield__region--center")[0];
         byTag(center, "button")[0].dispatchEvent({ type: "click" });
-        assert.equal(byTag(card, "details")[0].open, true);
+        assert.equal(byClass(card, "dd-combat-ac__floating")[0].popoverOpen, true);
         const details = byAttribute(card, "data-ac-detail-key", "ac.base")[0];
         assert.equal(details.hidden, false);
         assert.match(visibleText(details), /Size adjustment/);
@@ -179,7 +187,7 @@ test("missing Base AC remains unresolved and cannot consume another AC value", (
         mechanical("ac.touch-flat-footed", "Exposed Touch AC", "12")
     ] } });
     assert.equal(visibleText(byClass(card, "dd-ac-shield__region--center")[0]), "Base AC —");
-    assert.equal(visibleText(byClass(card, "dd-ac-shield__region--top")[0]), "Full AC —");
+    assert.equal(visibleText(byClass(card, "dd-ac-shield__region--top")[0]), "Standard AC —");
     assert.equal(visibleText(byClass(card, "dd-ac-shield__region--left")[0]), "Touch AC 16");
 });
 
@@ -193,7 +201,7 @@ test("shield matches known keys before legacy labels and never aliases Base AC",
     ] } };
     const card = renderArmorClassQuickCard(mechanics);
     const region = position => byClass(card, "dd-ac-shield__region--" + position)[0];
-    assert.equal(visibleText(region("top")), "Full AC 24");
+    assert.equal(visibleText(region("top")), "Standard AC 24");
     assert.equal(visibleText(region("left")), "Touch AC 16");
     assert.equal(visibleText(region("center")), "Base AC —");
     assert.equal(byAttribute(card, "data-mechanic-key", "defense.ac").length, 0);
@@ -201,7 +209,7 @@ test("shield matches known keys before legacy labels and never aliases Base AC",
     assert.equal(byAttribute(renderDefenseMechanicsCard(mechanics), "data-mechanic-key", "defense.ac").length, 0);
 });
 
-test("shield details are independently accessible, close and restore all profiles", () => {
+test("shield profiles share a floating surface and dismiss without expanding the card", () => {
     const mechanics = { defenses: { values: [
         mechanical("ac.touch", "Touch AC", "16"),
         mechanical("ac.base", "Base AC", "11")
@@ -212,48 +220,28 @@ test("shield details are independently accessible, close and restore all profile
     ] });
     const card = renderArmorClassQuickCard(mechanics);
     decorateContextualRulesHelp(card, mechanics);
-    decorateContextualRulesHelp(card, mechanics);
-    const regions = byClass(card, "dd-ac-shield__region");
-    assert.equal(regions.length, 5);
-    assert.equal(regions.flatMap(region => byTag(region, "button")).length, 5);
-    assert.equal(byAttribute(card, "data-help-topic", "ac.touch").length, 1);
-    assert.equal(byAttribute(card, "data-help-topic", "ac.base").length, 1);
-    const center = byClass(card, "dd-ac-shield__region--center")[0];
-    const button = byTag(center, "button")[0];
-    const disclosure = byTag(card, "details")[0];
-    const detail = byAttribute(card, "data-ac-detail-key", "ac.base")[0];
-    assert.equal(button.getAttribute("aria-controls"), detail.id);
-    assert.equal(button.getAttribute("aria-expanded"), "false");
-    button.dispatchEvent({ type: "click" });
-    assert.equal(button.getAttribute("aria-expanded"), "true");
-    assert.match(visibleText(detail), /Starting defense/);
-    assert.equal(byAttribute(card, "data-ac-detail-key", "ac.touch")[0].hidden, true);
-    button.dispatchEvent({ type: "click" });
-    assert.equal(disclosure.open, false);
-    assert.equal(button.getAttribute("aria-expanded"), "false");
-    assert.equal(byAttribute(card, "data-ac-detail-key", "ac.touch")[0].hidden, false);
-    disclosure.open = true;
-    disclosure.dispatchEvent({ type: "toggle" });
-    assert.equal(button.getAttribute("aria-expanded"), "true");
-    assert.ok(regions.every(region => byTag(region, "button")[0].getAttribute("aria-expanded") === "true"));
     const shield = byClass(card, "dd-ac-shield")[0];
-    assert.equal(shield.getAttribute("data-ac-selected"), "none");
-    assert.ok(regions.every(region => byTag(region, "button")[0].getAttribute("aria-pressed") === "false"));
-    const touch = byClass(card, "dd-ac-shield__region--left")[0];
-    const touchButton = byTag(touch, "button")[0];
-    touchButton.dispatchEvent({ type: "click" });
-    assert.equal(shield.getAttribute("data-ac-selected"), "left");
-    assert.equal(touchButton.getAttribute("aria-pressed"), "true");
-    assert.equal(button.getAttribute("aria-pressed"), "false");
-    button.dispatchEvent({ type: "click" });
+    const button = position => byTag(byClass(card, "dd-ac-shield__region--" + position)[0], "button")[0];
+    const panel = byClass(card, "dd-combat-ac__floating")[0];
+    assert.equal(byTag(card, "details").length, 0);
+    assert.equal(byTag(shield, "button").length, 5);
+    const center = button("center"), touch = button("left");
+    assert.equal(center.getAttribute("aria-controls"), panel.id);
+    assert.equal(touch.getAttribute("aria-controls"), panel.id);
+    center.dispatchEvent({type: "click"});
+    assert.equal(center.getAttribute("aria-expanded"), "true");
     assert.equal(shield.getAttribute("data-ac-selected"), "center");
-    assert.equal(button.getAttribute("aria-pressed"), "true");
-    assert.equal(touchButton.getAttribute("aria-pressed"), "false");
-    byTag(disclosure, "summary")[0].dispatchEvent({ type: "click" });
-    disclosure.open = false;
-    disclosure.dispatchEvent({ type: "toggle" });
+    const base = byAttribute(panel, "data-ac-detail-key", "ac.base")[0];
+    assert.match(visibleText(base), /Starting defense/);
+    assert.equal(base.hidden, false);
+    touch.dispatchEvent({type: "click"});
+    assert.equal(base.hidden, true);
+    assert.equal(touch.getAttribute("aria-expanded"), "true");
+    assert.equal(center.getAttribute("aria-expanded"), "false");
+    panel.hidePopover();
+    panel.dispatchEvent({type: "toggle"});
     assert.equal(shield.getAttribute("data-ac-selected"), "none");
-    assert.ok(regions.every(region => byTag(region, "button")[0].getAttribute("aria-pressed") === "false"));
+    assert.equal(touch.getAttribute("aria-expanded"), "false");
 });
 
 test("each shield segment is an independent SVG hit area for the same accessible control", () => {
@@ -261,7 +249,7 @@ test("each shield segment is an independent SVG hit area for the same accessible
         const card = render(null);
         const shield = byClass(card, "dd-ac-shield")[0];
         const outline = byClass(card, "dd-ac-shield__outline")[0];
-        const disclosure = byTag(card, "details")[0];
+        const disclosure = byClass(card, "dd-combat-ac__floating")[0];
         const positions = ["top", "left", "right", "bottom", "center"];
         assert.deepEqual([...outline.innerHTML.matchAll(/data-ac-segment="([^"]+)"/g)].map(match => match[1]), positions);
         for (const position of positions) {
@@ -269,7 +257,7 @@ test("each shield segment is an independent SVG hit area for the same accessible
             path.setAttribute("data-ac-segment", position);
             outline.dispatchEvent({ type: "click", target: path });
             assert.equal(shield.getAttribute("data-ac-selected"), position);
-            assert.equal(disclosure.open, true);
+            assert.equal(disclosure.popoverOpen, true);
             const selected = byTag(byClass(card, "dd-ac-shield__region--" + position)[0], "button")[0];
             assert.equal(selected.focused, true);
             assert.deepEqual(byAttribute(shield, "aria-pressed", "true"), [selected]);
@@ -277,7 +265,7 @@ test("each shield segment is an independent SVG hit area for the same accessible
         const path = new FakeElement("path");
         path.setAttribute("data-ac-segment", "center");
         outline.dispatchEvent({ type: "click", target: path });
-        assert.equal(disclosure.open, false);
+        assert.equal(disclosure.popoverOpen, false);
         assert.equal(shield.getAttribute("data-ac-selected"), "none");
     }
 });
@@ -891,4 +879,24 @@ test("shared card restoration and contextual invoker switching use the native so
     panel.closest = () => ({ hidden: true });
     restoreFloatingCard(panel);
     assert.equal(panel.popoverOpen, false);
+});
+
+test("ordinary damage rolls are independent and unsupported formulas remain reference-only", async () => {
+    const { readOrdinaryDamageDice, rollOrdinaryDamage } = await import("../.test-dist/features/actions/damage-roll.js");
+    assert.deepEqual(readOrdinaryDamageDice("2d6 − 1"), { count: 2, sides: 6, modifier: -1 });
+    assert.deepEqual(rollOrdinaryDamage(readOrdinaryDamageDice("1d4 + 2"), () => 3), { dice: [3], total: 5 });
+    for (const text of ["1d4 or 1d6", "1d6 + STR", "1d6 + 2d4", "0d6", "1d0", "99d6"]) {
+        assert.equal(readOrdinaryDamageDice(text), null);
+    }
+    const row = key => ({ key, name: key, actionType: "attack", actionStatus: "resolved", damage: "1d6" });
+    const actions = renderActionsPresentation([
+        row("simple"),
+        { ...row("unresolved"), actionStatus: "unresolved" },
+        { ...row("conditional"), damage: "1d6 or 1d8" }
+    ], { readOnly: false });
+    assert.equal(byAttribute(actions, "data-action-damage-roll", "simple").length, 1);
+    assert.equal(byAttribute(actions, "data-action-damage-roll", "unresolved").length, 0);
+    assert.equal(byAttribute(actions, "data-action-damage-roll", "conditional").length, 0);
+    assert.equal(byAttribute(renderActionsPresentation([row("archived")], { readOnly: true }),
+        "data-action-damage-roll", "archived").length, 0);
 });

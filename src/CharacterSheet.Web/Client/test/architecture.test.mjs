@@ -160,7 +160,8 @@ test("stylesheet entrypoint is composition-only", async () => {
         '@import "./styles/contextual-help.css";',
         '@import "./styles/abilities.css";',
         '@import "./styles/supplemental.css";',
-        '@import "./styles/guided-workspace.css";'
+        '@import "./styles/guided-workspace.css";',
+        '@import "./styles/playtest-layout.css";'
     ]);
 });
 
