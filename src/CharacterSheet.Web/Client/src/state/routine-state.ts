@@ -249,9 +249,23 @@ export function reduceRoutineState(
                 };
             }
             break;
-        case "routine-mutation-succeeded":
-            routine = routineStateFromResponse(action.state);
+        case "routine-mutation-succeeded": {
+            const next = routineStateFromResponse(action.state);
+            if (action.preserveInventoryView && routine.state?.characterId === action.state.characterId) {
+                // Reuse references only for the same persisted occurrence and
+                // concept; never retain a reference after its identity changes.
+                for (const [id, reference] of Object.entries(next.references)) {
+                    const saved = routine.references[id];
+                    if (saved && "conceptKey" in saved && "conceptKey" in reference &&
+                        saved.conceptKey === reference.conceptKey) next.references[id] = saved;
+                }
+                next.inventoryChooser = routine.inventoryChooser;
+                next.conditionChooser = routine.conditionChooser;
+                next.recovery = routine.recovery;
+            }
+            routine = next;
             break;
+        }
         case "routine-mutation-failed":
             routine = {
                 ...routine,

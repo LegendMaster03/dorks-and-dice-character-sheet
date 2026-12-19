@@ -20,6 +20,7 @@ export interface RoutineMutationOptions {
     render?: boolean;
     resolveReferences?: boolean;
     reloadOnConflict?: boolean;
+    preserveInventoryView?: boolean;
 }
 
 export interface RoutineStateWorkflow {
@@ -153,15 +154,22 @@ export function createRoutineStateWorkflow(
             }, { render: options.render });
             try {
                 const next = await operation();
+                if (options.preserveInventoryView &&
+                    application.getState().routine.state?.characterId !== routine.state.characterId)
+                    return false;
                 application.dispatch({
                     type: "routine-mutation-succeeded",
-                    state: next
+                    state: next,
+                    preserveInventoryView: options.preserveInventoryView
                 }, { render: options.render });
                 if (options.resolveReferences !== false) {
                     await resolveReferences(next);
                 }
                 return true;
             } catch (error) {
+                if (options.preserveInventoryView &&
+                    application.getState().routine.state?.characterId !== routine.state.characterId)
+                    return false;
                 if ((kind === "native-resource-action" || options.reloadOnConflict === true) &&
                     error instanceof CharacterSheetApiError &&
                     error.status === 409) {

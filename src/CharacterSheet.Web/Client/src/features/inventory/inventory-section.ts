@@ -204,8 +204,11 @@ export function renderInventorySection(
                 else if (occurrence.containerOccurrenceId != null && !occurrence.isEquipped)
                     toggle.title = "Move the item out of its container before equipping.";
                 toggle.setAttribute("aria-label", `Equipped: ${label}`);
+                toggle.addEventListener("click", event => {
+                    if (toggle.closest?.("[data-equipment-update]")) event.preventDefault();
+                });
                 toggle.addEventListener("change", () => {
-                    if (pending || toggle.disabled) return;
+                    if (pending || toggle.disabled || toggle.closest?.("[data-equipment-update]")) return;
                     handlers.updateInventoryItem(occurrence.id, {
                         quantity: occurrence.quantity, isCarried: occurrence.isCarried,
                         isEquipped: toggle.checked, isAttuned: occurrence.isAttuned,

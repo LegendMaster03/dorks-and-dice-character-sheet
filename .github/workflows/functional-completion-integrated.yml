@@ -281,7 +281,8 @@ jobs:
         env:
           PILLAR2_RUN: ${{ github.run_id }}
           COMPETENCY_LEVEL_PROGRESSION: '1'
-          INVENTORY_PROJECTION: ${{ (github.head_ref == 'feature/inventory-workspace-20261130' || github.head_ref == 'feature/actions-tab-redesign-20261130' || github.head_ref == 'fix/shared-sheet-floating-card-20261130') && '1' || '0' }}
+          EQUIPMENT_IN_PLACE: ${{ github.head_ref == 'fix/equipment-in-place' && '1' || '0' }}
+          INVENTORY_PROJECTION: ${{ (github.head_ref == 'fix/equipment-in-place' || github.head_ref == 'feature/inventory-workspace-20261130' || github.head_ref == 'feature/actions-tab-redesign-20261130' || github.head_ref == 'fix/shared-sheet-floating-card-20261130') && '1' || '0' }}
           ACTION_PROJECTION: ${{ (github.head_ref == 'feature/actions-tab-redesign-20261130' || github.head_ref == 'fix/shared-sheet-floating-card-20261130') && '1' || '0' }}
           SHARED_FLOATING_CARDS: ${{ github.head_ref == 'fix/shared-sheet-floating-card-20261130' && '1' || '0' }}
           SPELLS_UI: ${{ (github.head_ref == 'feature/spells-tab-redesign-20261130' || github.head_ref == 'feature/features-traits-workspace-20261202') && '1' || '0' }}

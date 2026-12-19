@@ -811,3 +811,11 @@
 .dd-inventory-popover .dd-inventory-currency__form, .dd-inventory-popover .dd-inventory-item__state-editor { display: grid; gap: 0.5rem; }
 .dd-inventory-popover .dd-inventory-currency__row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .dd-inventory-popover .dd-sheet-screen__input { max-width: 100%; min-width: 0; box-sizing: border-box; }
+
+.dd-equipment-save-status {
+    font-size: .73rem;
+    color: var(--dd-sheet-muted);
+}
+[data-equipment-update] .dd-inventory-equip-toggle {
+    cursor: wait;
+}

@@ -619,3 +619,30 @@ test("guided structural save invalidates earlier readiness projection", () => {
     assert.equal(state.presentation.status, "ready");
     assert.equal(state.presentation.mechanics.nativeClassConfiguration.status, "resolved");
 });
+
+test("equipment responses keep open inventory tools and only reuse matching saved references", () => {
+    const item = { id: "weapon", ruleConceptKey: "baseitem.dagger", isEquipped: false };
+    const other = { id: "other", ruleConceptKey: "baseitem.club", isEquipped: false };
+    const routine = { characterId, readOnly: false, inventoryItemOccurrences: [item, other], notes: [] };
+    let state = createInitialState({ kind: "character", characterId });
+    for (const action of [
+        { type: "character-loaded", character: rich },
+        { type: "routine-loaded", state: routine },
+        { type: "inventory-chooser-opened" },
+        { type: "inventory-chooser-load-started", query: "blade" },
+        ...[item, other].map(entry => ({ type: "routine-reference-resolved", occurrenceId: entry.id,
+            conceptKey: entry.ruleConceptKey,
+            reference: { status: "resolved", conceptKey: entry.ruleConceptKey, rule: {} } })),
+        { type: "routine-mutation-started", kind: "inventory-update", entryId: item.id }
+    ]) state = reduceAppState(state, action);
+    const savedReference = state.routine.references[item.id];
+    const chooser = state.routine.inventoryChooser;
+    state = reduceAppState(state, {type: "routine-mutation-succeeded", preserveInventoryView: true,
+        state: {...routine, inventoryItemOccurrences: [{...item, isEquipped: true},
+            {...other, ruleConceptKey: "baseitem.axe"}]}});
+    assert.equal(state.routine.references[item.id], savedReference);
+    assert.deepEqual(state.routine.references[other.id], { status: "loading", conceptKey: "baseitem.axe" });
+    assert.equal(state.routine.inventoryChooser, chooser);
+    assert.equal(state.routine.state.inventoryItemOccurrences[0].isEquipped, true);
+    assert.equal(state.routine.mutation, null);
+});

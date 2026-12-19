@@ -835,18 +835,56 @@ def run_browser():
             page.reload()
             page.locator('[data-sheet-section-tab="inventory"]').click(timeout=45000)
             expect(inventory.locator(".dd-inventory-overview__weight")).to_have_text("0 lb")
-            inventory.locator("[data-inventory-manage]").click()
-            candidate = inventory.locator(".dd-rule-chooser__result").filter(has_text="baseitem.longsword")
-            candidate.get_by_role("button", name="Add", exact=True).click()
-            expect(inventory.locator(".dd-inventory-overview__weight")).to_have_text("3 lb")
-            state = request(page, "native-inventory-acquired", char_api + "/state")
+            in_place = os.environ.get("EQUIPMENT_IN_PLACE") == "1"
+            if in_place:
+                # Seed the ordinary item through the existing authenticated owner
+                # API. This regression drives equip/unequip, not catalog search.
+                state = request(page, "seed-native-equipment-fixture", inventory_url, "POST",
+                                {"conceptKey": "baseitem.longsword"}, 200)
+                page.reload()
+                page.locator('[data-sheet-section-tab="inventory"]').click(timeout=45000)
+            else:
+                inventory.locator("[data-inventory-manage]").click()
+                candidate = inventory.locator(".dd-rule-chooser__result").filter(has_text="baseitem.longsword")
+                candidate.get_by_role("button", name="Add", exact=True).click()
+                expect(inventory.locator(".dd-inventory-overview__weight")).to_have_text("3 lb")
+                state = request(page, "native-inventory-acquired", char_api + "/state")
+                inventory.locator("[data-inventory-manage]").click()
             sword = next(x for x in state["inventoryItemOccurrences"] if x["ruleConceptKey"] == "baseitem.longsword")
-            inventory.locator("[data-inventory-manage]").click()
+            expect(inventory.locator(".dd-inventory-overview__weight")).to_have_text("3 lb")
             sword_row = inventory.locator('[data-inventory-occurrence-id="' + sword["id"] + '"]')
             expect(sword_row).to_contain_text("Longsword")
             expect(sword_row).to_contain_text("3 lb")
-            sword_row.locator(".dd-inventory-equip-toggle").check()
-            expect(sword_row.locator(".dd-inventory-equip-toggle")).to_be_checked()
+            equip = sword_row.locator(".dd-inventory-equip-toggle")
+            if in_place:
+                search = page.get_by_role("searchbox", name="Search inventory")
+                search.fill("Longsword")
+                page.locator('[data-inventory-filter-option="equipment"]').click()
+                page.evaluate("""() => {
+                    const shell = document.querySelector('[data-character-sheet-shell]');
+                    window.equipView = {
+                        shell,
+                        header: shell.querySelector('.dd-sheet-header'),
+                        nav: shell.querySelector('.dd-sheet__main .dd-primary-nav'),
+                        scroll: shell.querySelector('[data-sheet-scroll="inventory"]')
+                    };
+                }""")
+                equip.focus()
+                equip.press("Space")
+                page.locator("[data-equipment-update]").wait_for(state="detached")
+                expect(equip).to_be_focused()
+                expect(search).to_have_value("Longsword")
+                expect(page.locator('[data-inventory-filter-option="equipment"]')).to_have_attribute("aria-pressed", "true")
+                assert page.evaluate("""() => {
+                    const old = window.equipView;
+                    const shell = document.querySelector('[data-character-sheet-shell]');
+                    return old.shell === shell && old.header === shell.querySelector('.dd-sheet-header')
+                        && old.nav === shell.querySelector('.dd-sheet__main .dd-primary-nav')
+                        && old.scroll === shell.querySelector('[data-sheet-scroll="inventory"]');
+                }""")
+            else:
+                equip.check()
+            expect(equip).to_be_checked()
             expect(inventory.locator(".dd-inventory-overview__weight")).to_have_text("3 lb")
             state = request(page, "native-inventory-equipped", char_api + "/state")
             assert next(x for x in state["inventoryItemOccurrences"] if x["id"] == sword["id"])["isEquipped"]
@@ -906,8 +944,18 @@ def run_browser():
                 page.set_viewport_size({"width": 1440, "height": 900})
                 page.locator('[data-sheet-section-tab="inventory"]').click()
                 event("native-action-candidates-filter-and-popover", True)
-            sword_row.locator(".dd-inventory-equip-toggle").uncheck()
-            expect(sword_row.locator(".dd-inventory-equip-toggle")).not_to_be_checked()
+            if in_place:
+                equip.focus()
+                equip.press("Space")
+                page.locator("[data-equipment-update]").wait_for(state="detached")
+                expect(equip).to_be_focused()
+                expect(search).to_have_value("Longsword")
+                assert page.evaluate("""() => window.equipView.scroll ===
+                    document.querySelector('[data-sheet-scroll="inventory"]')""")
+                event("equip-and-unequip-preserve-mounted-sheet", True)
+            else:
+                equip.uncheck()
+            expect(equip).not_to_be_checked()
             if os.environ.get("ACTION_PROJECTION") == "1":
                 page.locator('[data-sheet-section-tab="actions"]').click()
                 expect(page.locator('[data-action-row-key="' + weapon_key + '"]')).to_have_count(0)

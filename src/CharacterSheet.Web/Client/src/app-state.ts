@@ -350,7 +350,7 @@ export type CharacterSheetAction =
     | { type: "recovery-failed"; procedureKey: string; request: CharacterRecoveryRequestInput; message: string }
     | { type: "recovery-cancelled" }
     | { type: "routine-mutation-started"; kind: RoutineMutationKind; entryId?: string }
-    | { type: "routine-mutation-succeeded"; state: CharacterStateResponse }
+    | { type: "routine-mutation-succeeded"; state: CharacterStateResponse; preserveInventoryView?: boolean }
     | { type: "routine-mutation-failed"; message: string }
     | { type: "presentation-load-started"; requestId: number; withEquipment: boolean }
     | { type: "presentation-loaded"; requestId: number; presentation: CharacterPresentationResponse }

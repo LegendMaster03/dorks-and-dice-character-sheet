@@ -6,12 +6,18 @@ import type { CharacterSheetAction, CharacterSheetAppState } from "./app-state.j
 import { reduceAppState } from "./app-state.js";
 import { applyContextualRulesHelp } from "./ui/contextual-help.js";
 
-export type RenderFunction = (state: Readonly<CharacterSheetAppState>) => void;
+export interface EquipmentRenderHint {
+    kind: "equipment";
+    characterId: string;
+    occurrenceId: string;
+    phase: "saving" | "settled";
+}
+export type RenderFunction = (state: Readonly<CharacterSheetAppState>, hint?: EquipmentRenderHint) => void;
 
 export interface CharacterSheetApplication {
     getState(): Readonly<CharacterSheetAppState>;
     dispatch(action: CharacterSheetAction, options?: { render?: boolean }): void;
-    render(): void;
+    render(hint?: EquipmentRenderHint): void;
 }
 
 export function createApplication(
@@ -21,11 +27,11 @@ export function createApplication(
     let state = initialState;
     let rendering = false;
 
-    const render = (): void => {
+    const render = (hint?: EquipmentRenderHint): void => {
         if (rendering) return;
         rendering = true;
         try {
-            renderFunction(state);
+            renderFunction(state, hint);
             applyContextualRulesHelp(
                 state.presentation.status === "ready"
                     ? state.presentation.mechanics
