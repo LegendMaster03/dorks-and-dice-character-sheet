@@ -2798,3 +2798,26 @@ test("Training defaults first and replaces the display in its shared Competencie
     tabs[1].dispatchEvent({ type: "keydown", key: "Home", preventDefault() {} });
     assert.equal(tabs[0].getAttribute("aria-selected"), "true");
 });
+
+
+test("partial actions offer only structured baseline damage from Core", () => {
+    const report = {
+        actionProjectionStatus: "partial",
+        actions: [
+            { key: "feature:blast", name: "Eldritch Blast", actionKind: "attack", actionStatus: "partial",
+                ordinaryDamage: [{ profileId: "beam", delivery: "spell", count: 1, sides: 10, modifier: 0, damageType: "force" }] },
+            { key: "weapon:dagger", name: "Dagger", actionKind: "attack", actionStatus: "partial",
+                ordinaryDamage: [
+                    { profileId: "melee", delivery: "melee", governingAbility: "strength", count: 1, sides: 4, modifier: -1, damageType: "piercing" },
+                    { profileId: "melee", delivery: "melee", governingAbility: "dexterity", count: 1, sides: 4, modifier: 2, damageType: "piercing" }
+                ] },
+            { key: "weapon:unverified", name: "Unverified", actionKind: "attack", actionStatus: "partial", damage: "2d6" }
+        ]
+    };
+    const sheet = renderCharacterWorkspace(character, builder, routine([], {}, false), "actions", false, "view", guidedBuilder, null, report, handlers);
+    assert.match(visibleText(byAttribute(sheet, "data-action-damage-roll", "feature:blast")[0]), /1d10 force \/ beam/);
+    const dagger = byAttribute(sheet, "data-action-row-key", "weapon:dagger")[0];
+    assert.match(visibleText(dagger), /Melee · Strength · 1d4 − 1 piercing/);
+    assert.match(visibleText(dagger), /Melee · Dexterity · 1d4 \+ 2 piercing/);
+    assert.equal(byAttribute(sheet, "data-action-damage-roll", "weapon:unverified").length, 0);
+});

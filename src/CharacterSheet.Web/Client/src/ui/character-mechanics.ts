@@ -188,7 +188,18 @@ export interface OrdinaryWeaponAccuracyView {
     reason?: string | null;
 }
 
+export interface OrdinaryActionDamageView {
+    profileId: string;
+    delivery: string;
+    governingAbility?: string | null;
+    count: number;
+    sides: number;
+    modifier: number;
+    damageType: string;
+}
+
 export interface ActionAttackView {
+    ordinaryDamage?: readonly OrdinaryActionDamageView[];
     ordinaryAccuracy?: OrdinaryWeaponAccuracyView;
     key: string;
     name: string;

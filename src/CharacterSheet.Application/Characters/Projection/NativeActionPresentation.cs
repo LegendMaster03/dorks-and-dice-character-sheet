@@ -45,6 +45,7 @@ public static class NativeActionPresentation
             string sourceLabel;
             ClassActionGrantPresentationView? featureGrant = null;
             OrdinaryWeaponAccuracyPresentationView? accuracy = null;
+            IReadOnlyList<OrdinaryActionDamagePresentationView>? damage = null;
             if (occurrence is not null)
             {
                 // Preserve the occurrence boundary. An item definition alone
@@ -76,7 +77,11 @@ public static class NativeActionPresentation
                     Text(matches[0], "kind") == "attack" && Text(matches[0], "state") == "partial" &&
                     matches[0]["limitedUse"] is JsonValue verifiedLimited &&
                     verifiedLimited.TryGetValue<bool>(out var isLimited) && !isLimited)
+                {
                     accuracy = ReadAccuracy(matches[0]["ordinaryAccuracy"], types[0].Value, verifiedArmorAdjustment);
+                    if (accuracy is { Status: "resolved", Options: { } options })
+                        damage = ReadDamage(matches[0]["ordinaryDamage"], options);
+                }
                 // The action remains an owned candidate even when its current
                 // accuracy authority is absent or contradictory. Never render
                 // a bare preview value or silently imply a zero modifier.
@@ -110,6 +115,9 @@ public static class NativeActionPresentation
                      Number(grant, "decisionAcquisitionLevel") != featureGrant.DecisionAcquisitionLevel))
                     return null;
                 sourceLabel = "Native Class feature";
+                if (featureGrant is not null && action["featureGrant"] is JsonObject &&
+                    Text(action, "kind") == "attack" && !limited)
+                    damage = ReadDamage(action["ordinaryDamage"], null);
             }
             result.Add(new(key, name, ActionType: Text(action, "actionType"),
                 SourceAttributions: [new("native-action:" + key, sourceLabel, Detail: featureGrant is null ? source :
@@ -117,9 +125,40 @@ public static class NativeActionPresentation
                     (featureGrant.DecisionAcquisitionLevel is int decisionLevel ? " · Decision level " + decisionLevel : ""))],
                 ActionKind: Text(action, "kind"), ActionStatus: "partial", LimitedUse: limited,
                 Description: Text(action, "description"), UnresolvedReason: reason,
-                SourceOccurrenceId: occurrence, FeatureGrant: featureGrant, OrdinaryAccuracy: accuracy));
+                SourceOccurrenceId: occurrence, FeatureGrant: featureGrant, OrdinaryAccuracy: accuracy, OrdinaryDamage: damage));
         }
         return new("partial", result.ToArray());
+    }
+
+    // A native partial action can authorize a baseline dice roll without authorizing
+    // casting, target damage, or a resource mutation. Never accept a preview weapon
+    // damage value or borrow a profile's modifier from another attack option.
+    private static IReadOnlyList<OrdinaryActionDamagePresentationView>? ReadDamage(JsonNode? node,
+        IReadOnlyList<OrdinaryWeaponAttackOptionPresentationView>? weaponOptions)
+    {
+        if (node is not JsonArray entries || entries.Count is < 1 or > 64 ||
+            entries.Count != (weaponOptions?.Count ?? 1)) return null;
+        var seen = new HashSet<(string, string?)>();
+        var results = new List<OrdinaryActionDamagePresentationView>();
+        foreach (var entry in entries)
+        {
+            if (entry is not JsonObject row || Text(row, "profileId") is not { Length: > 0 and <= 100 } id ||
+                Text(row, "delivery") is not { Length: > 0 } delivery ||
+                Number(row, "count") is not int count || count is < 1 or > 40 ||
+                Number(row, "sides") is not int sides || sides is < 2 or > 100 ||
+                Number(row, "modifier") is not int modifier || modifier is < -9999 or > 9999 ||
+                Text(row, "damageType") is not { Length: > 0 and <= 32 } type ||
+                type.Any(c => !char.IsAsciiLetterLower(c) && c != '-'))
+                return null;
+            var ability = Text(row, "governingAbility");
+            if (!seen.Add((id, ability)) || (weaponOptions is null
+                    ? id != "beam" || delivery != "spell" || row["governingAbility"] is not null || modifier != 0
+                    : !weaponOptions.Any(option => option.ProfileId == id && option.Delivery == delivery &&
+                        option.GoverningAbility == ability && option.AbilityModifier == modifier)))
+                return null;
+            results.Add(new(id, delivery, ability, count, sides, modifier, type));
+        }
+        return results;
     }
 
     private static OrdinaryWeaponAccuracyPresentationView? ReadAccuracy(JsonNode? node, string? type, int? armor)

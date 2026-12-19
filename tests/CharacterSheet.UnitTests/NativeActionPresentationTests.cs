@@ -135,6 +135,10 @@ public sealed class NativeActionPresentationTests
             """)!.AsObject();
         node["actions"]![0]!["actionKey"] = "weapon:" + id.ToString("D");
         node["actions"]![0]!["sourceOccurrenceId"] = id.ToString("D");
+        node["actions"]![0]!["ordinaryDamage"] = JsonNode.Parse("""
+            [{"profileId":"melee","delivery":"melee","governingAbility":"strength",
+              "count":1,"sides":4,"modifier":3,"damageType":"bludgeoning"}]
+            """);
         var inventory = new InventoryMechanicsPresentationView(
             ItemOccurrences: [new(id, Facts: [new("equipment-category", "Equipment category", "weapon"),
                 new("equipment-type", "Equipment type", "equipment.club"),
@@ -152,6 +156,11 @@ public sealed class NativeActionPresentationTests
         var result = Assert.Single(NativeActionPresentation.Read(node, null, inventory, node, -2)!.Actions);
         Assert.Equal("partial", result.ActionStatus);
         Assert.Equal(-1, Assert.Single(result.OrdinaryAccuracy!.Options!).Modifier);
+        Assert.Equal(new OrdinaryActionDamagePresentationView("melee", "melee", "strength", 1, 4, 3, "bludgeoning"),
+            Assert.Single(result.OrdinaryDamage!));
+        Assert.Null(Assert.Single(NativeActionPresentation.Read(node, null, inventory)!.Actions).OrdinaryDamage);
+        node["actions"]![0]!["ordinaryDamage"]![0]!["modifier"] = -1;
+        Assert.Null(Assert.Single(NativeActionPresentation.Read(node, null, inventory, node, -2)!.Actions).OrdinaryDamage);
         Assert.Null(Assert.Single(NativeActionPresentation.Read(node, null, inventory, node, 0)!.Actions).OrdinaryAccuracy);
         node["actions"]![0]!["ordinaryAccuracy"]!["scope"] = "preview";
         Assert.Null(Assert.Single(NativeActionPresentation.Read(node, null, inventory, node, -2)!.Actions).OrdinaryAccuracy);

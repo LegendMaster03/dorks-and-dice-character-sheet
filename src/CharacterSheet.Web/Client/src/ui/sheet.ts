@@ -315,7 +315,9 @@ export function renderCharacterWorkspace(
         mechanics,
         handlers,
         character.characterId));
-    dashboard.append(skillsColumn, competenciesColumn, primary, stage);
+    // Keep narrow layouts in source order so Tab never jumps back up
+    // from Training to the combat workspace. Wide placement is a grid.
+    dashboard.append(stage, primary, skillsColumn, competenciesColumn);
 
     const body = createElement("div", "dd-sheet__body dd-playtest-body");
     if (mechanics?.competencies?.entries.some(entry => entry.formattedValue?.endsWith(" (baseline)"))) {

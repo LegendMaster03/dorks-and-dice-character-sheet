@@ -979,6 +979,26 @@ var noSuit = await OwnerArmorSheet(ownerLife, noSuitState);
 Ensure(ReadAttack(noSuit, attackClub).Modifier == 2 && ReadAttack(noSuit, attackSword).Modifier == 0 &&
     noSuit.OrdinarySpellAccuracy?.Single(a => a.GoverningAbility == "charisma").Modifier == 3,
     "Removing armor must restore the unaffected weapon and spell accuracy.");
+#if ORDINARY_DAMAGE_PROJECTION
+var daggerId = Guid.NewGuid();
+var equippedDagger = noSuitState with { InventoryItemOccurrences = noSuitState.InventoryItemOccurrences
+    .Append(new(daggerId, "baseitem.dagger", now, IsEquipped: true)).ToArray() };
+var damageSheet = await OwnerArmorSheet(ownerLife, equippedDagger);
+var daggerRow = damageSheet.Actions!.Single(action => action.SourceOccurrenceId == daggerId.ToString("D"));
+Ensure(daggerRow.ActionStatus == "partial" && daggerRow.OrdinaryDamage is { Count: 4 } &&
+    daggerRow.OrdinaryDamage.All(option => option.Count == 1 && option.Sides == 4 && option.DamageType == "piercing"),
+    "Dagger damage must survive the verified owner bridge for both deliveries and both Finesse options.");
+var blastRow = damageSheet.Actions!.Single(action => action.Key == "feature:class-feature.warlock.eldritch-blast");
+Ensure(blastRow.ActionStatus == "partial" && blastRow.OrdinaryDamage?.Single() ==
+    new OrdinaryActionDamagePresentationView("beam", "spell", null, 1, 10, 0, "force"),
+    "The actual earned Eldritch Blast action must expose its authored base dice for one beam.");
+var stowedDagger = await OwnerArmorSheet(ownerLife, equippedDagger with {
+    InventoryItemOccurrences = equippedDagger.InventoryItemOccurrences
+        .Select(item => item.Id == daggerId ? item with { IsEquipped = false } : item).ToArray()
+});
+Ensure(stowedDagger.Actions?.All(action => action.SourceOccurrenceId != daggerId.ToString("D")) == true,
+    "Unequipping a dagger must remove its damage option from the owner's Actions.");
+#endif
 var trainedSuit = await OwnerArmorSheet(ownerLife, attackState with { InventoryItemOccurrences =
     attackState.InventoryItemOccurrences.Select(i => i.Id == armorId
         ? i with { RuleConceptKey = "baseitem.leather-armor" } : i).ToArray() });

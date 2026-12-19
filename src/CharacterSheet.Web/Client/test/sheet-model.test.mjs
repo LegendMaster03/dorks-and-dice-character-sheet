@@ -334,7 +334,7 @@ test("playtest desktop places the stat strip, Skills, Training, workspace and co
     assert.match(layout, /\.dd-sheet__competencies \{ grid-area: 2 \/ 2;/);
     assert.match(layout, /\.dd-sheet__main \{\s*grid-area: 2 \/ 3;/);
     assert.match(layout, /\.dd-sheet__stage \{ grid-area: 2 \/ 4;/);
-    assert.match(sheetSource, /dashboard\.append\(skillsColumn, competenciesColumn, primary, stage\)/);
+    assert.match(sheetSource, /dashboard\.append\(stage, primary, skillsColumn, competenciesColumn\)/);
     assert.match(sheetSource, /layout\.append\(topRow, dashboard\)/);
 });
 

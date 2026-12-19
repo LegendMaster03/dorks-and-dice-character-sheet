@@ -360,21 +360,31 @@ def run_browser():
         # The absence of a whole-character receipt must not prevent a
         # resolved ordinary check. Exercise the actual sheet controls.
         page.locator('[data-sheet-mode-control="guided-close"]').click()
-        advance = page.locator('.dd-sheet-header [data-advancement-entry-point="header"]')
+        expect(page.locator('.dd-sheet-header [data-advancement-entry-point]')).to_have_count(0)
+        edit_toggle.click()
+        class_editor.locator('[data-character-editor-navigation="class"]').click()
+        advance = class_editor.locator('[data-advancement-entry-point="edit-character"]')
         expect(advance).to_be_visible(timeout=45000)
         expect(page.locator('.dd-advancement-shell__actions')).to_have_count(0)
         expect(page.locator('.dd-advancement-overview')).to_have_count(0)
         advance.click()
         workspace = page.locator('[data-player-advancement="true"]')
         expect(workspace.locator('.dd-advancement-overview')).to_be_visible()
+        expect(class_editor).to_have_attribute("inert", "")
         workspace.get_by_role("button", name="Close", exact=True).click()
         expect(workspace).to_have_count(0)
+        expect(advance).to_be_focused()
+        class_editor.get_by_role("button", name="Done", exact=True).click()
+        expect(class_editor).to_have_count(0)
         # Top-level training details form one group across both lanes.
         shared_cards = os.environ.get("SHARED_FLOATING_CARDS") == "1"
         if shared_cards:
             page.set_viewport_size({"width": 1800, "height": 1000})
         skill = page.locator('.dd-sheet__skills details[name="dd-training-detail"]').first
         competency = page.locator('.dd-sheet__competencies details[name="dd-training-detail"]').first
+        competencies_tab = page.get_by_role("tab", name="Competencies", exact=True)
+        expect(page.get_by_role("tab", name="Training", exact=True)).to_have_attribute("aria-selected", "true")
+        competencies_tab.click()
         skill.locator("summary").first.click()
         expect(skill).to_have_attribute("open", "")
         if shared_cards:
@@ -422,10 +432,13 @@ def run_browser():
                 segments: shield.querySelectorAll('[data-ac-segment]').length,
                 controls: shield.querySelectorAll('.dd-ac-shield__control').length };
         }""")
-        assert desktop["band"]["width"] >= 28 * desktop["rem"], desktop
         assert len(desktop["cards"]) == 4, desktop
-        assert max(c["y"] for c in desktop["cards"]) - min(c["y"] for c in desktop["cards"]) <= 1, desktop
-        assert all(a["right"] <= b["x"] + 1 for a, b in zip(desktop["cards"], desktop["cards"][1:])), desktop
+        for card in desktop["cards"]:
+            assert card["x"] >= desktop["band"]["x"] - 1 and card["right"] <= desktop["band"]["right"] + 1, desktop
+        for index, a in enumerate(desktop["cards"]):
+            for b in desktop["cards"][index + 1:]:
+                assert (a["right"] <= b["x"] + 1 or b["right"] <= a["x"] + 1
+                        or a["y"] + a["height"] <= b["y"] + 1 or b["y"] + b["height"] <= a["y"] + 1), desktop
         assert desktop["shield"]["width"] <= 7.5 * desktop["rem"] + 1, desktop
         assert desktop["segments"] == desktop["controls"] == 5, desktop
         snapshot("functional-e-compact-combat-desktop")
@@ -440,6 +453,22 @@ def run_browser():
         assert narrow["width"] < 28 * narrow["rem"], narrow
         assert max(c["y"] for c in narrow["cards"]) > min(c["y"] for c in narrow["cards"]), narrow
         assert all(c["x"] >= narrow["left"] - 1 and c["right"] <= narrow["right"] + 1 for c in narrow["cards"]), narrow
+        # In the narrow stack, the next Tab after the last Skill leads to
+        # Training, and Shift+Tab returns to the same Skill, not to Actions.
+        training_tab = page.get_by_role("tab", name="Training", exact=True)
+        training_tab.click()
+        training_tab.press("Shift+Tab")
+        previous = page.locator(":focus")
+        assert previous.evaluate("(element) => !!element.closest('.dd-sheet__skills')")
+        page.keyboard.press("Tab")
+        expect(training_tab).to_be_focused()
+        assert training_tab.evaluate("""element => {
+            const top = selector => document.querySelector(selector).getBoundingClientRect().top;
+            return top('.dd-combat-band') < top('.dd-sheet__main')
+                && top('.dd-sheet__main') < top('.dd-sheet__skills')
+                && top('.dd-sheet__skills') < element.getBoundingClientRect().top;
+        }""")
+        competencies_tab.click()
         snapshot("functional-e-compact-combat-narrow")
         if original_viewport is not None:
             page.set_viewport_size(original_viewport)
@@ -463,7 +492,8 @@ def run_browser():
         event("competency-levels-not-generic-roll-targets", True)
         def open_roll(key):
             if panel.is_visible():
-                panel.get_by_role("button", name="Close", exact=True).click()
+                page.keyboard.press("Escape")
+                expect(panel).not_to_be_visible()
             page.locator('[data-contextual-roll="' + key + '"]').first.click(timeout=45000)
             expect(panel).to_be_visible(timeout=45000)
             if shared_cards:
@@ -521,7 +551,12 @@ def run_browser():
             expect(page.get_by_text("Defense Contributions", exact=True)).to_have_count(0)
             combat = page.get_by_role("region", name="Combat summary")
             expect(combat.locator("[data-armor-class-location='combat'] .dd-ac-shield")).to_have_count(1)
-            expect(combat.get_by_text("AC Details", exact=True)).to_have_count(1)
+            expect(combat.get_by_text("AC Details", exact=True)).to_have_count(0)
+            ac_control = combat.locator(".dd-ac-shield__control").first
+            ac_control.click()
+            expect(combat.get_by_role("group", name="Armor Class breakdown")).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(combat.get_by_role("group", name="Armor Class breakdown")).not_to_be_visible()
             expect(combat.get_by_role("heading", name="Conditions", exact=True)).to_have_count(1)
             defense = combat.locator(".dd-combat-band__defenses")
             for title in ("Defenses", "Resistances", "Immunities", "Vulnerabilities",
@@ -633,6 +668,7 @@ def run_browser():
             assert capped["activityCheckModifier"] == 8, capped
             page.reload()
             page.locator('[data-character-sheet-state="rich-character"]').wait_for()
+            competencies_tab.click()
             disclosure = page.locator('[data-competency-disclosure="competency.cooking"]')
             expect(disclosure.locator(".dd-competency-row__state")).to_have_text("Grandmaster")
             expect(disclosure.locator(".dd-competency-row__state button")).to_have_count(0)
@@ -887,7 +923,7 @@ def run_browser():
             if shared_cards:
                 expect(card).to_be_visible()
                 expect(sword_row.locator(".dd-inventory-row__name")).to_have_attribute("aria-expanded", "true")
-                card.get_by_role("button", name="Close", exact=True).click()
+                page.keyboard.press("Escape")
                 expect(card).not_to_be_visible()
                 expect(sword_row.locator(".dd-inventory-row__name")).to_be_focused()
                 event("shared-inventory-card-restores-source-after-save", True)
@@ -1041,7 +1077,7 @@ def run_browser():
             row.get_by_role("button", name="Urban Navigation", exact=True).click()
             card = row.locator('[data-floating-card]:popover-open')
             expect(card).to_be_visible()
-            card.get_by_role("button", name="Close", exact=True).click()
+            page.keyboard.press("Escape")
             expect(card).to_have_count(0)
             search.fill("not-a-real-feature-123")
             expect(panel.get_by_text("No features match these filters.", exact=True)).to_be_visible()

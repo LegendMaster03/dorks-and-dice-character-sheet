@@ -85,8 +85,9 @@ export function renderActionsPresentation(
     const status = actions === undefined ? "unavailable" : options.coverageStatus ?? "resolved";
     root.setAttribute("data-action-state", status);
     if (status === "partial") {
-        root.append(createInlineState(actions?.some(action => action.ordinaryAccuracy?.status === "resolved")
-            ? "Action execution is incomplete. Verified ordinary attack accuracy can be rolled separately."
+        root.append(createInlineState(actions?.some(action =>
+            action.ordinaryAccuracy?.status === "resolved" || action.ordinaryDamage?.length)
+            ? "Actions are not applied automatically. Available attack and damage rolls are separate."
             : "Action coverage is incomplete. Unresolved entries are reference only.", "neutral"));
     }
     if (!actions?.length) {
@@ -226,9 +227,24 @@ function cell(value: string | undefined, className?: string): HTMLTableCellEleme
 
 function renderDamageCell(entry: Entry, options: ActionPresentationOptions): HTMLElement {
     const action = entry.action;
-    const formula = damage(action);
-    const dice = readOrdinaryDamageDice(action.damage);
-    if (options.readOnly !== false || !entry.attack || action.actionStatus !== "resolved" || !dice) return cell(formula);
+    const formulaFor = (value: {count: number; sides: number; modifier: number}) =>
+        value.count + "d" + value.sides + (value.modifier === 0 ? "" :
+            (value.modifier > 0 ? " + " : " − ") + Math.abs(value.modifier));
+    const layouts = (action.ordinaryDamage ?? []).flatMap(value => {
+        const formula = formulaFor(value);
+        const dice = readOrdinaryDamageDice(formula);
+        if (!dice) return [];
+        return [{ dice, formula, type: value.damageType,
+            label: value.delivery === "spell" ? "Per beam" :
+                typeLabel(value.profileId) + " · " + typeLabel(value.governingAbility ?? "") }];
+    });
+    const legacy = action.actionStatus === "resolved" ? readOrdinaryDamageDice(action.damage) : null;
+    if (layouts.length === 0 && legacy)
+        layouts.push({ dice: legacy, formula: formulaFor(legacy), type: action.damageType ?? "", label: "" });
+    const summaries = [...new Set(layouts.map(layout => layout.formula + (layout.type ? " " + layout.type : "")))];
+    const formula = summaries.length === 1 ? summaries[0] + (layouts[0].label === "Per beam" ? " / beam" : "")
+        : summaries.length > 1 ? "Damage options" : damage(action);
+    if (options.readOnly !== false || !entry.attack || layouts.length === 0) return cell(formula);
     const column = createElement("td", "dd-action-row__damage");
     const panel = createElement("section", "dd-action-detail");
     prepareFloatingCard(panel, action.name + " damage roll");
@@ -239,18 +255,22 @@ function renderDamageCell(entry: Entry, options: ActionPresentationOptions): HTM
     const result = createElement("p", "dd-contextual-check__result");
     result.setAttribute("role", "status");
     result.setAttribute("data-action-damage-result", action.key);
-    const roll = createButton("Roll damage", "dd-button dd-button--primary", () => {
-        try {
-            const { dice: values, total } = rollOrdinaryDamage(dice);
-            const modifier = dice.modifier === 0 ? "" : (dice.modifier > 0 ? " + " : " − ") + Math.abs(dice.modifier);
-            result.textContent = values.join(" + ") + modifier + " = " + total + (action.damageType ? " " + action.damageType : "") + " damage";
-        } catch {
-            result.textContent = "The damage roll could not be completed.";
-        }
-    });
+    const controls = layouts.map(({ dice, label, formula, type }) =>
+        createButton(layouts.length === 1 ? "Roll damage" : label + " · " + formula + " " + type,
+            "dd-button dd-button--primary", () => {
+            try {
+                const { dice: values, total } = rollOrdinaryDamage(dice);
+                const modifier = dice.modifier === 0 ? "" : (dice.modifier > 0 ? " + " : " − ") + Math.abs(dice.modifier);
+                result.textContent = (label ? label + ": " : "") + values.join(" + ") + modifier +
+                    " = " + total + (type ? " " + type : "") + " damage";
+            } catch {
+                result.textContent = "The damage roll could not be completed.";
+            }
+        }));
     panel.append(createElement("h4", undefined, action.name + " Damage Roll"),
-        createElement("p", "dd-contextual-check__hint", "Rolls the listed damage only. Criticals, target effects, and resource expenditure are not applied."),
-        roll, result);
+        createElement("p", "dd-contextual-check__hint",
+            "Base damage only. Apply additional damage modifiers, criticals, and target effects separately."),
+        ...controls, result);
     column.append(trigger, panel);
     return column;
 }
