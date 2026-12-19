@@ -802,6 +802,25 @@ public static class NativeCharacterPresentationBridge
                 Current: state?.CurrentHitPoints, Maximum: maximumHp) }
             : null;
 
+        if (state is not null && state.MutationRevision == build.MutationRevision)
+        {
+            var dicePools = NativeHitDiceSetup.ReadEntitlements(projection);
+            var inputs = state.RulesInputs ?? [];
+            var storedDice = inputs.Where(input => input.Kind == CharacterRulesInputKinds.Resource &&
+                input.Key.StartsWith(CharacterNativeHealthKeys.HitDiePrefix, StringComparison.Ordinal)).ToArray();
+            if (dicePools.Count > 0 && storedDice.Length == dicePools.Count &&
+                !inputs.Any(input => CharacterNativeHealthKeys.IsLegacyDice(input.Key)) &&
+                storedDice.Select(input => input.Key).Distinct(StringComparer.Ordinal).Count() == storedDice.Length)
+            {
+                var byKey = storedDice.ToDictionary(input => input.Key, StringComparer.Ordinal);
+                if (dicePools.All(pool => byKey.TryGetValue(CharacterNativeHealthKeys.HitDie(pool.OccurrenceId),
+                        out var input) && input.IntegerValue is int remaining && remaining >= 0 && remaining <= pool.Maximum))
+                    health = [.. (health ?? []), new("hit-dice-native", "Hit Dice", "hit-dice",
+                        Current: storedDice.Sum(input => input.IntegerValue!.Value),
+                        Maximum: dicePools.Sum(pool => pool.Maximum))];
+            }
+        }
+
         var spellcasting = ProjectNativeResources(projection["resources"] as JsonArray);
         string? spellPreviewIssue = null;
         JsonNode? managedOrdinaryProjection = null;

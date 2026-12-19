@@ -17,6 +17,17 @@ public sealed record NativeCharacterRestCommitResult(string Status, CharacterSta
 public sealed class NativeCharacterRestService(CharacterStateService states, INativeRulesCoreGateway core,
     ICharacterStateStore? store = null, INativeRestMagicComposer? magic = null)
 {
+    private static bool SupportsNativeLongRest(JsonNode metadata) =>
+        metadata["capabilities"]?["nativeLongRestPolicy"]?.GetValue<string>() ==
+            NativeOwnerShortRestPreparationBuilder.LongRestPolicyId;
+
+    public async Task<bool> HasNativeLongRestPolicyAsync(CancellationToken cancellationToken = default)
+    {
+        try { return SupportsNativeLongRest(await core.GetNativeRulesetAsync(cancellationToken)); }
+        catch (Exception e) when (e is RulesCoreGatewayException or JsonException or InvalidOperationException or NotSupportedException)
+        { return false; }
+    }
+
     public Task<NativeCharacterRestCommitResult> CommitAsync(Guid characterId,
         string restEventId, CancellationToken cancellationToken = default) =>
         CommitCoreAsync(characterId, restEventId, null, cancellationToken);
@@ -52,6 +63,14 @@ public sealed class NativeCharacterRestService(CharacterStateService states, INa
             if (completed is null || store is null || completed.CharacterRevision != state.MutationRevision.Value ||
                 completed.Fingerprint != fingerprint || completed.RulesetId != "first-party-001")
                 return new("rest-evidence-unavailable");
+            // An older Core would accept the explicit full HP flag but lacks the
+            // native Hit Dice rule. Do not commit a partial Long Rest in that case.
+            if (completed.Context.TryGetProperty("rest", out var restKind) && restKind.GetInt32() == 1 &&
+                completed.Command.TryGetProperty("policy", out var restPolicy) &&
+                restPolicy.TryGetProperty("ruleId", out var ruleId) &&
+                ruleId.GetString() == NativeOwnerShortRestPreparationBuilder.LongRestPolicyId &&
+                !SupportsNativeLongRest(metadata))
+                return new("native-rest-unavailable", Reason: "Rules Core does not support the native Long Rest policy.");
             var root = await store.GetAsync(characterId, cancellationToken);
             if (root is null || !MatchesSavedState(root, completed))
                 return new("rest-evidence-unavailable");

@@ -2,6 +2,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using CharacterSheet.Application.Characters;
 using CharacterSheet.Application.RulesCore;
+#if NATIVE_LONG_REST
+using CharacterSheet.Domain.Characters;
+#endif
 using RulesCore.Content;
 using RulesCore.Mechanics;
 
@@ -54,6 +57,43 @@ var unsupportedRecovery = NativeResourceResolution.Recover(
     unknownSlots, 0, NativeRecoveryEvent.LongRest);
 Ensure(unsupportedRecovery.Status == "unsupported",
     "Unsupported spell-slot recovery must remain unavailable.");
+
+#if NATIVE_LONG_REST
+var restOwner = Guid.NewGuid();
+var restWire = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+var restProjection = new NativeCharacterProjector(catalog).Project(request with
+{
+    HitPointGains = new Dictionary<string, int> { ["level-1"] = 8 },
+    CurrentResources = new Dictionary<string, int> { [pact.Id] = 0 }
+});
+var restMaxHp = restProjection.Values["hit-points.maximum"].Value!.Value;
+var restState = new CharacterStateView(restOwner, false, 1, new(0, 0), [], [], [],
+    RulesInputs: [
+        new(Guid.NewGuid(), CharacterRulesInputKinds.Resource, CharacterNativeHealthKeys.HitDie(occurrence), 0, null, null, now, now),
+        new(Guid.NewGuid(), CharacterRulesInputKinds.Resource, pact.Id, 0, null, null, now, now)
+    ], MutationRevision: 7);
+var restPrimary = new VerifiedNativeRestPrimarySnapshot(restOwner, 7, 1, catalog.Fingerprint,
+    JsonSerializer.SerializeToNode(restProjection, restWire)!);
+var restId = Guid.NewGuid();
+var restPrepared = NativeOwnerShortRestPreparationBuilder.PrepareLong(restState, restPrimary, new(restId, 7, true, true));
+Ensure(restPrepared.Completed is not null, "Sheet did not prepare native Long Rest: " + restPrepared.Reason);
+var restEvent = restPrepared.Completed!;
+var restContext = restEvent.Context.Deserialize<NativeRestContext>(restWire)!;
+var restCommand = restEvent.Command.Deserialize<NativeRestCommand>(restWire)!;
+var restResult = NativeRestResolution.Resolve(restContext, restCommand, new ExactLongRestFixture(restContext, restCommand));
+Ensure(restResult.Status == "resolved" && restResult.Health?.CurrentHitPoints == restMaxHp &&
+    restResult.Health.HitDice.Single().Remaining == 1, "Core did not restore full HP and the level-one minimum Hit Die.");
+var restResponse = JsonSerializer.SerializeToNode(new { contractVersion = 1, rulesetId = catalog.RulesetId,
+    fingerprint = catalog.Fingerprint, characterId = restOwner, characterRevision = 7, restEventId = restEvent.RestEventId,
+    committed = false, supportedScope = "verified-class-health-rest", eventIds = new[] { restEvent.RestEventId },
+    previousHealth = restContext.Health, previousResources = restProjection.Resources,
+    rest = restContext.Rest, result = restResult }, restWire)!;
+var restCommit = NativeCharacterRestPlanTranslator.Translate(restState, catalog.Fingerprint, restEvent.RestEventId, restResponse);
+Ensure(restCommit.Batch is not null && restCommit.Batch.ExpectedRevision == 7 &&
+    restCommit.Batch.HealthInputs?.Single().Next?.IntegerValue == 1,
+    "Sheet could not translate Core’s exact Long Rest plan: " + restCommit.Reason);
+Console.WriteLine("NATIVE_LONG_REST_CORE_SHEET_CONTRACT=passed");
+#endif
 
 // Recover the previously approved Loot Tavern manufacturing outcome using
 // actual native Core code and the active immutable ruleset snapshot.
@@ -1458,3 +1498,12 @@ sealed class RealEngineGateway(NativeCatalogSnapshot catalog) : INativeRulesCore
             new NativeCharacterProjector(catalog).Project(request, ct), Options)!);
     }
 }
+
+
+#if NATIVE_LONG_REST
+sealed class ExactLongRestFixture(NativeRestContext expected, NativeRestCommand command) : INativeRestAuthority
+{
+    public bool Authorizes(NativeRestContext actual, NativeRestCommand requested) =>
+        ReferenceEquals(expected, actual) && ReferenceEquals(command, requested);
+}
+#endif

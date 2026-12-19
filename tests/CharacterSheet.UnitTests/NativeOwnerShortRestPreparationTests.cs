@@ -36,6 +36,50 @@ public sealed class NativeOwnerShortRestPreparationTests
     private static NativeOwnerShortRestPolicy Policy() => new(true, 0);
 
     [Fact]
+    public void HitDiceSetupRequiresExplicitCurrentBalancesAndNeverReplacesAnExistingPool()
+    {
+        var state = State();
+        var primary = Primary();
+        var declaration = new NativeHitDiceSetupDeclaration(Guid.NewGuid(), 7, [new(Occurrence, 0)]);
+        Assert.Empty(NativeHitDiceSetup.Inspect(state, primary));
+        Assert.Null(NativeHitDiceSetup.Plan(state, primary, declaration));
+        state = state with { RulesInputs = state.RulesInputs!.Where(
+            x => x.Key != CharacterNativeHealthKeys.HitDie(Occurrence)).ToArray() };
+        var assigned = Assert.Single(NativeHitDiceSetup.Inspect(state, primary));
+        Assert.Equal(3, assigned.Maximum);
+        Assert.Equal(8, assigned.Faces);
+        var batch = Assert.IsType<CharacterVerifiedIntegerBatch>(NativeHitDiceSetup.Plan(state, primary, declaration));
+        Assert.Equal(1, batch.ExpectedOriginRevision);
+        var change = Assert.Single(batch.HealthInputs!);
+        Assert.Null(change.Expected);
+        Assert.Equal(0, change.Next!.IntegerValue);
+        Assert.Null(NativeHitDiceSetup.Plan(state, primary, declaration with { ExpectedRevision = 6 }));
+        Assert.Null(NativeHitDiceSetup.Plan(state, primary, declaration with { Balances = [] }));
+        Assert.Null(NativeHitDiceSetup.Plan(state, primary, declaration with { Balances = [new(Occurrence, 4)] }));
+        Assert.Null(NativeHitDiceSetup.Plan(state, primary, declaration with { Balances = [new(Guid.NewGuid(), 1)] }));
+    }
+
+    [Fact]
+    public void LongRestUsesCorePolicyAndAcceptsNoAmountsFromTheOwner()
+    {
+        var declaration = new NativeOwnerLongRestDeclaration(Guid.NewGuid(), 7, true, true);
+        var primary = Primary();
+        primary.Projection["values"]!.AsObject().Remove("ability.constitution.modifier");
+        var result = NativeOwnerShortRestPreparationBuilder.PrepareLong(State(), primary, declaration);
+        var completed = Assert.IsType<VerifiedCompletedRestSnapshot>(result.Completed);
+        Assert.Equal(1, completed.Context.GetProperty("rest").GetInt32());
+        var policy = completed.Command.GetProperty("policy");
+        Assert.Equal(NativeOwnerShortRestPreparationBuilder.LongRestPolicyId, policy.GetProperty("ruleId").GetString());
+        Assert.True(policy.GetProperty("restoreFullHitPoints").GetBoolean());
+        Assert.Empty(policy.GetProperty("recoverHitDice").EnumerateArray());
+        Assert.Empty(completed.Command.GetProperty("hitDieSpends").EnumerateArray());
+        Assert.Null(NativeOwnerShortRestPreparationBuilder.PrepareLong(State(), primary,
+            declaration with { ExpectedRevision = 6 }).Completed);
+        Assert.Null(NativeOwnerShortRestPreparationBuilder.PrepareLong(State(), primary,
+            declaration with { CompletedQualifyingRest = false }).Completed);
+    }
+
+    [Fact]
     public void BuildsExactEvidenceWithoutCalculatingOrAcceptingHealingAmounts()
     {
         var declaration = Declaration();
