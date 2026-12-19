@@ -39,3 +39,11 @@ The standalone host serves `/`, `/new`, and `/characters/{characterId}` and moun
 Character Sheet uses its own external PostgreSQL database. Production supplies `ConnectionStrings__CharacterSheet` through the server-side deployment environment file; the application does not contain production database credentials or a SQLite fallback.
 
 The Character Sheet Compose definition owns only the application container. It does not define a PostgreSQL service, database filesystem mount, or named database volume. Normal application redeployment can recreate the Character Sheet container without recreating or deleting the external PostgreSQL database.
+
+### Verified spell access in dev
+
+The deployed Sheet uses the current earned class level for spell acquisition and keeps open
+spell access disabled. This lets players access fixed class spell grants and the choices they
+have earned without opening the full spell catalog or enabling table casting. The Compose
+service explicitly supplies both settings. Standalone runs must set both independently if
+they need to exercise this workflow.

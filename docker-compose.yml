@@ -6,6 +6,10 @@ services:
     environment:
       ConnectionStrings__CharacterSheet: "${ConnectionStrings__CharacterSheet:?ConnectionStrings__CharacterSheet must be configured}"
       ToolHost__BaseUrl: "http://dorks-and-dice-site:8080"
+      # Dev uses the same earned-level window as the native acceptance fixture.
+      # Keep learning constrained to the verified class list and explicit grants.
+      CharacterAuthority__SpellAcquisitionWindow: "current-earned-level"
+      CharacterAuthority__OpenSpellAccess: "false"
 
       CharacterArt__StoragePath: "/var/lib/dorks-and-dice-character-sheet/art"
     volumes:
