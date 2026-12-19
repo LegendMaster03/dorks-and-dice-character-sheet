@@ -835,18 +835,27 @@ def run_browser():
             page.reload()
             page.locator('[data-sheet-section-tab="inventory"]').click(timeout=45000)
             expect(inventory.locator(".dd-inventory-overview__weight")).to_have_text("0 lb")
-            inventory.locator("[data-inventory-manage]").click()
-            candidate = inventory.locator(".dd-rule-chooser__result").filter(has_text="baseitem.longsword")
-            candidate.get_by_role("button", name="Add", exact=True).click()
-            expect(inventory.locator(".dd-inventory-overview__weight")).to_have_text("3 lb")
-            state = request(page, "native-inventory-acquired", char_api + "/state")
+            in_place = os.environ.get("EQUIPMENT_IN_PLACE") == "1"
+            if in_place:
+                # Seed the ordinary item through the existing authenticated owner
+                # API. This regression drives equip/unequip, not catalog search.
+                state = request(page, "seed-native-equipment-fixture", inventory_url, "POST",
+                                {"conceptKey": "baseitem.longsword"}, 200)
+                page.reload()
+                page.locator('[data-sheet-section-tab="inventory"]').click(timeout=45000)
+            else:
+                inventory.locator("[data-inventory-manage]").click()
+                candidate = inventory.locator(".dd-rule-chooser__result").filter(has_text="baseitem.longsword")
+                candidate.get_by_role("button", name="Add", exact=True).click()
+                expect(inventory.locator(".dd-inventory-overview__weight")).to_have_text("3 lb")
+                state = request(page, "native-inventory-acquired", char_api + "/state")
+                inventory.locator("[data-inventory-manage]").click()
             sword = next(x for x in state["inventoryItemOccurrences"] if x["ruleConceptKey"] == "baseitem.longsword")
-            inventory.locator("[data-inventory-manage]").click()
+            expect(inventory.locator(".dd-inventory-overview__weight")).to_have_text("3 lb")
             sword_row = inventory.locator('[data-inventory-occurrence-id="' + sword["id"] + '"]')
             expect(sword_row).to_contain_text("Longsword")
             expect(sword_row).to_contain_text("3 lb")
             equip = sword_row.locator(".dd-inventory-equip-toggle")
-            in_place = os.environ.get("EQUIPMENT_IN_PLACE") == "1"
             if in_place:
                 search = page.get_by_role("searchbox", name="Search inventory")
                 search.fill("Longsword")
