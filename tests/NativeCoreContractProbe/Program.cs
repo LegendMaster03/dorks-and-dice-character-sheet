@@ -106,8 +106,8 @@ Ensure(harvestOutcome.Components[0].Quantity == 2 &&
     "Real native Harvesting outcome did not use authored component values.");
 var dragonHarvest = harvesting.Resolve(new NativeHarvestingTableRequest(
     catalog.RulesetId, catalog.Fingerprint,
-    CreatureConceptKey: "monster.adult-red-dragon"));
-Ensure(dragonHarvest.CreatureType == "dragon" && dragonHarvest.CreatureSize == "Huge",
+    CreatureConceptKey: "monster.ancient-red-dragon"));
+Ensure(dragonHarvest.CreatureType == "dragon" && dragonHarvest.CreatureSize == "Gargantuan",
     "Real native bestiary type and size were not resolved for Harvesting.");
 
 var eligibility = new NativeAdvancementEligibility(catalog).Evaluate(

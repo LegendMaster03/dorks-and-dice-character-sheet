@@ -1,0 +1,54 @@
+name: Earned Feats / Paired Core and Sheet Acceptance
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  paired-earned-feat:
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'feature/band-one-earned-feats'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: feat_test
+          POSTGRES_PASSWORD: feat_test
+          POSTGRES_DB: postgres
+        options: >-
+          --health-cmd "pg_isready -U feat_test -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+        ports:
+          - 55468:5432
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: LegendMaster03/dorks-and-dice-rules-core
+          ref: 68e4433c6aab1068f7819aea2acb0260f42d7357
+          path: rules-core
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Verify exact Core and Sheet revisions
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          test "$(git -C rules-core rev-parse HEAD)" = "68e4433c6aab1068f7819aea2acb0260f42d7357"
+      - name: Plan, persist, reload, reproject, and reject a duplicate feat
+        env:
+          ConnectionStrings__CharacterSheet: Host=127.0.0.1;Port=55468;Username=feat_test;Password=feat_test;Database=postgres
+        run: >-
+          dotnet run --project tests/NativeGeneralFeatCrossRepositoryProbe
+          -p:RulesCoreCheckout="$GITHUB_WORKSPACE/rules-core"
+          -- "$GITHUB_WORKSPACE/rules-core/data/rulesets"
