@@ -177,11 +177,13 @@ export interface OrdinaryWeaponAttackOptionView {
     abilityModifier: number;
     armorAdjustment: number;
     conditionAdjustment: number;
+    featAdjustment?: number;
     rollMode?: string | null;
     rollModeReason?: string | null;
 }
 
 export interface OrdinaryWeaponAccuracyView {
+    knownSourcesOnly?: boolean;
     status: string;
     trainingLevel?: number | null;
     options?: readonly OrdinaryWeaponAttackOptionView[] | null;

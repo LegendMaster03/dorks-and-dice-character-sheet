@@ -17,7 +17,7 @@ import {
     RichSheetInitializationError,
     type CharacterSheetBootstrapResponse
 } from "./character-api.js";
-import { setCharacterAdvancementProgress, loadVerifiedMagicAccess, acquireVerifiedSpell, recordTableSpellPayment, recordTableOrdinaryRest, submitVerifiedCast, resolveMagicRollContribution, loadVoluntaryMagicEnds, endVoluntaryMagic, type NativeCastingResponse } from "./character-state-api.js";
+import { inspectNativeShortRest, recordNativeShortRest, setCharacterAdvancementProgress, loadVerifiedMagicAccess, acquireVerifiedSpell, recordTableSpellPayment, recordTableOrdinaryRest, submitVerifiedCast, resolveMagicRollContribution, loadVoluntaryMagicEnds, endVoluntaryMagic, type NativeCastingResponse } from "./character-state-api.js";
 import { resolveHostEnvironment } from "./host-environment.js";
 import { createApplication } from "./render-lifecycle.js";
 import { parseCharacterSheetRoute } from "./routes.js";
@@ -599,6 +599,15 @@ function renderWorkspace(
                     void healthWorkflow.setCurrentHitPoints(character.characterId, currentHitPoints),
                 setDeathSaves: (successes, failures) =>
                     void healthWorkflow.setDeathSaves(character.characterId, successes, failures),
+                inspectNativeShortRest: () => inspectNativeShortRest(environment, character.characterId),
+                recordNativeShortRest: async declaration => {
+                    const ok = await routineStateWorkflow.mutate("native-resource-action",
+                        () => recordNativeShortRest(environment, character.characterId, declaration),
+                        declaration.eventId, { reloadOnConflict: true, resolveReferences: false });
+                    if (ok && routineStateWorkflow.current().state?.characterId === character.characterId)
+                        await presentationWorkflow.load(character.characterId);
+                    return ok;
+                },
                 recover: procedureKey =>
                     void recoveryWorkflow.begin(character.characterId, procedureKey),
                 continueRecovery: input =>

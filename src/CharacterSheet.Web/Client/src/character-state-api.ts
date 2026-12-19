@@ -255,7 +255,7 @@ export interface CharacterStateResponse {
 export function buildCharacterStateBackendUrl(
     environment: HostEnvironment,
     characterId: string,
-    resource?: "progression" | "currency" | "profile" | "health" | "death-saves" | "inventory" | "notes" | "conditions" | "magic/access" | "magic/acquisition" | "magic/table-payment" | "magic/ordinary-rest" | "magic/cast" | "magic/roll" | "magic/voluntary-end",
+    resource?: "progression" | "currency" | "profile" | "health" | "death-saves" | "inventory" | "notes" | "conditions" | "rest/short" | "magic/access" | "magic/acquisition" | "magic/table-payment" | "magic/ordinary-rest" | "magic/cast" | "magic/roll" | "magic/voluntary-end",
     entryId?: string
 ): string {
     let path = `/api/characters/${encodeURIComponent(characterId)}/state`;
@@ -732,6 +732,39 @@ export async function recordTableSpellPayment(environment: HostEnvironment, char
     intent: NativeTableSpellPaymentRequest, fetcher: FetchLike = window.fetch.bind(window)): Promise<CharacterStateResponse> {
     return requestState(fetcher, buildCharacterStateBackendUrl(environment, characterId, "magic/table-payment"),
         "POST", intent, "Unable to record spell payment.");
+}
+export interface NativeShortRestAvailability {
+    status: string;
+    reason?: string;
+    revision?: number;
+    pools?: readonly { occurrenceId: string; faces: number; remaining: number }[];
+}
+export interface NativeShortRestDeclaration {
+    eventId: string;
+    expectedRevision: number;
+    completedQualifyingRest: boolean;
+    ordinaryHealingEligible: boolean;
+    noAdditionalRecoveryEffects: boolean;
+    hitDice: readonly { occurrenceId: string; roll: number }[];
+}
+export async function inspectNativeShortRest(environment: HostEnvironment, characterId: string,
+    fetcher: FetchLike = window.fetch.bind(window)): Promise<NativeShortRestAvailability> {
+    const response = await fetcher(buildCharacterStateBackendUrl(environment, characterId, "rest/short"),
+        { credentials: "include", cache: "no-store" });
+    if (!response.ok) throw new Error("Unable to verify Short Rest availability.");
+    return await response.json() as NativeShortRestAvailability;
+}
+export async function recordNativeShortRest(environment: HostEnvironment, characterId: string,
+    intent: NativeShortRestDeclaration, fetcher: FetchLike = window.fetch.bind(window)): Promise<CharacterStateResponse> {
+    const response = await fetcher(buildCharacterStateBackendUrl(environment, characterId, "rest/short"), {
+        method: "POST", credentials: "include",
+        headers: { Accept: "application/json", "Content-Type": "application/json" }, body: JSON.stringify(intent)
+    });
+    if (!response.ok) throw new CharacterSheetApiError(await readApiError(response, "Short Rest was not recorded."), response.status);
+    const payload = await response.json() as { status: string; state?: CharacterStateResponse };
+    if (payload.status !== "committed" || !payload.state || payload.state.characterId !== characterId)
+        throw new Error("Short Rest did not return a saved character state.");
+    return payload.state;
 }
 export interface NativeTableOrdinaryRestRequest {
     eventId: string; expectedRevision: number; completedLongRest: boolean;

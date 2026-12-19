@@ -234,3 +234,20 @@
 @container character-sheet (42rem <= width < 59rem) {
     .dd-playtest-layout .dd-combat-band { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+
+/* Training uses the same compact headings as Senses without hiding its source scope. */
+.dd-playtest-layout .dd-training-summary { padding: .55rem .65rem; }
+.dd-training-summary .dd-support-values__group + .dd-support-values__group { margin-top: .42rem; }
+.dd-training-summary .dd-support-scaffold__row { gap: .2rem .4rem; flex-wrap: wrap; }
+.dd-training-summary .dd-support-scaffold__row--empty { color: var(--dd-sheet-muted); }
+.dd-native-rest__body, .dd-native-rest__rolls, .dd-native-rest__confirm {
+    display: grid;
+    gap: .45rem;
+}
+.dd-native-rest__rolls:empty { display: none; }
+.dd-native-rest__rolls label {
+    display: grid;
+    grid-template-columns: 1fr minmax(3rem, 5rem);
+    gap: .5rem;
+    align-items: center;
+}

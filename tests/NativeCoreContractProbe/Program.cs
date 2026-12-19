@@ -937,13 +937,13 @@ var savedTrainingSources = new NativeSavedTrainingSnapshot(ownerBuild.CharacterI
     JsonSerializer.SerializeToElement(ownerLife.Proposal, ownerWire),
     JsonSerializer.SerializeToElement(ownerOrigin.Profile, ownerWire), [], [], null);
 async Task<CharacterMechanicsPresentationView> OwnerArmorSheet(NativeSavedLifeExperienceInput life,
-    CharacterStateView? current = null)
+    CharacterStateView? current = null, bool includeSavedSources = true)
 {
     var saved = JsonSerializer.SerializeToNode(new { catalog.RulesetId, catalog.Fingerprint,
         result = NativeSavedLifeExperienceSources.Resolve(catalog, life), ownerSavedLifeExperiences = life }, ownerWire)!.AsObject();
     var outcome = await NativeCharacterPresentationBridge.ProjectAsync(gateway, ownerBuild, current ?? equippedArmorState,
         CancellationToken.None, hasCommittedOrigin: true, originProjection: armorOrigin, committedOriginRevision: 1,
-        savedLifeTraining: saved, savedTrainingSources: savedTrainingSources);
+        savedLifeTraining: saved, savedTrainingSources: includeSavedSources ? savedTrainingSources : null);
     return outcome.Mechanics ?? throw new InvalidOperationException("Owner armor presentation unavailable.");
 }
 var ownerUntrained = await OwnerArmorSheet(ownerLife);
@@ -992,6 +992,19 @@ var blastRow = damageSheet.Actions!.Single(action => action.Key == "feature:clas
 Ensure(blastRow.ActionStatus == "partial" && blastRow.OrdinaryDamage?.Single() ==
     new OrdinaryActionDamagePresentationView("beam", "spell", null, 1, 10, 0, "force"),
     "The actual earned Eldritch Blast action must expose its authored base dice for one beam.");
+#if SAVED_SHEET_BASELINES
+var incompleteBuildSheet = await OwnerArmorSheet(ownerLife, equippedDagger, includeSavedSources: false);
+var baselineDagger = incompleteBuildSheet.Actions!.Single(action => action.SourceOccurrenceId == daggerId.ToString("D"));
+Ensure(baselineDagger.OrdinaryDamage is { Count: 4 },
+    "Independently calculable Dagger damage must survive incomplete attack authority.");
+Ensure(baselineDagger.OrdinaryAccuracy is { Status: "resolved", KnownSourcesOnly: true },
+    "A positively established Dagger qualification should allow a marked baseline to-hit roll.");
+var unknownSword = incompleteBuildSheet.Actions!.Single(action => action.SourceOccurrenceId == attackSword.ToString("D"));
+Ensure(unknownSword.OrdinaryAccuracy is not { Status: "resolved" },
+    "Unknown weapon training must not be interpreted as nonproficiency.");
+Ensure(incompleteBuildSheet.Training?.Any(row => row.Key.StartsWith("training.weapon.")) == true,
+    "The normal saved projection must expose Core’s known weapon qualifications independently of the full owner read.");
+#endif
 var stowedDagger = await OwnerArmorSheet(ownerLife, equippedDagger with {
     InventoryItemOccurrences = equippedDagger.InventoryItemOccurrences
         .Select(item => item.Id == daggerId ? item with { IsEquipped = false } : item).ToArray()

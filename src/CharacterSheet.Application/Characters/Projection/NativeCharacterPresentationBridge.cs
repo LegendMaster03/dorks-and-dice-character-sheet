@@ -1281,6 +1281,7 @@ public static class NativeCharacterPresentationBridge
             classEntries.Length == 1 && resourceAction is null;
         JsonObject? verifiedActions = null;
         JsonObject? verifiedSpellAccuracy = null;
+        JsonObject? verifiedEquipment = null;
         var armorHolding = ReadText(nativeArmor, "holdingId");
         var armorStatus = ReadText(nativeArmor, "status");
         var needsArmorTraining = armorHolding is not null && armorStatus == "training-unresolved";
@@ -1302,6 +1303,7 @@ public static class NativeCharacterPresentationBridge
                 savedArmorSources ? decisionPrimary! with { AttackInputsComplete = completeAttackInputs } : null,
                 projectedArmorHoldingId: armorHolding);
             armorAuthorityDiagnostic = authoritative.Diagnostic;
+            verifiedEquipment = authoritative.VerifiedEquipment;
             if (armorHolding is null && armorStatus == "no-armor")
             {
                 verifiedActions = authoritative.VerifiedActions;
@@ -1342,10 +1344,20 @@ public static class NativeCharacterPresentationBridge
         if (state is not null)
             manualEquipment = state.InventoryItemOccurrences.Any(item =>
                 item.IsAttuned || item.IsEquipped && !projectedEquipment.Contains(item.Id));
+        var knownAttackInputs = completeAttackInputs && !manualRuleBaseline && !manualConditions &&
+            !unknownFoundation && !unknownTraining && inventory is not null && state is not null &&
+            !state.InventoryItemOccurrences.Any(item => item.IsAttuned ||
+                item.IsEquipped && !projectedEquipment.Contains(item.Id) &&
+                inventory.ItemOccurrences?.SingleOrDefault(row => row.OccurrenceId == item.Id)?.Facts?
+                    .Any(fact => fact.Key == "equipment-category" && fact.Value == "weapon") != true);
+        var damageAbilities = !abilityUnresolved && !classAbilityAllocationUnresolved && !manualRuleBaseline
+            ? Abilities.Where(ability => Numeric(values, "ability." + ability + ".modifier") is not null)
+                .ToDictionary(ability => ability, ability => Numeric(values, "ability." + ability + ".modifier")!.Value)
+            : null;
         var actions = NativeActionPresentation.Read(projection["actionProjection"], classFeatures, inventory,
             verifiedActions, ReadText(nativeArmor, "status") == "no-armor" ? 0 :
                 ReadText(nativeArmor, "status") == "resolved" ? ReadInt(nativeArmor, "attackRollAdjustment") : null,
-            ordinaryAttackSupported);
+            ordinaryAttackSupported, damageAbilities, knownAttackInputs);
         var mechanics = new CharacterMechanicsPresentationView(
             Actions: actions?.Actions,
             ActionProjectionStatus: actions?.Status,
@@ -1357,7 +1369,9 @@ public static class NativeCharacterPresentationBridge
             Defenses: defenses.Count == 0 ? null : new DefenseGroupPresentationView(defenses,
                 defenses.Any(d => d.Key == "ac.normal") ? "ac.normal" : null),
             AbilityValues: abilityValues.Count == 0 ? null : abilityValues,
-            Training: training,
+            Training: NativeTrainingCardProjection.Read(training,
+                verifiedEquipment?["trainingSummary"] is null ? projection["effectiveEquipment"] : verifiedEquipment,
+                savedSourceResult),
             SavingThrows: savingThrows.Count == 0 ? null : savingThrows,
             CombatFundamentals: combat,
             HealthTracks: health,

@@ -282,7 +282,7 @@ function weaponTraining(entry: Entry, options: ActionPresentationOptions): reado
     const mastery = key ? options.masteries?.find(value => value.value.toLowerCase() === key.toLowerCase()) : undefined;
     const fields: [string, string][] = [];
     if (accuracy?.status === "resolved" && accuracy.trainingLevel != null)
-        fields.push(["Weapon training", String(accuracy.trainingLevel)]);
+        fields.push(["Weapon training", (accuracy.knownSourcesOnly ? "At least " : "") + accuracy.trainingLevel]);
     if (mastery) fields.push(["Weapon mastery", mastery.displayName]);
     return fields;
 }
@@ -396,7 +396,8 @@ function renderOrdinaryWeaponHitCell(entry: Entry, options: ActionPresentationOp
         attacks.some(attack => !Number.isSafeInteger(attack.modifier)))
         return cell(accuracy.reason ?? "Accuracy unresolved", "dd-action-row__hit");
     const signed = (value: number): string => value >= 0 ? "+" + value : String(value);
-    const display = Array.from(new Set(attacks.map(attack => signed(attack.modifier)))).join(" / ");
+    const display = Array.from(new Set(attacks.map(attack => signed(attack.modifier)))).join(" / ") +
+        (accuracy.knownSourcesOnly ? " (baseline)" : "");
     if (options.readOnly !== false) return cell(display, "dd-action-row__hit");
     const result = createElement("td", "dd-action-row__hit");
     const detail = createElement("section", "dd-action-detail");
@@ -408,7 +409,9 @@ function renderOrdinaryWeaponHitCell(entry: Entry, options: ActionPresentationOp
     const heading = createElement("div", "dd-floating-card__heading");
     heading.append(createElement("h4", undefined, entry.action.name + " Attack Roll"));
     detail.append(heading, createElement("p", "dd-contextual-check__hint",
-        "Accuracy only. Automatic mode uses known character conditions, not target or range context. Compare against the target separately; damage, reach and expenditure are not resolved here."));
+        accuracy.knownSourcesOnly
+            ? "Baseline from confirmed training and modeled effects. Apply any missing bonuses or penalties at the table."
+            : "Accuracy only. Automatic mode uses known character conditions, not target or range context. Compare against the target separately; damage, reach and expenditure are not resolved here."));
     const outcome = createElement("p", "dd-contextual-check__result");
     outcome.setAttribute("role", "status");
     outcome.setAttribute("data-action-roll-result", entry.action.key);
@@ -419,7 +422,8 @@ function renderOrdinaryWeaponHitCell(entry: Entry, options: ActionPresentationOp
                 "BAB " + signed(attack.baseAttackBonus) + " · Training adjustment " +
                 signed(attack.trainingContribution - attack.baseAttackBonus) + " · Ability " +
                 signed(attack.abilityModifier) + " · Armor " + signed(attack.armorAdjustment) +
-                " · Conditions " + signed(attack.conditionAdjustment)));
+                " · Conditions " + signed(attack.conditionAdjustment) +
+                (attack.featAdjustment ? " · Feats " + signed(attack.featAdjustment) : "")));
         const controls = createElement("div", "dd-contextual-check__actions");
         const addRoll = (mode: D20RollMode, declared: boolean): void => {
             const button = createButton(declared ? rollModeLabel(mode) : "Roll (" + rollModeLabel(mode) + ")",

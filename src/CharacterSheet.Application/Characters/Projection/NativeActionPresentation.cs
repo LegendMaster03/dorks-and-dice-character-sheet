@@ -11,7 +11,8 @@ public static class NativeActionPresentation
     public static Result? Read(JsonNode? node,
         IReadOnlyList<CharacterFeaturePresentationView>? classFeatures,
         InventoryMechanicsPresentationView? inventory, JsonObject? verifiedActions = null, int? verifiedArmorAdjustment = null,
-        bool ordinaryAttackSupported = false)
+        bool ordinaryAttackSupported = false, IReadOnlyDictionary<string, int>? damageAbilities = null,
+        bool knownAttackInputs = false)
     {
         if (node is not JsonObject projection || Text(projection, "status") != "partial" ||
             projection["actions"] is not JsonArray actions ||
@@ -82,12 +83,21 @@ public static class NativeActionPresentation
                     if (accuracy is { Status: "resolved", Options: { } options })
                         damage = ReadDamage(matches[0]["ordinaryDamage"], options);
                 }
-                // The action remains an owned candidate even when its current
-                // accuracy authority is absent or contradictory. Never render
-                // a bare preview value or silently imply a zero modifier.
+                // The baseline never claims effects beyond the ordinary
+                // profile. Match modifier inputs independently of training.
+                if (!item.IsAttuned && types.Length == 1 && damageAbilities is not null)
+                    damage ??= ReadDamage(action["ordinaryDamage"], null, damageAbilities);
+                // A positive known qualification settles the binary attack
+                // contribution even if other training sources are incomplete.
+                // Never treat absence from the known subset as nonproficiency.
+                if (accuracy is null && knownAttackInputs && types.Length == 1)
+                    accuracy = ReadAccuracy(action["ordinaryAccuracy"], types[0].Value,
+                        verifiedArmorAdjustment, knownSources: true);
                 if (ordinaryAttackSupported)
                     accuracy ??= new("unresolved", Reason: verifiedArmorAdjustment is null
-                        ? "Armor or attack accuracy unresolved" : "Verified attack accuracy unavailable");
+                        ? "Resolve armor training to roll accuracy."
+                        : Text(action["ordinaryAccuracy"] as JsonObject, "reason") ??
+                            "Complete the character’s training and other unresolved rules inputs to roll accuracy.");
             }
             else
             {
@@ -134,10 +144,11 @@ public static class NativeActionPresentation
     // casting, target damage, or a resource mutation. Never accept a preview weapon
     // damage value or borrow a profile's modifier from another attack option.
     private static IReadOnlyList<OrdinaryActionDamagePresentationView>? ReadDamage(JsonNode? node,
-        IReadOnlyList<OrdinaryWeaponAttackOptionPresentationView>? weaponOptions)
+        IReadOnlyList<OrdinaryWeaponAttackOptionPresentationView>? weaponOptions,
+        IReadOnlyDictionary<string, int>? damageAbilities = null)
     {
         if (node is not JsonArray entries || entries.Count is < 1 or > 64 ||
-            entries.Count != (weaponOptions?.Count ?? 1)) return null;
+            (damageAbilities is null && entries.Count != (weaponOptions?.Count ?? 1))) return null;
         var seen = new HashSet<(string, string?)>();
         var results = new List<OrdinaryActionDamagePresentationView>();
         foreach (var entry in entries)
@@ -151,7 +162,11 @@ public static class NativeActionPresentation
                 type.Any(c => !char.IsAsciiLetterLower(c) && c != '-'))
                 return null;
             var ability = Text(row, "governingAbility");
-            if (!seen.Add((id, ability)) || (weaponOptions is null
+            if (!seen.Add((id, ability)) || (damageAbilities is not null
+                    ? delivery is not ("melee" or "thrown" or "projectile") ||
+                        ability is not ("strength" or "dexterity") ||
+                        !damageAbilities.TryGetValue(ability, out var verifiedModifier) || modifier != verifiedModifier
+                    : weaponOptions is null
                     ? id != "beam" || delivery != "spell" || row["governingAbility"] is not null || modifier != 0
                     : !weaponOptions.Any(option => option.ProfileId == id && option.Delivery == delivery &&
                         option.GoverningAbility == ability && option.AbilityModifier == modifier)))
@@ -161,17 +176,20 @@ public static class NativeActionPresentation
         return results;
     }
 
-    private static OrdinaryWeaponAccuracyPresentationView? ReadAccuracy(JsonNode? node, string? type, int? armor)
+    private static OrdinaryWeaponAccuracyPresentationView? ReadAccuracy(JsonNode? node, string? type, int? armor, bool knownSources = false)
     {
-        if (node is not JsonObject accuracy || Text(accuracy, "scope") != "verified-owner-ordinary" ||
+        if (node is not JsonObject accuracy || Text(accuracy, "scope") != (knownSources ? "preview" : "verified-owner-ordinary") ||
             type is null || Text(accuracy, "equipmentTypeId") != type)
             return null;
-        if (Text(accuracy, "status") == "unresolved")
+        if (!knownSources && Text(accuracy, "status") == "unresolved")
             return new("unresolved", Reason: Text(accuracy, "reason") ?? "Attack accuracy unresolved");
         if (Text(accuracy, "status") != "resolved" || armor is null ||
             accuracy["qualification"] is not JsonObject qualification ||
-            Text(qualification, "scope") != "composed" || Text(qualification, "status") != "resolved" ||
-            Number(qualification, "trainingLevel") is not int level || level < 0 ||
+            Text(qualification, "status") != "resolved" ||
+            (knownSources ? Text(qualification, "scope") is not ("known-sources" or "earned-class-features") :
+                Text(qualification, "scope") != "composed") ||
+            Number(qualification, knownSources ? "establishedTrainingLevel" : "trainingLevel") is not int level ||
+            level < (knownSources ? 1 : 0) ||
             qualification["proficient"] is not JsonValue proficient ||
             !proficient.TryGetValue<bool>(out var trained) || trained != (level > 0) ||
             accuracy["options"] is not JsonArray rows || rows.Count is < 1 or > 64)
@@ -180,7 +198,9 @@ public static class NativeActionPresentation
         var seen = new HashSet<(string, string)>();
         foreach (var row in rows)
         {
-            if (row is not JsonObject option ||
+            var feat = row is JsonObject obj ? Number(obj, "featAdjustment") ?? 0 : 0;
+            if (row is not JsonObject option || feat < 0 ||
+                feat != 0 && Text(option, "delivery") != "projectile" ||
                 Text(option, "profileId") is not { Length: > 0 } profile ||
                 Text(option, "delivery") is not ("melee" or "thrown" or "projectile") ||
                 Text(option, "governingAbility") is not ("strength" or "dexterity") ||
@@ -193,7 +213,7 @@ public static class NativeActionPresentation
                 Number(option, "abilityModifier") is not int ability ||
                 Number(option, "armorAdjustment") is not int armorAdjustment || armorAdjustment != armor ||
                 Number(option, "conditionAdjustment") is not int condition ||
-                modifier != (long)training + ability + armorAdjustment + condition)
+                modifier != (long)training + ability + armorAdjustment + condition + feat)
                 return null;
             var mode = Text(option, "rollMode");
             var reason = Text(option, "rollModeReason");
@@ -201,9 +221,9 @@ public static class NativeActionPresentation
                 mode is null && string.IsNullOrWhiteSpace(reason))
                 return null;
             options.Add(new(profile, Text(option, "delivery")!, Text(option, "governingAbility")!,
-                modifier, bab, pm, training, ability, armorAdjustment, condition, mode, reason));
+                modifier, bab, pm, training, ability, armorAdjustment, condition, mode, reason, feat));
         }
-        return new("resolved", level, options);
+        return new("resolved", level, options, KnownSourcesOnly: knownSources);
     }
 
     // A basis is not an entitlement. Only the spell-access owner can
@@ -247,6 +267,6 @@ public static class NativeActionPresentation
     private static int? Number(JsonObject node, string key) =>
         node[key] is JsonValue value && value.TryGetValue<int>(out var number) ? number : null;
 
-    private static string? Text(JsonObject node, string key) =>
-        node[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+    private static string? Text(JsonObject? node, string key) =>
+        node?[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 }

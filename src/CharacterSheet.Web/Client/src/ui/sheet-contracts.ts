@@ -76,6 +76,8 @@ export interface RoutineCharacterHandlers {
     updateCondition(conditionId: string, input: CharacterConditionStateInput): void;
     removeCondition(conditionId: string): void;
     recover?(procedureKey: string): void;
+    inspectNativeShortRest?(): Promise<import("../character-state-api.js").NativeShortRestAvailability>;
+    recordNativeShortRest?(declaration: import("../character-state-api.js").NativeShortRestDeclaration): Promise<boolean>;
     continueRecovery?(input: CharacterRecoveryRequestInput): void;
     cancelRecovery?(): void;
 }

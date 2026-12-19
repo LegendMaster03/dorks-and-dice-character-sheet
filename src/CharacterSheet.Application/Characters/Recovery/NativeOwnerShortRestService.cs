@@ -12,7 +12,8 @@ public sealed record NativeOwnerShortRestPolicy(bool Enabled, int? MinimumDieHea
 /// modifier, current balance, resource maximum or signed snapshot.</summary>
 public sealed record NativeOwnerShortRestDeclaration(Guid EventId,
     bool CompletedQualifyingRest, bool OrdinaryHealingEligible,
-    bool NoAdditionalRecoveryEffects, IReadOnlyList<NativeOwnerHitDieRoll>? HitDice);
+    bool NoAdditionalRecoveryEffects, IReadOnlyList<NativeOwnerHitDieRoll>? HitDice,
+    long? ExpectedRevision = null);
 public sealed record NativeOwnerHitDieRoll(Guid OccurrenceId, int Roll);
 
 public sealed record VerifiedNativeRestPrimarySnapshot(Guid CharacterId, long CharacterRevision,
@@ -21,10 +22,41 @@ public sealed record VerifiedNativeRestPrimarySnapshot(Guid CharacterId, long Ch
 public sealed record NativeOwnerShortRestPreparation(VerifiedCompletedRestSnapshot? Completed = null,
     string? Reason = null);
 
+public sealed record NativeOwnerRestPool(Guid OccurrenceId, int Faces, int Remaining);
+public sealed record NativeOwnerShortRestAvailability(string Status, string? Reason = null, long? Revision = null,
+    IReadOnlyList<NativeOwnerRestPool>? Pools = null);
+
 public sealed class NativeOwnerShortRestService(CharacterStateService states,
     CharacterPresentationService presentation, ICharacterInnateSpellLedgerStore innateLedgers,
     NativeCharacterRestService rest, NativeOwnerShortRestPolicy policy)
 {
+    public async Task<NativeOwnerShortRestAvailability> InspectAsync(Guid characterId,
+        CancellationToken cancellationToken = default)
+    {
+        var stateResult = await states.GetAsync(characterId, cancellationToken);
+        if (stateResult.Status != CharacterStateAccessStatus.Ready ||
+            stateResult.View is not { ReadOnly: false } state)
+            return new("character-unavailable");
+        if (!policy.Enabled || policy.MinimumDieHealing is not (0 or 1))
+            return new("unavailable", "The table’s Short Rest recovery policy is not enabled.");
+        if (await innateLedgers.GetAsync(characterId, cancellationToken) is not null)
+            return new("unavailable", "Short Rest recovery for a separate innate spell ledger is not supported.");
+        var projected = await presentation.GetAsync(characterId, cancellationToken);
+        if (projected.RestPrimary is not { } primary)
+            return new("unavailable", "Complete the character’s health and class setup before recording a Short Rest.");
+        var health = NativeVerifiedHealthSnapshotBuilder.Prepare(state, primary);
+        if (health.Snapshot is not { } snapshot)
+            return new("unavailable", state.CurrentHitPoints is null
+                ? "Set current Hit Points before recording a Short Rest."
+                : "Current health and Hit Dice could not be verified for this rest.");
+        var check = NativeOwnerShortRestPreparationBuilder.Prepare(state, primary,
+            new(Guid.NewGuid(), true, true, true, [], state.MutationRevision), policy);
+        if (check.Completed is null)
+            return new("unavailable", "One or more recovery resources could not be verified for this rest.");
+        return new("ready", Revision: state.MutationRevision, Pools: snapshot.PoolBalances
+            .Select(entry => new NativeOwnerRestPool(entry.Key, entry.Value.Faces, entry.Value.Remaining)).ToArray());
+    }
+
     public async Task<NativeCharacterRestCommitResult> ResolveAsync(Guid characterId,
         NativeOwnerShortRestDeclaration declaration, CancellationToken cancellationToken = default)
     {
@@ -36,6 +68,8 @@ public sealed class NativeOwnerShortRestService(CharacterStateService states,
         if (stateResult.Status != CharacterStateAccessStatus.Ready ||
             stateResult.View is not { ReadOnly: false } state)
             return new("character-unavailable");
+        if (declaration.ExpectedRevision is long revision && state.MutationRevision != revision)
+            return new("conflict", Reason: "Character state changed. Review the rest again.");
         if (await innateLedgers.GetAsync(characterId, cancellationToken) is not null)
             return new("separate-ledger-unresolved");
         var projected = await presentation.GetAsync(characterId, cancellationToken);
@@ -68,6 +102,8 @@ public static class NativeOwnerShortRestPreparationBuilder
         NativeOwnerShortRestPreparation Fail(string reason) => new(Reason: reason);
         if (!policy.Enabled || policy.MinimumDieHealing is not (0 or 1) || !ValidDeclaration(declaration))
             return Fail("rest-policy-or-declaration-unresolved");
+        if (declaration.ExpectedRevision is long revisionExpected && revisionExpected != primary.CharacterRevision)
+            return Fail("stale-declaration");
         var health = NativeVerifiedHealthSnapshotBuilder.Prepare(state, primary);
         if (health.Snapshot is not { } verified) return Fail(health.Reason ?? "health-snapshot-unresolved");
         var projection = primary.Projection;
