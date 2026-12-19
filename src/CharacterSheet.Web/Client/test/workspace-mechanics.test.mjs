@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { renderCharacterWorkspace } from "../.test-dist/ui/sheet.js";
+import { renderNativeRestControl } from "../.test-dist/features/health/native-rest-controls.js";
 import { filterAcquisitionCandidates } from "../.test-dist/features/spells/verified-magic-access.js";
 import { renderInnateLedger } from "../.test-dist/features/spells/innate-ledger.js";
 import { ordinaryCheckTargets, renderContextualCheck, taskCheckEntries } from "../.test-dist/features/checks/ordinary-checks.js";
@@ -2875,4 +2876,39 @@ test("native rest entry points remain visible without a legacy recovery projecti
     assert.equal(byAttribute(controls, "data-rest-action", "short").length, 1);
     assert.equal(byAttribute(controls, "data-rest-action", "long").length, 1);
     assert.ok(!walk(controls).some(node => node.getAttribute?.("data-recovery-procedure")));
+});
+
+test("both native rests navigate to Spells when Pact Magic needs a starting balance", async () => {
+    for (const kind of ["short", "long"]) {
+        let visits = 0;
+        let commits = 0;
+        const inspect = async () => ({
+            status: "unavailable", reason: "Recovery resources could not be verified.",
+            setupResourceKey: "resource.pact-magic"
+        });
+        const record = async () => { commits++; return true; };
+        const control = renderNativeRestControl(kind, {
+            inspectNativeShortRest: inspect, inspectNativeLongRest: inspect,
+            recordNativeShortRest: record, recordNativeLongRest: record
+        }, undefined, undefined, false, () => visits++);
+        const card = byTag(control, "section")[0];
+        card.isConnected = true;
+        card.ownerDocument = {documentElement: {clientWidth: 1000, clientHeight: 800}};
+        card.offsetWidth = 200;
+        card.offsetHeight = 100;
+        byTag(control, "button")[0].getBoundingClientRect = () => ({left: 0, top: 0, bottom: 20});
+        let closed = false;
+        card.matches = selector => selector === ":popover-open" && !closed;
+        card.hidePopover = () => { closed = true; };
+        card.dispatchEvent({ type: "toggle" });
+        await new Promise(resolve => setImmediate(resolve));
+        assert.match(visibleText(card), /Pact Magic has no saved balance/);
+        assert.match(visibleText(card), /Manage Pact Magic/);
+        const button = byTag(card, "button").find(node => node.textContent === "Open Spells");
+        assert.ok(button);
+        button.dispatchEvent({ type: "click" });
+        assert.equal(visits, 1);
+        assert.equal(closed, true);
+        assert.equal(commits, 0);
+    }
 });

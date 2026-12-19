@@ -8,7 +8,7 @@ type Rest = "short" | "long";
 export function renderNativeRestControl(kind: Rest, routine: RoutineCharacterHandlers,
     loadMagic: (() => Promise<NativeMagicAccessResponse>) | undefined,
     recordOrdinaryRest: ((intent: NativeTableOrdinaryRestRequest) => Promise<boolean>) | undefined,
-    disabled: boolean): HTMLElement {
+    disabled: boolean, openSpells: () => void): HTMLElement {
     const title = kind === "short" ? "Short Rest" : "Long Rest";
     const wrapper = createElement("div", "dd-native-rest");
     const trigger = createButton(title, "dd-button dd-button--ghost dd-rest-button", () => {}) as HTMLButtonElement;
@@ -36,7 +36,7 @@ export function renderNativeRestControl(kind: Rest, routine: RoutineCharacterHan
             if (kind === "short") {
                 const state = await routine.inspectNativeShortRest?.();
                 if (!card.isConnected) return;
-                if (offerHitDiceSetup(state)) return;
+                if (offerHitDiceSetup(state) || offerPactMagicSetup(state)) return;
                 if (state?.status !== "ready" || !Number.isSafeInteger(state.revision) || !routine.recordNativeShortRest) {
                     status.textContent = state?.reason ?? "Short Rest recovery is not available for this character.";
                     return;
@@ -86,7 +86,8 @@ export function renderNativeRestControl(kind: Rest, routine: RoutineCharacterHan
                         })));
                     return;
                 }
-                status.textContent = full?.reason ?? "Full Long Rest recovery is not available for this character.";
+                if (!offerPactMagicSetup(full))
+                    status.textContent = full?.reason ?? "Full Long Rest recovery is not available for this character.";
                 const state = await loadMagic?.();
                 if (!card.isConnected) return;
                 if (state?.status !== "resolved" || state.tableOrdinaryRestAvailable !== true ||
@@ -102,6 +103,16 @@ export function renderNativeRestControl(kind: Rest, routine: RoutineCharacterHan
         } finally {
             loading = false;
         }
+    }
+    function offerPactMagicSetup(state: NativeShortRestAvailability | undefined): boolean {
+        if (state?.status !== "unavailable" || state.setupResourceKey !== "resource.pact-magic")
+            return false;
+        status.textContent = "Pact Magic has no saved balance. In Spells, open Manage Pact Magic and set the number of slots you have left. Then reopen this rest.";
+        body.append(createButton("Open Spells", "dd-button dd-button--secondary", () => {
+            if (card.matches(":popover-open")) card.hidePopover();
+            openSpells();
+        }));
+        return true;
     }
     function offerHitDiceSetup(state: NativeShortRestAvailability | undefined): boolean {
         if (state?.status !== "hit-dice-setup" || !Number.isSafeInteger(state.revision) ||

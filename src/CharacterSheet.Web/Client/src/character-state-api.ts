@@ -739,6 +739,7 @@ export interface NativeShortRestAvailability {
     revision?: number;
     pools?: readonly { occurrenceId: string; faces: number; remaining: number }[];
     setupPools?: readonly { occurrenceId: string; classId: string; faces: number; maximum: number }[];
+    setupResourceKey?: string | null;
 }
 export interface NativeHitDiceSetupDeclaration {
     eventId: string;
