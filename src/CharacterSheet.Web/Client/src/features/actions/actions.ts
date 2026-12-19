@@ -405,7 +405,8 @@ function renderHitCell(entry: Entry, options: ActionPresentationOptions): HTMLTa
 function fixedSpellActionSource(action: ActionAttackView): string | undefined {
     const source = /^feature:(class-feature\.[a-z0-9.-]+)$/.exec(action.key)?.[1];
     return source && action.featureGrant?.classOccurrenceId && action.actionKind === "attack" &&
-        action.limitedUse === false &&
+        // The Sheet omits the default false value on the JSON wire.
+        action.limitedUse !== true &&
         action.ordinaryDamage?.some(value => value.profileId === "beam" && value.delivery === "spell")
         ? source : undefined;
 }
