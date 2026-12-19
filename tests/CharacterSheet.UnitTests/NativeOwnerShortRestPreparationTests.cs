@@ -53,6 +53,30 @@ public sealed class NativeOwnerShortRestPreparationTests
     }
 
     [Fact]
+    public void RestIdentifiesAnUnsavedPactBalanceWithoutTreatingZeroAsMissing()
+    {
+        var state = State();
+        var primary = Primary();
+        var shortRest = Declaration();
+        var longRest = new NativeOwnerLongRestDeclaration(Guid.NewGuid(), 7, true, true);
+        Assert.NotNull(NativeOwnerShortRestPreparationBuilder.Prepare(state, primary, shortRest, Policy()).Completed);
+        Assert.NotNull(NativeOwnerShortRestPreparationBuilder.PrepareLong(state, primary, longRest).Completed);
+        var withoutPact = state with { RulesInputs = state.RulesInputs!
+            .Where(input => input.Key != "resource.pact-magic").ToArray() };
+        primary.Projection["resources"]!.AsArray()[0]!.AsObject()["current"] = null;
+        var blockedShort = NativeOwnerShortRestPreparationBuilder.Prepare(withoutPact, primary, shortRest, Policy());
+        var blockedLong = NativeOwnerShortRestPreparationBuilder.PrepareLong(withoutPact, primary, longRest);
+        Assert.Null(blockedShort.Completed);
+        Assert.Null(blockedLong.Completed);
+        Assert.Equal("resource-balance-not-recorded", blockedShort.Reason);
+        Assert.Equal("resource.pact-magic", blockedShort.SetupResourceKey);
+        Assert.Equal("resource.pact-magic", blockedLong.SetupResourceKey);
+        var conflict = NativeOwnerShortRestPreparationBuilder.Prepare(state, primary, shortRest, Policy());
+        Assert.Null(conflict.Completed);
+        Assert.Null(conflict.SetupResourceKey);
+    }
+
+    [Fact]
     public void HitDiceSetupRequiresExplicitCurrentBalancesAndNeverReplacesAnExistingPool()
     {
         var state = State();

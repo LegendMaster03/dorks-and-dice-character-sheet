@@ -446,7 +446,8 @@ function renderModeControls(
                 continue;
             nativeControls.append(renderNativeRestControl(kind, handlers.routine, handlers.spells.loadVerifiedAccess,
                 handlers.spells.recordTableOrdinaryRest,
-                routine.status !== "ready" || routine.state === null || routine.state.readOnly || routine.mutation !== null));
+                routine.status !== "ready" || routine.state === null || routine.state.readOnly || routine.mutation !== null,
+                () => handlers.selectSection("spells")));
         }
         if (nativeControls.children.length) controls.append(nativeControls);
     }

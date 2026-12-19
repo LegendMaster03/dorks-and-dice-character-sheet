@@ -27,11 +27,12 @@ public sealed record VerifiedNativeRestPrimarySnapshot(Guid CharacterId, long Ch
     long OriginRevision, string Fingerprint, JsonNode Projection);
 
 public sealed record NativeOwnerShortRestPreparation(VerifiedCompletedRestSnapshot? Completed = null,
-    string? Reason = null);
+    string? Reason = null, string? SetupResourceKey = null);
 
 public sealed record NativeOwnerRestPool(Guid OccurrenceId, int Faces, int Remaining);
 public sealed record NativeOwnerShortRestAvailability(string Status, string? Reason = null, long? Revision = null,
-    IReadOnlyList<NativeOwnerRestPool>? Pools = null, IReadOnlyList<NativeHitDiceSetupPool>? SetupPools = null);
+    IReadOnlyList<NativeOwnerRestPool>? Pools = null, IReadOnlyList<NativeHitDiceSetupPool>? SetupPools = null,
+    string? SetupResourceKey = null);
 
 public sealed class NativeOwnerShortRestService(CharacterStateService states,
     CharacterPresentationService presentation, ICharacterInnateSpellLedgerStore innateLedgers,
@@ -78,7 +79,8 @@ public sealed class NativeOwnerShortRestService(CharacterStateService states,
             : NativeOwnerShortRestPreparationBuilder.Prepare(state, primary,
                 new(Guid.NewGuid(), true, true, true, [], state.MutationRevision), policy);
         if (check.Completed is null)
-            return new("unavailable", "One or more recovery resources could not be verified for this rest.");
+            return new("unavailable", "One or more recovery resources could not be verified for this rest.",
+                SetupResourceKey: check.SetupResourceKey);
         return new("ready", Revision: state.MutationRevision, Pools: snapshot.PoolBalances
             .Select(entry => new NativeOwnerRestPool(entry.Key, entry.Value.Faces, entry.Value.Remaining)).ToArray());
     }
@@ -225,8 +227,12 @@ public static class NativeOwnerShortRestPreparationBuilder
                     !key.StartsWith("resource.", StringComparison.Ordinal) ||
                     CharacterNativeHealthKeys.IsManaged(key) ||
                     CharacterNativeHealthKeys.IsLegacyDice(key) || CharacterNativeHealthKeys.IsLegacyTemporary(key) ||
-                    !seen.Add(key) || Int(resource, "current") is not int amount ||
-                    Int(resource, "maximum") is not int max || amount < 0 || amount > max ||
+                    !seen.Add(key) || Int(resource, "maximum") is not int max || max < 0)
+                    return Fail("resource-balance-unresolved");
+                var projectedAmount = Int(resource, "current");
+                if (!current.ContainsKey(key) && resource?["current"] is null && max > 0)
+                    return new(Reason: "resource-balance-not-recorded", SetupResourceKey: key);
+                if (projectedAmount is not int amount || amount < 0 || amount > max ||
                     current.GetValueOrDefault(key) != amount)
                     return Fail("resource-balance-unresolved");
             }
