@@ -511,6 +511,18 @@ def run_browser():
         expect(result).to_contain_text("player-declared roll mode")
         event("declared-emphasis-check", True)
 
+        # The player-facing manual editor must not be mounted on mobile
+        # or desktop; defense totals still come from the native mechanics.
+        original_viewport = page.viewport_size
+        for width in (390, 1440):
+            page.set_viewport_size({"width": width, "height": 900})
+            expect(page.locator("[data-character-sheet-shell]")).to_be_visible()
+            expect(page.locator("[data-manual-defense-contributions]")).to_have_count(0)
+            expect(page.get_by_text("Defense Contributions", exact=True)).to_have_count(0)
+        if original_viewport is not None:
+            page.set_viewport_size(original_viewport)
+        event("manual-defense-editor-absent-at-both-breakpoints", True)
+
         # Verify native defense contribution and resource persistence through
         # the actual authenticated character service, not mocked projections.
         char_api = API + "/characters/" + ids["direct"]
