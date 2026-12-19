@@ -159,8 +159,8 @@ public sealed class CharacterPresentationService(
             {
                 // Legacy direct first-party path still requires its independent
                 // live proposal/complete-profile and event cross-check.
-                var reviewed = await nativeOriginReviews.ReviewAsync(
-                    characterId, characterId, cancellationToken);
+                var reviewed = await nativeOriginReviews.ReviewOwnPresentationAsync(
+                    characterId, cancellationToken);
                 if (reviewed.Status == CharacterOriginParentNativeReviewStatus.Ready &&
                     reviewed.Review?.StoredRevision == saved.Revision &&
                     reviewed.Review.RulesetId == saved.RulesetId)
@@ -263,8 +263,8 @@ public sealed class CharacterPresentationService(
             origin.SavedState is { EvaluatedProjectionJson: null, ConstructionEvidenceJson: null } committed &&
             verifiedOrigin is not null)
         {
-            var reviewedSpells = await nativeOriginReviews.ReviewAsync(
-                characterId, characterId, cancellationToken, projection.VerifiedTotalLevel);
+            var reviewedSpells = await nativeOriginReviews.ReviewOwnPresentationAsync(
+                characterId, cancellationToken, projection.VerifiedTotalLevel);
             if (reviewedSpells.Status == CharacterOriginParentNativeReviewStatus.Ready &&
                 reviewedSpells.Review is { } witness &&
                 witness.StoredRevision == committed.Revision &&

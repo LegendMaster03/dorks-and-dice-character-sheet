@@ -75,9 +75,18 @@ public sealed class CharacterOriginParentNativeReviewService(
     ICharacterOriginDraftStore drafts,
     INativeRulesCoreGateway native)
 {
-    public async Task<CharacterOriginParentNativeReviewResult> ReviewAsync(
+    public Task<CharacterOriginParentNativeReviewResult> ReviewAsync(
         Guid characterId, Guid parentCharacterId,
-        CancellationToken cancellationToken = default, int? characterLevel = null)
+        CancellationToken cancellationToken = default, int? characterLevel = null) =>
+        ReviewCoreAsync(characterId, parentCharacterId, false, cancellationToken, characterLevel);
+
+    internal Task<CharacterOriginParentNativeReviewResult> ReviewOwnPresentationAsync(
+        Guid characterId, CancellationToken cancellationToken, int? characterLevel = null) =>
+        ReviewCoreAsync(characterId, characterId, true, cancellationToken, characterLevel);
+
+    private async Task<CharacterOriginParentNativeReviewResult> ReviewCoreAsync(
+        Guid characterId, Guid parentCharacterId, bool forOwnPresentation,
+        CancellationToken cancellationToken, int? characterLevel)
     {
         // The snapshot service checks *both* Site identities before its first
         // read of parent persistence. A matching parent ID in the draft alone
@@ -158,7 +167,10 @@ public sealed class CharacterOriginParentNativeReviewService(
                 return new(CharacterOriginParentNativeReviewStatus.NativeRulesUnresolved);
 
             using var fresh = JsonDocument.Parse(latestProfile!);
-            if (!JsonElement.DeepEquals(storedProfile.RootElement, fresh.RootElement))
+            var matches = forOwnPresentation
+                ? CommittedOriginPresentationReplay.Matches(storedProfile.RootElement, fresh.RootElement)
+                : JsonElement.DeepEquals(storedProfile.RootElement, fresh.RootElement);
+            if (!matches)
                 return new(CharacterOriginParentNativeReviewStatus.NativeProfileChanged);
 
             // A Rite could commit while the native request is pending. Neither
