@@ -26,7 +26,7 @@ public static class NativeVerifiedTrainingReader
     private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
     internal sealed record Outcome(VerifiedPrimaryProjectionInputs? Inputs, string? Diagnostic,
         JsonObject? Armor = null, JsonObject? ArmorCoverage = null, JsonObject? VerifiedActions = null,
-        JsonObject? VerifiedSpellAccuracy = null);
+        JsonObject? VerifiedSpellAccuracy = null, JsonObject? VerifiedEquipment = null);
 
     // Reuse the same Site-owned access and persistence stores as the normal
     // presentation. Source identities and choices are loaded, not accepted from the browser.
@@ -213,19 +213,23 @@ public static class NativeVerifiedTrainingReader
             // a public preview or a legacy training-only response.
             JsonObject? verifiedActions = null;
             JsonObject? verifiedSpellAccuracy = null;
-            if (composedSources && sourcePrimary!.AttackInputsComplete &&
-                JsonNode.Parse(sourcePrimary.Primary.GetRawText()) is JsonObject requested &&
+            JsonObject? verifiedEquipment = null;
+            if (composedSources && JsonNode.Parse(sourcePrimary!.Primary.GetRawText()) is JsonObject requested &&
                 new[] { "abilityScoresAreBaseInputs", "abilityImprovements", "conditionIds",
                     "classEquipmentSelections", "equipmentDuplicateSelections" }
                     .All(key => JsonNode.DeepEquals(requested[key], primary[key])))
             {
-                verifiedActions = projection["actionProjection"] as JsonObject;
-                verifiedSpellAccuracy = projection["ordinarySpellAccuracy"] as JsonObject;
+                verifiedEquipment = projection["effectiveEquipment"] as JsonObject;
+                if (sourcePrimary!.AttackInputsComplete)
+                {
+                    verifiedActions = projection["actionProjection"] as JsonObject;
+                    verifiedSpellAccuracy = projection["ordinarySpellAccuracy"] as JsonObject;
+                }
             }
             if ((projectedArmorHoldingId ?? armor.HoldingId) is not { } holdingId)
                 return composedSources && resolved["status"]?.GetValue<string>() == "no-armor" &&
                     resolved["holdingId"] is null
-                    ? new(inputs, null, VerifiedActions: verifiedActions, VerifiedSpellAccuracy: verifiedSpellAccuracy)
+                    ? new(inputs, null, VerifiedActions: verifiedActions, VerifiedSpellAccuracy: verifiedSpellAccuracy, VerifiedEquipment: verifiedEquipment)
                     : new(inputs, "unverified-authority:armor-training");
             if (resolved["status"]?.GetValue<string>() != "resolved" ||
                 resolved["holdingId"]?.GetValue<string>() != holdingId)
@@ -249,7 +253,7 @@ public static class NativeVerifiedTrainingReader
                 resolved["armorCheckPenalty"]?.GetValue<int>() is not int penalty ||
                 adjustment != (level == 0 ? penalty : 0))
                 return new(inputs, "invalid-native-response:armor-training");
-            return new(inputs, null, resolved, coverage, verifiedActions, verifiedSpellAccuracy);
+            return new(inputs, null, resolved, coverage, verifiedActions, verifiedSpellAccuracy, verifiedEquipment);
         }
         catch (RulesCoreGatewayException error)
         {

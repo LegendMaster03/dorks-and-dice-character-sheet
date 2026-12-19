@@ -7,6 +7,14 @@ public static class NativeOwnerShortRestEndpoints
 {
     public static void MapNativeOwnerShortRestEndpoints(this WebApplication app)
     {
+        app.MapGet("/api/characters/{characterId:guid}/state/rest/short", async (
+            Guid characterId, HttpContext http, [FromServices] NativeOwnerShortRestService service,
+            CancellationToken cancellationToken) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            var view = await service.InspectAsync(characterId, cancellationToken);
+            return view.Status == "character-unavailable" ? Results.NotFound() : Results.Ok(view);
+        });
         app.MapPost("/api/characters/{characterId:guid}/state/rest/short", async (
             Guid characterId, NativeOwnerShortRestDeclaration request,
             [FromServices] NativeOwnerShortRestService service,

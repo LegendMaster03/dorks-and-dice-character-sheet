@@ -43,6 +43,7 @@ import type { NativeStartingEquipmentPreview } from "../features/inventory/start
 import { renderGuidedSourceFeatures } from "./guided-source-features.js";
 import { renderDraftStatus, renderFacts } from "../features/guided/components.js";
 import type { DisplayFact } from "../features/guided/contracts.js";
+import { renderNativeRestControl } from "../features/health/native-rest-controls.js";
 import { renderRecoveryContinuation, renderRecoveryControls } from "../features/health/health.js";
 import { renderHitPointGainEditors } from "../features/health/hit-point-gains.js";
 import { renderSavingThrowsCard } from "../features/saving-throws/saving-throws.js";
@@ -436,6 +437,19 @@ function renderModeControls(
     }
     controls.append(configuration);
     if (recoveryControls !== null) controls.append(recoveryControls);
+    if (!editing && handlers.routine.inspectNativeShortRest) {
+        const nativeControls = createElement("div", "dd-rest-controls");
+        nativeControls.setAttribute("role", "group");
+        nativeControls.setAttribute("aria-label", "Native rest actions");
+        for (const kind of ["short", "long"] as const) {
+            if (mechanics?.recoveryProcedures?.some(procedure => procedure.presentationRole === kind + "-rest"))
+                continue;
+            nativeControls.append(renderNativeRestControl(kind, handlers.routine, handlers.spells.loadVerifiedAccess,
+                handlers.spells.recordTableOrdinaryRest,
+                routine.status !== "ready" || routine.state === null || routine.state.readOnly || routine.mutation !== null));
+        }
+        if (nativeControls.children.length) controls.append(nativeControls);
+    }
     if (recoveryContinuation !== null) controls.append(recoveryContinuation);
     return controls;
 }

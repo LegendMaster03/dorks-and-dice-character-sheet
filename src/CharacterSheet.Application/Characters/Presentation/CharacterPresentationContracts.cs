@@ -348,12 +348,13 @@ public sealed record OrdinaryActionDamagePresentationView(string ProfileId, stri
     int Count, int Sides, int Modifier, string DamageType);
 
 public sealed record OrdinaryWeaponAccuracyPresentationView(string Status, int? TrainingLevel = null,
-    IReadOnlyList<OrdinaryWeaponAttackOptionPresentationView>? Options = null, string? Reason = null);
+    IReadOnlyList<OrdinaryWeaponAttackOptionPresentationView>? Options = null, string? Reason = null,
+    bool KnownSourcesOnly = false);
 
 public sealed record OrdinaryWeaponAttackOptionPresentationView(string ProfileId, string Delivery,
     string GoverningAbility, int Modifier, int BaseAttackBonus, int ProficiencyModifier,
     int TrainingContribution, int AbilityModifier, int ArmorAdjustment, int ConditionAdjustment,
-    string? RollMode, string? RollModeReason);
+    string? RollMode, string? RollModeReason, int FeatAdjustment = 0);
 
 public sealed record ClassActionGrantPresentationView(string ClassId, string ClassOccurrenceId,
     int AcquisitionLevel, string? AcquisitionDecisionId, int? DecisionAcquisitionLevel);

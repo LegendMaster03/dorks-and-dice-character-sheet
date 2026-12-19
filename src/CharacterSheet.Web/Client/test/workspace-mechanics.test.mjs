@@ -944,13 +944,18 @@ test("support surfaces stay neutral when unavailable and consume supplied values
     assert.match(emptyText, /Passive Values/);
     assert.match(emptyText, /Additional Senses/);
     assert.match(emptyText, /Proficiencies & Training/);
-    assert.doesNotMatch(emptyText, /Passive Values\s+Perception|Proficiencies & Training\s+Armor/);
+    assert.doesNotMatch(emptyText, /Passive Values\s+Perception|Light Armor|Simple Weapons|Common/);
+    assert.match(emptyText, /Armor & Shields\s+No confirmed entries\s+Weapons\s+No confirmed entries\s+Languages/);
     assert.equal(byAttribute(empty, "data-support-scaffold-state", "unavailable").length, 2);
 
     const supplied = render("actions", {
         passiveValues: [mechanical("passive.awareness", "Awareness", "17")],
         senses: [mechanical("sense.darkvision", "Darkvision", "60 ft.")],
-        training: [mechanical("training.armor.light", "Light Armor", "Proficient")],
+        training: [
+            mechanical("training.armor.light", "Light Armor", "Proficient"),
+            mechanical("training.weapon.dagger", "Dagger", "Trained · Mastery 1"),
+            mechanical("training.language.common", "Common", "Known")
+        ],
         competencies: { entries: [
             mechanical("tool.alchemist", "Alchemist's Supplies", "-", {
                 kind: "tool", training: "Proficient"
@@ -960,7 +965,9 @@ test("support surfaces stay neutral when unavailable and consume supplied values
     assert.match(visibleText(supplied), /Awareness\s+17/);
     assert.match(visibleText(supplied), /Darkvision\s+60 ft\./);
     const suppliedText = visibleText(supplied);
-    assert.match(suppliedText, /Light Armor\s+Proficient/);
+    assert.match(suppliedText, /Armor & Shields\s+Light Armor\s+Proficient/);
+    assert.match(suppliedText, /Weapons\s+Dagger\s+Trained · Mastery 1/);
+    assert.match(suppliedText, /Languages\s+Common\s+Known/);
     assert.match(suppliedText, /Competencies/);
     assert.match(suppliedText, /Alchemist's Supplies/);
     assert.match(suppliedText, /Training\s+Proficient/);
@@ -2820,4 +2827,21 @@ test("partial actions offer only structured baseline damage from Core", () => {
     assert.match(visibleText(dagger), /Melee · Strength · 1d4 − 1 piercing/);
     assert.match(visibleText(dagger), /Melee · Dexterity · 1d4 \+ 2 piercing/);
     assert.equal(byAttribute(sheet, "data-action-damage-roll", "weapon:unverified").length, 0);
+});
+
+
+test("native rest entry points remain visible without a legacy recovery projection", () => {
+    const editable = {...builder, status: "ready", build: {
+        characterId, readOnly: false, builderStatus: "BuildInProgress",
+        baseAbilityScoreInputs: [], foundationalSelections: [], progressionEntries: []
+    }};
+    const rendered = renderCharacterWorkspace(character, editable, routine([], {}, false), "actions",
+        false, "view", guidedBuilder, null, {}, {
+            ...handlers,
+            routine: {...handlers.routine, inspectNativeShortRest: async () => ({status: "unavailable"})}
+        });
+    const controls = byClass(rendered, "dd-sheet-mode-bar")[0];
+    assert.equal(byAttribute(controls, "data-rest-action", "short").length, 1);
+    assert.equal(byAttribute(controls, "data-rest-action", "long").length, 1);
+    assert.ok(!walk(controls).some(node => node.getAttribute?.("data-recovery-procedure")));
 });

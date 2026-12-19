@@ -100,6 +100,8 @@ public sealed class NativeOwnerShortRestPreparationTests
     public void RefusesUnapprovedPolicyUnconfirmedDeclarationStaleRevisionAndInvalidRolls()
     {
         var d = Declaration();
+        Assert.Null(NativeOwnerShortRestPreparationBuilder.Prepare(State(), Primary(),
+            d with { ExpectedRevision = Primary().CharacterRevision + 1 }, Policy()).Completed);
         Assert.Null(NativeOwnerShortRestPreparationBuilder.Prepare(State(), Primary(), d, new(false, 0)).Completed);
         Assert.Null(NativeOwnerShortRestPreparationBuilder.Prepare(State(), Primary(), d, new(true, null)).Completed);
         Assert.Null(NativeOwnerShortRestPreparationBuilder.Prepare(State(), Primary(), d with { OrdinaryHealingEligible = false }, Policy()).Completed);

@@ -36,16 +36,31 @@ export function renderSensesSummaryCard(mechanics: CharacterMechanicsView | null
 }
 
 export function renderTrainingCard(mechanics: CharacterMechanicsView | null): HTMLElement {
-    return renderSupportValuesCard(
-        "Proficiencies & Training",
-        "training",
-        mechanics?.training?.filter(value => !isProficiencyBonusValue(value)));
+    const card = createSectionCard("Proficiencies & Training", "dd-support-card dd-support-values dd-training-summary");
+    card.setAttribute("data-support-values-kind", "training");
+    const values = mechanics?.training?.filter(value => !isProficiencyBonusValue(value)) ?? [];
+    card.setAttribute("data-support-scaffold-state", values.length ? "resolved" : "unavailable");
+    const groups = [
+        { label: "Armor & Shields", key: "armor", prefixes: ["training.armor.", "training.shield."] },
+        { label: "Weapons", key: "weapon", prefixes: ["training.weapon."] },
+        { label: "Languages", key: "language", prefixes: ["training.language."] }
+    ];
+    for (const group of groups) {
+        const entries = values.filter(value => group.prefixes.some(prefix => value.key.startsWith(prefix)));
+        card.append(renderSupportGroup(group.label, entries, group.key,
+            "No confirmed entries"));
+    }
+    const other = values.filter(value => !groups.some(group =>
+        group.prefixes.some(prefix => value.key.startsWith(prefix))));
+    if (other.length) card.append(renderSupportGroup("Other training", other, "training-other"));
+    return card;
 }
 
 function renderSupportGroup(
     label: string,
     values: readonly CalculatedMechanicalValueView[] | undefined,
-    kind: string
+    kind: string,
+    empty = "-"
 ): HTMLElement {
     const group = createElement("section", "dd-support-values__group");
     group.setAttribute("data-support-group", kind);
@@ -55,7 +70,7 @@ function renderSupportGroup(
     const supplied = values ?? [];
     if (supplied.length === 0) {
         const row = createElement("div", "dd-support-scaffold__row dd-support-scaffold__row--empty");
-        row.append(createElement("strong", "dd-support-scaffold__value", "-"));
+        row.append(createElement("span", "dd-support-scaffold__value", empty));
         list.append(row);
     } else {
         for (const value of supplied) {
