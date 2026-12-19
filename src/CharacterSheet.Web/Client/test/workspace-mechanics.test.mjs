@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { renderCharacterWorkspace } from "../.test-dist/ui/sheet.js";
 import { renderNativeRestControl } from "../.test-dist/features/health/native-rest-controls.js";
+import { matchFixedSpellAttackGrant, renderActionsPresentation } from "../.test-dist/features/actions/actions.js";
 import { filterAcquisitionCandidates } from "../.test-dist/features/spells/verified-magic-access.js";
 import { renderInnateLedger } from "../.test-dist/features/spells/innate-ledger.js";
 import { ordinaryCheckTargets, renderContextualCheck, taskCheckEntries } from "../.test-dist/features/checks/ordinary-checks.js";
@@ -20,6 +21,7 @@ class FakeElement {
         this.textContent = "";
         this.children = [];
         this.attributes = new Map();
+        this.dataset = {};
         this.style = new FakeStyle();
         this.id = "";
         this.type = "";
@@ -2911,4 +2913,56 @@ test("both native rests navigate to Spells when Pact Magic needs a starting bala
         assert.equal(closed, true);
         assert.equal(commits, 0);
     }
+});
+
+
+test("Actions uses only the verified fixed spell grant from the same class occurrence", async () => {
+    const sourceId = "class-feature.warlock.eldritch-blast";
+    const occurrenceId = "e8403809-a17e-4865-af03-619124393084";
+    const action = { key: "feature:" + sourceId, name: "Eldritch Blast", actionKind: "attack",
+        actionStatus: "partial", limitedUse: false,
+        featureGrant: { classId: "class.warlock", classOccurrenceId: occurrenceId, acquisitionLevel: 1 },
+        ordinaryDamage: [{ profileId: "beam", delivery: "spell", count: 1, sides: 10, modifier: 0, damageType: "force" }] };
+    const grant = { spellId: "spell.eldritch-blast", grantId: "fixed-blast", sourceId, occurrenceId,
+        level: 0, paymentRoute: "at-will", acquisitionEventId: null, attackProfileStatus: "attack",
+        castingAbility: "charisma", attackDelivery: "ranged",
+        attackAccuracy: { delivery: "ranged", governingAbility: "charisma", modifier: 2,
+            abilityModifier: 2, baseAttackBonus: 0, armorAdjustment: 0, conditionAdjustment: 0,
+            rollMode: "normal" } };
+    const access = { status: "resolved", revision: 4, entitlements: [grant] };
+    assert.equal(matchFixedSpellAttackGrant(action, access), grant);
+    for (const invalid of [
+        {...access, status: "unavailable"},
+        {...access, revision: undefined},
+        {...access, entitlements: [grant, grant]},
+        {...access, entitlements: [{...grant, occurrenceId: "different-class-occurrence"}]},
+        {...access, entitlements: [{...grant, paymentRoute: "ordinary"}]},
+        {...access, entitlements: [{...grant, acquisitionEventId: "learned-spell"}]},
+        {...access, entitlements: [{...grant, attackProfileStatus: "unresolved"}]}
+    ]) assert.equal(matchFixedSpellAttackGrant(action, invalid), undefined);
+    assert.equal(matchFixedSpellAttackGrant({...action, featureGrant: undefined}, access), undefined);
+
+    let requested = 0;
+    const loadVerifiedSpellAccess = async () => ++requested === 1 ? access : {...access, revision: 5};
+    const sheet = renderActionsPresentation([action], { readOnly: false, loadVerifiedSpellAccess });
+    assert.equal(requested, 0);
+    const button = byAttribute(sheet, "aria-label", "Check Eldritch Blast attack roll")[0];
+    assert.ok(button);
+    assert.match(visibleText(sheet), /1d10 force \/ beam/);
+    const card = byAttribute(sheet, "id", button.getAttribute("aria-controls"))[0] ??
+        walk(sheet).find(item => item.id === button.getAttribute("aria-controls"));
+    assert.ok(card);
+    card.isConnected = true;
+    card.ownerDocument = { documentElement: { clientWidth: 800, clientHeight: 600 } };
+    card.offsetWidth = 200;
+    card.offsetHeight = 120;
+    button.getBoundingClientRect = () => ({ left: 10, top: 10, bottom: 30 });
+    card.matches = selector => selector === ":popover-open";
+    card.dispatchEvent({type: "toggle"});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(requested, 1);
+    assert.match(visibleText(card), /ranged spell attack · \+2/);
+    assert.ok(byTag(card, "button").some(item => item.textContent === "Roll (Normal)"));
+    const readonly = renderActionsPresentation([action], { readOnly: true, loadVerifiedSpellAccess });
+    assert.equal(byAttribute(readonly, "aria-label", "Check Eldritch Blast attack roll").length, 0);
 });

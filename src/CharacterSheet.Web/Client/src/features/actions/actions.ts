@@ -5,6 +5,8 @@
 import { formatMechanicalValue, type ActionAttackView, type ArmorRollView } from "../../ui/character-mechanics.js";
 import { createButton, createElement, createInlineState } from "../../ui/components.js";
 import { bindFloatingCard, closeFloatingCards, prepareFloatingCard } from "../../ui/floating-card.js";
+import type { NativeMagicAccessResponse } from "../../character-state-api.js";
+import { renderSpellAttack } from "../../ui/spell-attack-roll.js";
 import { readOrdinaryDamageDice, rollOrdinaryDamage } from "./damage-roll.js";
 import { D20_ROLL_MODES, formatD20Selection, rollD20, rollModeLabel, type D20RollMode } from "../../dice/roll-selection.js";
 import {
@@ -24,6 +26,7 @@ interface ActionPresentationOptions {
     resourceMutationPending?: boolean;
     onSpendResource?: (key: string, amount: number) => void;
     toolbarHost?: HTMLElement;
+    loadVerifiedSpellAccess?: () => Promise<NativeMagicAccessResponse>;
     itemConceptByOccurrence?: ReadonlyMap<string, string>;
     masteries?: readonly { value: string; displayName: string }[];
 }
@@ -353,6 +356,8 @@ function renderHitCell(entry: Entry, options: ActionPresentationOptions): HTMLTa
     const armor = armorAttackAdjustment(entry, options);
     if (!roll && entry.attack && armor.reason)
         return cell(armor.reason, "dd-action-row__hit");
+    if (roll === undefined && options.readOnly === false && options.loadVerifiedSpellAccess &&
+        fixedSpellActionSource(entry.action)) return renderFixedSpellHitCell(entry.action, options.loadVerifiedSpellAccess);
     if (roll === undefined) return cell(displayed ?? (entry.attack &&
         entry.action.actionStatus && entry.action.actionStatus !== "resolved" ? "Hit unavailable" : undefined),
         "dd-action-row__hit");
@@ -392,6 +397,60 @@ function renderHitCell(entry: Entry, options: ActionPresentationOptions): HTMLTa
         "Roll uses the projected roll mode. Other modes are player-declared. Compare the result with the target's defense separately."),
         controls, outcome);
     result.append(trigger, detail);
+    return result;
+}
+
+// The action row identifies a spell beam but does not itself authorize a
+// spell roll. Use the same class occurrence's unique verified fixed grant.
+function fixedSpellActionSource(action: ActionAttackView): string | undefined {
+    const source = /^feature:(class-feature\.[a-z0-9.-]+)$/.exec(action.key)?.[1];
+    return source && action.featureGrant?.classOccurrenceId && action.actionKind === "attack" &&
+        action.limitedUse === false &&
+        action.ordinaryDamage?.some(value => value.profileId === "beam" && value.delivery === "spell")
+        ? source : undefined;
+}
+
+export function matchFixedSpellAttackGrant(action: ActionAttackView, access: NativeMagicAccessResponse) {
+    const source = fixedSpellActionSource(action);
+    if (!source || access.status !== "resolved" || !Number.isSafeInteger(access.revision)) return undefined;
+    const matching = (access.entitlements ?? []).filter(grant => grant.sourceId === source &&
+        grant.occurrenceId === action.featureGrant?.classOccurrenceId && grant.paymentRoute === "at-will" &&
+        grant.level === 0 && grant.acquisitionEventId == null);
+    return matching.length === 1 && matching[0].attackProfileStatus === "attack" ? matching[0] : undefined;
+}
+
+function renderFixedSpellHitCell(action: ActionAttackView,
+    loadAccess: () => Promise<NativeMagicAccessResponse>): HTMLTableCellElement {
+    const result = createElement("td", "dd-action-row__hit");
+    const card = createElement("section", "dd-action-detail");
+    prepareFloatingCard(card, action.name + " attack roll");
+    const trigger = createButton("Check attack", "dd-contextual-roll-trigger dd-action-roll-trigger", () => {});
+    trigger.setAttribute("aria-label", "Check " + action.name + " attack roll");
+    bindFloatingCard(trigger, card);
+    const body = createElement("div");
+    card.append(createElement("h4", undefined, action.name + " Attack Roll"), body);
+    let sequence = 0;
+    async function load() {
+        const version = ++sequence;
+        body.replaceChildren(createInlineState("Checking current spell accuracy…", "loading"));
+        try {
+            const access = await loadAccess();
+            if (version !== sequence || !card.isConnected || !card.matches(":popover-open")) return;
+            const grant = matchFixedSpellAttackGrant(action, access);
+            if (grant) {
+                body.replaceChildren(renderSpellAttack(grant, true, access.revision!, loadAccess, () => void load()));
+                return;
+            }
+        } catch {
+            if (version !== sequence || !card.isConnected || !card.matches(":popover-open")) return;
+        }
+        body.replaceChildren(createInlineState("Verified spell attack is unavailable. Check the character’s spell access and unresolved rules inputs.", "neutral"));
+    }
+    card.addEventListener("toggle", () => {
+        if (card.isConnected && card.matches(":popover-open")) void load();
+        else ++sequence;
+    });
+    result.append(trigger, card);
     return result;
 }
 

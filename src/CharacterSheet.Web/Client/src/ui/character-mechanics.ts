@@ -201,6 +201,7 @@ export interface OrdinaryActionDamageView {
 }
 
 export interface ActionAttackView {
+    featureGrant?: { classId: string; classOccurrenceId: string; acquisitionLevel: number };
     ordinaryDamage?: readonly OrdinaryActionDamageView[];
     ordinaryAccuracy?: OrdinaryWeaponAccuracyView;
     key: string;
