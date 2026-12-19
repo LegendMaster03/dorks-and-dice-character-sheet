@@ -19,7 +19,8 @@ import {
 } from "./character-api.js";
 import { setCharacterAdvancementProgress, loadVerifiedMagicAccess, acquireVerifiedSpell, recordTableSpellPayment, recordTableOrdinaryRest, submitVerifiedCast, resolveMagicRollContribution, loadVoluntaryMagicEnds, endVoluntaryMagic, type NativeCastingResponse } from "./character-state-api.js";
 import { resolveHostEnvironment } from "./host-environment.js";
-import { createApplication } from "./render-lifecycle.js";
+import { createApplication, type EquipmentRenderHint } from "./render-lifecycle.js";
+import { commitEquipmentRegions, equipmentFocusSelector, markEquipmentSaving } from "./features/inventory/equipment-render.js";
 import { parseCharacterSheetRoute } from "./routes.js";
 import { createButton, createElement, createInlineState, createStateCard } from "./ui/components.js";
 import { closeFloatingCards, restoreFloatingCard } from "./ui/floating-card.js";
@@ -85,8 +86,14 @@ const tabViewSelectors: Record<string, { search: string; filter: string; option:
     features: { search: ".dd-feature-search", filter: "data-feature-selected-filter", option: "data-feature-filter" }
 };
 
-function render(): void {
+function render(_state?: unknown, hint?: EquipmentRenderHint): void {
     const state = application.getState();
+    const mounted = appRoot.querySelector<HTMLElement>("[data-character-sheet-shell]");
+    if (hint?.phase === "saving" && mounted &&
+        mounted.querySelector<HTMLElement>("[data-sheet-scroll]")?.dataset.sheetScrollCharacter === hint.characterId) {
+        markEquipmentSaving(mounted);
+        return;
+    }
     let content: HTMLElement;
 
     switch (state.screen.kind) {
@@ -150,7 +157,7 @@ function render(): void {
         }
     }
     const previousInventory = appRoot.querySelector<HTMLElement>("[data-inventory-character]");
-    const nextInventory = content.querySelector<HTMLElement>("[data-inventory-character]");
+    let nextInventory = content.querySelector<HTMLElement>("[data-inventory-character]");
     const sameInventory = previousInventory && nextInventory &&
         previousInventory.dataset.inventoryCharacter === nextInventory.dataset.inventoryCharacter && !nextEditor;
     const previousSearch = sameInventory ? previousInventory.querySelector<HTMLInputElement>("[data-inventory-search]") : null;
@@ -160,7 +167,7 @@ function render(): void {
     const closedGroups = sameInventory ? Array.from(previousInventory.querySelectorAll<HTMLDetailsElement>(
         "details[data-inventory-group]:not([open])")).map(group => group.dataset.inventoryGroup) : [];
     const previousSpells = appRoot.querySelector<HTMLElement>("[data-spells-character]");
-    const nextSpells = content.querySelector<HTMLElement>("[data-spells-character]");
+    let nextSpells = content.querySelector<HTMLElement>("[data-spells-character]");
     const sameSpells = previousSpells && nextSpells && !nextEditor && !previousEditor &&
         previousSpells.getAttribute("data-spells-character") === nextSpells.getAttribute("data-spells-character");
     const previousSpellSearch = sameSpells ? previousSpells.querySelector<HTMLInputElement>(".dd-spell-search") : null;
@@ -169,7 +176,7 @@ function render(): void {
     const spellPopover = sameSpells ? previousSpells.querySelector("[data-spell-card]:popover-open")
         ?.getAttribute("data-spell-card") : null;
     const previousFeatures = appRoot.querySelector<HTMLElement>("[data-features-character]");
-    const nextFeatures = content.querySelector<HTMLElement>("[data-features-character]");
+    let nextFeatures = content.querySelector<HTMLElement>("[data-features-character]");
     const sameFeatures = previousFeatures && nextFeatures && !nextEditor && !previousEditor &&
         previousFeatures.getAttribute("data-features-character") === nextFeatures.getAttribute("data-features-character");
     const previousFeatureSearch = sameFeatures ? previousFeatures.querySelector<HTMLInputElement>(".dd-feature-search") : null;
@@ -186,7 +193,7 @@ function render(): void {
     const navScroll = previousEditor?.querySelector<HTMLElement>(".dd-character-editor-nav");
     const navPosition = navScroll ? { top: navScroll.scrollTop, left: navScroll.scrollLeft } : undefined;
     const oldScroll = appRoot.querySelector<HTMLElement>("[data-sheet-scroll]");
-    const newScroll = content.querySelector<HTMLElement>("[data-sheet-scroll]");
+    let newScroll = content.querySelector<HTMLElement>("[data-sheet-scroll]");
     const characterId = state.screen.kind === "rich-character" || state.screen.kind === "archived"
         ? state.screen.character.characterId : undefined;
     if (tabViewCharacter !== characterId) {
@@ -204,8 +211,18 @@ function render(): void {
         tabViews.set(oldTab, { top: oldScroll.scrollTop, left: oldScroll.scrollLeft,
             query: search?.value, filter: filterNode?.getAttribute(selectors.filter) ?? undefined });
     }
-    closeFloatingCards(appRoot);
-    appRoot.replaceChildren(content);
+    const equipmentFocus = hint && mounted ? equipmentFocusSelector(mounted, focused) : undefined;
+    const patchedEquipment = hint?.phase === "settled" && mounted &&
+        commitEquipmentRegions(mounted, content, hint.characterId);
+    if (patchedEquipment) {
+        nextInventory = mounted.querySelector<HTMLElement>("[data-inventory-character]");
+        nextSpells = mounted.querySelector<HTMLElement>("[data-spells-character]");
+        nextFeatures = mounted.querySelector<HTMLElement>("[data-features-character]");
+        newScroll = mounted.querySelector<HTMLElement>("[data-sheet-scroll]");
+    } else {
+        closeFloatingCards(appRoot);
+        appRoot.replaceChildren(content);
+    }
     if (sameInventory && nextInventory) {
         const search = nextInventory.querySelector<HTMLInputElement>("[data-inventory-search]");
         if (search && previousSearch) {
@@ -278,6 +295,8 @@ function render(): void {
         newScroll.scrollTop = savedTab.top;
         newScroll.scrollLeft = savedTab.left;
     }
+    if (patchedEquipment && equipmentFocus)
+        mounted?.querySelector<HTMLElement>(equipmentFocus)?.focus({ preventScroll: true });
     if (scrollTop !== undefined) {
         const body = nextEditor?.querySelector<HTMLElement>(".dd-character-editor-surface__body");
         if (body) body.scrollTop = scrollTop;

@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { createInitialState } from "../.test-dist/app-state.js";
 import { createApplication } from "../.test-dist/render-lifecycle.js";
 import { createHarvestingCraftingWorkflow } from "../.test-dist/features/harvesting/harvesting-workflow.js";
+import { createInventoryWorkflow } from "../.test-dist/features/inventory/inventory-workflow.js";
 import { resolveHarvestingHelperTraining, isHarvestingHelperCurrent } from "../.test-dist/features/harvesting/harvesting-workflow-core.js";
 import { getGuidedBuilderSectionStates } from "../.test-dist/ui/sheet-model.js";
 import { readHarvestAward } from "../.test-dist/features/harvesting/harvesting-award-receipt.js";
@@ -498,4 +499,44 @@ test("Campaign helper roster uses native harvesting rules and changing the Skill
         assert.equal(manual.proficiencyBonus, 0);
         assert.equal(manual.isProficient, false);
     } finally { globalThis.fetch = previousFetch; globalThis.window = previousWindow; }
+});
+
+test("equip and unequip wait for confirmed presentation and render only the equipment scope", async () => {
+    const characterId = "sheet";
+    for (const [previous, success] of [[false, true], [true, true], [false, false]]) {
+        const item = { id: "dagger", isEquipped: previous, quantity: 1, isCarried: true, isAttuned: false };
+        const state = {routine: {state:{characterId, inventoryItemOccurrences:[item]}, mutation:null},
+            screen: {kind:"rich-character", character:{characterId}}, sheetMode:"view", guidedBuilder:{open:false}};
+        const calls = [];
+        let finish;
+        let refresh;
+        const routine = {current: () => state.routine,
+            mutate(kind, operation, occurrenceId, options) {
+                calls.push(["save", kind, occurrenceId, options]);
+                return new Promise(resolve => { finish = resolve; });
+            }};
+        const presentation = {load(id, options) {
+            calls.push(["refresh", id, options]);
+            return new Promise(resolve => { refresh = resolve; });
+        }};
+        const application = {getState:() => state, render(hint) { calls.push(["view", hint]); }};
+        const workflow = createInventoryWorkflow(application, routine, presentation, {});
+        const input = {...item, isEquipped: !previous};
+        const pending = workflow.update(characterId, item.id, input);
+        await workflow.update(characterId, item.id, input);
+        assert.equal(calls.length, 2, "a second equip must not start while the first is in flight");
+        assert.deepEqual(calls[0].slice(1), ["inventory-update", item.id,
+            {render:false, resolveReferences:false, preserveInventoryView:true}]);
+        assert.equal(calls[1][1].phase, "saving");
+        finish(success);
+        await Promise.resolve();
+        if (success) {
+            assert.deepEqual(calls[2], ["refresh", characterId, {render:false}]);
+            assert.equal(calls.length, 3, "do not redraw the confirmed panels with the old mechanics");
+            refresh();
+        }
+        await pending;
+        assert.deepEqual(calls.at(-1), ["view", {kind:"equipment", phase:"settled", characterId, occurrenceId:item.id}]);
+        assert.equal(calls.length, success ? 4 : 3);
+    }
 });

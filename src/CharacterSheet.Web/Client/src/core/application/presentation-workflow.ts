@@ -9,7 +9,7 @@ import { loadNativeStartingEquipmentPreview } from "../../starting-equipment-api
 import { requestErrorMessage } from "./request-error.js";
 
 export interface PresentationWorkflow {
-    load(characterId: string): Promise<void>;
+    load(characterId: string, options?: { render?: boolean }): Promise<void>;
 }
 
 export function createPresentationWorkflow(
@@ -19,7 +19,7 @@ export function createPresentationWorkflow(
     let requestSequence = 0;
 
     return {
-        async load(characterId: string): Promise<void> {
+        async load(characterId: string, options?: { render?: boolean }): Promise<void> {
             // Reducer request IDs distinguish overlapping refreshes so late completions
             // cannot overwrite a newer character presentation.
             const requestId = ++requestSequence;
@@ -34,23 +34,30 @@ export function createPresentationWorkflow(
             const withEquipment = current.guidedBuilder.open && !alreadyReceived;
             application.dispatch({
                 type: "presentation-load-started", requestId, withEquipment
-            });
+            }, options);
+            const activeCharacter = () => {
+                const screen = application.getState().screen;
+                return (screen.kind === "rich-character" || screen.kind === "archived") &&
+                    screen.character.characterId === characterId;
+            };
             const mechanicsRequest = (async () => {
             try {
                 const presentation = await loadCharacterPresentation(
                     environment,
                     characterId);
+                if (options?.render === false && !activeCharacter()) return;
                 application.dispatch({
                     type: "presentation-loaded",
                     requestId,
                     presentation
-                });
+                }, options);
             } catch (error) {
+                if (options?.render === false && !activeCharacter()) return;
                 application.dispatch({
                     type: "presentation-load-failed",
                     requestId,
                     message: requestErrorMessage(error)
-                });
+                }, options);
             }
             })();
             const equipmentRequest = withEquipment ? (async () => {
