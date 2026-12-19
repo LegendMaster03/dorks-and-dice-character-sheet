@@ -86,7 +86,7 @@ export function renderActionsPresentation(
     root.setAttribute("data-action-state", status);
     if (status === "partial") {
         root.append(createInlineState(actions?.some(action =>
-            action.ordinaryAccuracy?.status === "resolved" || action.ordinaryDamage?.length)
+            ordinaryAttackOptions(action) || ordinaryDamageLayouts(action).length > 0)
             ? "Actions are not applied automatically. Available attack and damage rolls are separate."
             : "Action coverage is incomplete. Unresolved entries are reference only.", "neutral"));
     }
@@ -225,22 +225,28 @@ function cell(value: string | undefined, className?: string): HTMLTableCellEleme
     return createElement("td", className, value?.trim() || "—");
 }
 
-function renderDamageCell(entry: Entry, options: ActionPresentationOptions): HTMLElement {
-    const action = entry.action;
-    const formulaFor = (value: {count: number; sides: number; modifier: number}) =>
-        value.count + "d" + value.sides + (value.modifier === 0 ? "" :
-            (value.modifier > 0 ? " + " : " − ") + Math.abs(value.modifier));
-    const layouts = (action.ordinaryDamage ?? []).flatMap(value => {
-        const formula = formulaFor(value);
+function ordinaryDamageFormula(value: { count: number; sides: number; modifier: number }): string {
+    return value.count + "d" + value.sides + (value.modifier === 0 ? "" :
+        (value.modifier > 0 ? " + " : " − ") + Math.abs(value.modifier));
+}
+
+function ordinaryDamageLayouts(action: ActionAttackView) {
+    return (action.ordinaryDamage ?? []).flatMap(value => {
+        const formula = ordinaryDamageFormula(value);
         const dice = readOrdinaryDamageDice(formula);
         if (!dice) return [];
         return [{ dice, formula, type: value.damageType,
             label: value.delivery === "spell" ? "Per beam" :
                 typeLabel(value.profileId) + " · " + typeLabel(value.governingAbility ?? "") }];
     });
+}
+
+function renderDamageCell(entry: Entry, options: ActionPresentationOptions): HTMLElement {
+    const action = entry.action;
+    const layouts = ordinaryDamageLayouts(action);
     const legacy = action.actionStatus === "resolved" ? readOrdinaryDamageDice(action.damage) : null;
     if (layouts.length === 0 && legacy)
-        layouts.push({ dice: legacy, formula: formulaFor(legacy), type: action.damageType ?? "", label: "" });
+        layouts.push({ dice: legacy, formula: ordinaryDamageFormula(legacy), type: action.damageType ?? "", label: "" });
     const summaries = [...new Set(layouts.map(layout => layout.formula + (layout.type ? " " + layout.type : "")))];
     const formula = summaries.length === 1 ? summaries[0] + (layouts[0].label === "Per beam" ? " / beam" : "")
         : summaries.length > 1 ? "Damage options" : damage(action);
@@ -347,7 +353,9 @@ function renderHitCell(entry: Entry, options: ActionPresentationOptions): HTMLTa
     const armor = armorAttackAdjustment(entry, options);
     if (!roll && entry.attack && armor.reason)
         return cell(armor.reason, "dd-action-row__hit");
-    if (roll === undefined) return cell(displayed, "dd-action-row__hit");
+    if (roll === undefined) return cell(displayed ?? (entry.attack &&
+        entry.action.actionStatus && entry.action.actionStatus !== "resolved" ? "Hit unavailable" : undefined),
+        "dd-action-row__hit");
 
     const result = createElement("td", "dd-action-row__hit");
     const detail = createElement("section", "dd-action-detail");
@@ -389,12 +397,17 @@ function renderHitCell(entry: Entry, options: ActionPresentationOptions): HTMLTa
 
 // The verified ordinary result already includes armor and condition adjustments.
 // Do not apply the generic attack armor adjustment a second time.
+function ordinaryAttackOptions(action: ActionAttackView) {
+    const accuracy = action.ordinaryAccuracy;
+    const attacks = accuracy?.options;
+    return accuracy?.status === "resolved" && attacks?.length &&
+        attacks.every(attack => Number.isSafeInteger(attack.modifier)) ? attacks : undefined;
+}
+
 function renderOrdinaryWeaponHitCell(entry: Entry, options: ActionPresentationOptions): HTMLTableCellElement {
     const accuracy = entry.action.ordinaryAccuracy!;
-    const attacks = accuracy.options;
-    if (accuracy.status !== "resolved" || !attacks?.length ||
-        attacks.some(attack => !Number.isSafeInteger(attack.modifier)))
-        return cell(accuracy.reason ?? "Accuracy unresolved", "dd-action-row__hit");
+    const attacks = ordinaryAttackOptions(entry.action);
+    if (!attacks) return cell(accuracy.reason ?? "Hit unavailable", "dd-action-row__hit");
     const signed = (value: number): string => value >= 0 ? "+" + value : String(value);
     const display = Array.from(new Set(attacks.map(attack => signed(attack.modifier)))).join(" / ") +
         (accuracy.knownSourcesOnly ? " (baseline)" : "");
@@ -507,7 +520,8 @@ function renderActionName(entry: Entry, options: ActionPresentationOptions): HTM
     }
     appendSources(detail, action.sourceAttributions);
     root.append(trigger);
-    if (action.actionStatus && action.actionStatus !== "resolved") {
+    if (action.actionStatus && action.actionStatus !== "resolved" &&
+        (!entry.attack || (!ordinaryAttackOptions(action) && ordinaryDamageLayouts(action).length === 0))) {
         root.append(createElement("span", "dd-action-name__resource", "Unresolved"));
     }
     const summary = resourceSummary(entry);

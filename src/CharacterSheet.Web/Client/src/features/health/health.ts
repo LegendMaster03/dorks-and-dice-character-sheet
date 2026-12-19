@@ -104,7 +104,9 @@ export function renderHealthQuickCard(
         && control.onSetDeathSaves !== undefined;
     if (editableHitPoints || editableDeathSaves || extraTracks.length > 0 || sources.length > 0) {
         const details = createElement("details", "dd-health-quick__details");
-        details.append(createElement("summary", "dd-health-quick__details-toggle", "Details"));
+        const needsCurrentHitPoints = editableHitPoints && toFiniteInteger(currentValue) === null;
+        details.append(createElement("summary", "dd-health-quick__details-toggle",
+            needsCurrentHitPoints ? "Set Current HP" : "Details"));
         const popover = createElement("div", "dd-health-quick__details-popover");
         if (editableHitPoints) {
             popover.append(renderDirectHitPointSetter(
