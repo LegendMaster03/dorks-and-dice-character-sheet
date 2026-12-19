@@ -2,6 +2,7 @@
  * Displays hit points, death saves, and recovery controls from state and projections rather than
  * interpreting health rules in the view.
  */
+import { takeEncounterDamageDraft } from "./encounter-damage-draft.js";
 import type { RecoveryUiState } from "../../app-state.js";
 import type { CharacterRecoveryRequestInput } from "../../character-state-api.js";
 import {
@@ -784,7 +785,34 @@ function renderQuickHitPointAdjustment(
     damage.addEventListener("click", () => apply(-1));
     heal.addEventListener("click", () => apply(1));
 
-    controls.append(damage, amount, heal);
+    let staged = false;
+    const importStatus = createElement("p", "dd-health-quick__import-status");
+    importStatus.setAttribute("aria-live", "polite");
+    const receive = createButton("Use Tracker damage", "dd-button dd-button--ghost dd-health-quick__import", () => {
+        if (disabled) return;
+        try {
+            const draft = takeEncounterDamageDraft(window.localStorage, Date.now());
+            if (!draft) {
+                importStatus.textContent = staged
+                    ? "The loaded amount is still staged. No newer Tracker roll is available."
+                    : "No unclaimed Tracker damage. Send a creature roll from Block Initiative first.";
+                return;
+            }
+            amount.value = String(draft.parts.reduce((total, part) => total + part.total, 0));
+            staged = true;
+            importStatus.textContent = `${draft.action}: ${draft.parts.map(part => `${part.total} ${part.type}`).join(" + ")}. Adjust for defenses, then select Damage.`;
+        } catch {
+            importStatus.textContent = "Browser storage is unavailable. Enter the roll manually.";
+        }
+    }, disabled);
+    damage.addEventListener("click", () => {
+        const parsed = parseOptionalInteger(amount.value);
+        if (!staged || !parsed.valid || parsed.value === null || parsed.value < 0 || disabled) return;
+        staged = false;
+        amount.value = "";
+        importStatus.textContent = "";
+    });
+    controls.append(damage, amount, heal, receive, importStatus);
     return controls;
 }
 
