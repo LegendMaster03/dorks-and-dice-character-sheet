@@ -234,11 +234,3 @@
 @container character-sheet (42rem <= width < 59rem) {
     .dd-playtest-layout .dd-combat-band { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
-
-.dd-equipment-save-status {
-    font-size: .73rem;
-    color: var(--dd-sheet-muted);
-}
-[data-equipment-update] .dd-inventory-equip-toggle {
-    cursor: wait;
-}
