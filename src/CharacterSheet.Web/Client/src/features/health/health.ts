@@ -2,7 +2,7 @@
  * Displays hit points, death saves, and recovery controls from state and projections rather than
  * interpreting health rules in the view.
  */
-import { takeEncounterDamageDraft } from "./encounter-damage-draft.js";
+import { claimEncounterDamageDraft, peekEncounterDamageDraft, type EncounterDamageDraft } from "./encounter-damage-draft.js";
 import type { RecoveryUiState } from "../../app-state.js";
 import type { CharacterRecoveryRequestInput } from "../../character-state-api.js";
 import {
@@ -776,43 +776,64 @@ function renderQuickHitPointAdjustment(
     heal.disabled = disabled;
     amount.disabled = saving;
 
-    const apply = (direction: -1 | 1): void => {
-        const parsed = parseOptionalInteger(amount.value);
-        if (!parsed.valid || parsed.value === null || parsed.value < 0) return;
-        const next = adjustCurrentHitPoints(current, maximum, parsed.value, direction);
-        if (next !== null) onSetCurrentHitPoints(next);
-    };
-    damage.addEventListener("click", () => apply(-1));
-    heal.addEventListener("click", () => apply(1));
-
-    let staged = false;
+    let staged: EncounterDamageDraft | null = null;
     const importStatus = createElement("p", "dd-health-quick__import-status");
     importStatus.setAttribute("aria-live", "polite");
+    const clearPreview = () => {
+        staged = null;
+        amount.value = "";
+        heal.disabled = disabled;
+        discard.hidden = true;
+    };
+    const discard = createButton("Discard preview", "dd-button dd-button--ghost dd-health-quick__import", () => {
+        clearPreview();
+        importStatus.textContent = "";
+        receive.focus();
+    });
+    discard.hidden = true;
     const receive = createButton("Use Tracker damage", "dd-button dd-button--ghost dd-health-quick__import", () => {
         if (disabled) return;
         try {
-            const draft = takeEncounterDamageDraft(window.localStorage, Date.now());
+            const draft = peekEncounterDamageDraft(window.localStorage, Date.now());
             if (!draft) {
-                importStatus.textContent = staged
-                    ? "The loaded amount is still staged. No newer Tracker roll is available."
-                    : "No unclaimed Tracker damage. Send a creature roll from Block Initiative first.";
+                importStatus.textContent = "No unclaimed Tracker damage. Send a creature roll from Block Initiative first.";
                 return;
             }
             amount.value = String(draft.parts.reduce((total, part) => total + part.total, 0));
-            staged = true;
+            staged = draft;
+            heal.disabled = true;
+            discard.hidden = false;
             importStatus.textContent = `${draft.action}: ${draft.parts.map(part => `${part.total} ${part.type}`).join(" + ")}. Adjust for defenses, then select Damage.`;
         } catch {
             importStatus.textContent = "Browser storage is unavailable. Enter the roll manually.";
         }
     }, disabled);
-    damage.addEventListener("click", () => {
+
+    const apply = (direction: -1 | 1): void => {
+        if (disabled || (staged && direction > 0)) return;
         const parsed = parseOptionalInteger(amount.value);
-        if (!staged || !parsed.valid || parsed.value === null || parsed.value < 0 || disabled) return;
-        staged = false;
-        amount.value = "";
-        importStatus.textContent = "";
-    });
-    controls.append(damage, amount, heal, receive, importStatus);
+        if (!parsed.valid || parsed.value === null || parsed.value < 0) return;
+        const next = adjustCurrentHitPoints(current, maximum, parsed.value, direction);
+        if (next === null) return;
+        if (staged) {
+            try {
+                if (!claimEncounterDamageDraft(window.localStorage, staged, Date.now())) {
+                    clearPreview();
+                    importStatus.textContent = "That Tracker draft changed, expired, or was already applied. Load the latest roll.";
+                    return;
+                }
+            } catch {
+                importStatus.textContent = "Could not confirm the Tracker draft. No HP changed.";
+                return;
+            }
+            clearPreview();
+            importStatus.textContent = "";
+        }
+        onSetCurrentHitPoints(next);
+    };
+    damage.addEventListener("click", () => apply(-1));
+    heal.addEventListener("click", () => apply(1));
+    controls.append(damage, amount, heal, receive, discard, importStatus);
     return controls;
 }
 

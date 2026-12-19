@@ -935,7 +935,7 @@ test("Sheet damage is sent only on a separate explicit click after a typed roll"
 
 test("the Sheet stages each Tracker damage type but only applies the reviewed amount", async () => {
     const { renderHealthQuickCard } = await import("../.test-dist/features/health/health.js");
-    const { writeEncounterDamageDraft, takeEncounterDamageDraft } = await import("../.test-dist/features/health/encounter-damage-draft.js");
+    const { writeEncounterDamageDraft, peekEncounterDamageDraft } = await import("../.test-dist/features/health/encounter-damage-draft.js");
     const prior = globalThis.window;
     const records = new Map();
     globalThis.window = { localStorage: {
@@ -956,10 +956,16 @@ test("the Sheet stages each Tracker damage type but only applies the reviewed am
         assert.equal(amount.value,"6");
         assert.match(visibleText(card), /4 piercing \+ 2 poison/);
         assert.deepEqual(changes,[]);
-        assert.equal(takeEncounterDamageDraft(window.localStorage, now), null);
+        assert.ok(peekEncounterDamageDraft(window.localStorage, now), "rerendering before confirmation must not consume it");
+        const refreshed = renderHealthQuickCard(null, {currentHitPoints: 11,onSetCurrentHitPoints: n=>changes.push(n)});
+        byTag(refreshed,"button").find(b=>b.textContent==="Use Tracker damage").dispatchEvent({type:"click"});
+        assert.equal(byAttribute(refreshed,"aria-label","Hit point adjustment amount")[0].value,"6");
         amount.value="4";
         damage.dispatchEvent({type:"click"});
         assert.deepEqual(changes,[7]);
+        assert.equal(peekEncounterDamageDraft(window.localStorage, now),null);
+        byAttribute(refreshed,"data-health-action","damage")[0].dispatchEvent({type:"click"});
+        assert.deepEqual(changes,[7],"a second preview cannot apply the consumed draft");
         assert.equal(amount.value,"");
         damage.dispatchEvent({type:"click"});
         assert.deepEqual(changes,[7]);
