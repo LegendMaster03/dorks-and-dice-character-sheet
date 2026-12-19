@@ -2920,7 +2920,7 @@ test("Actions uses only the verified fixed spell grant from the same class occur
     const sourceId = "class-feature.warlock.eldritch-blast";
     const occurrenceId = "e8403809-a17e-4865-af03-619124393084";
     const action = { key: "feature:" + sourceId, name: "Eldritch Blast", actionKind: "attack",
-        actionStatus: "partial", limitedUse: false,
+        actionStatus: "partial",
         featureGrant: { classId: "class.warlock", classOccurrenceId: occurrenceId, acquisitionLevel: 1 },
         ordinaryDamage: [{ profileId: "beam", delivery: "spell", count: 1, sides: 10, modifier: 0, damageType: "force" }] };
     const grant = { spellId: "spell.eldritch-blast", grantId: "fixed-blast", sourceId, occurrenceId,
@@ -2941,6 +2941,7 @@ test("Actions uses only the verified fixed spell grant from the same class occur
         {...access, entitlements: [{...grant, attackProfileStatus: "unresolved"}]}
     ]) assert.equal(matchFixedSpellAttackGrant(action, invalid), undefined);
     assert.equal(matchFixedSpellAttackGrant({...action, featureGrant: undefined}, access), undefined);
+    assert.equal(matchFixedSpellAttackGrant({...action, limitedUse: true}, access), undefined);
 
     let requested = 0;
     const loadVerifiedSpellAccess = async () => ++requested === 1 ? access : {...access, revision: 5};
