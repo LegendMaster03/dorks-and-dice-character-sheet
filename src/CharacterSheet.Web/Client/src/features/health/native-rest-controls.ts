@@ -1,6 +1,6 @@
 import { createButton, createElement } from "../../ui/components.js";
 import { bindFloatingCard, prepareFloatingCard } from "../../ui/floating-card.js";
-import type { NativeMagicAccessResponse, NativeTableOrdinaryRestRequest } from "../../character-state-api.js";
+import type { NativeMagicAccessResponse, NativeShortRestAvailability, NativeTableOrdinaryRestRequest } from "../../character-state-api.js";
 import type { RoutineCharacterHandlers } from "../../ui/sheet-contracts.js";
 
 type Rest = "short" | "long";
@@ -36,6 +36,7 @@ export function renderNativeRestControl(kind: Rest, routine: RoutineCharacterHan
             if (kind === "short") {
                 const state = await routine.inspectNativeShortRest?.();
                 if (!card.isConnected) return;
+                if (offerHitDiceSetup(state)) return;
                 if (state?.status !== "ready" || !Number.isSafeInteger(state.revision) || !routine.recordNativeShortRest) {
                     status.textContent = state?.reason ?? "Short Rest recovery is not available for this character.";
                     return;
@@ -73,12 +74,25 @@ export function renderNativeRestControl(kind: Rest, routine: RoutineCharacterHan
                             noAdditionalRecoveryEffects: true, hitDice: dice });
                     }));
             } else {
+                const full = await routine.inspectNativeLongRest?.();
+                if (!card.isConnected) return;
+                if (offerHitDiceSetup(full)) return;
+                if (full?.status === "ready" && Number.isSafeInteger(full.revision) && routine.recordNativeLongRest) {
+                    status.textContent = "Restore full HP and recover spent Hit Dice up to half your maximum (rounded down, minimum one), plus eligible verified resources.";
+                    body.append(confirm("I completed a qualifying Long Rest, and no additional recovery effects apply.",
+                        "Record Long Rest", () => routine.recordNativeLongRest!({
+                            eventId: crypto.randomUUID(), expectedRevision: full.revision!,
+                            completedQualifyingRest: true, noAdditionalRecoveryEffects: true
+                        })));
+                    return;
+                }
+                status.textContent = full?.reason ?? "Full Long Rest recovery is not available for this character.";
                 const state = await loadMagic?.();
                 if (!card.isConnected) return;
-                status.textContent = "Full Long Rest recovery is not configured for this sheet.";
                 if (state?.status !== "resolved" || state.tableOrdinaryRestAvailable !== true ||
                     !Number.isSafeInteger(state.revision) || !recordOrdinaryRest) return;
-                status.textContent = "Ordinary spell resources can be restored here. This does not restore HP, Hit Dice, or other uses.";
+                body.append(createElement("p", "dd-routine-meta",
+                    "You can still recover ordinary spell resources only. This does not restore HP, Hit Dice, or other uses."));
                 body.append(confirm("I completed a qualifying Long Rest.", "Recover ordinary spell resources", () =>
                     recordOrdinaryRest({eventId: "native-ordinary-rest:" + crypto.randomUUID(),
                         expectedRevision: state.revision!, completedLongRest: true})));
@@ -89,7 +103,36 @@ export function renderNativeRestControl(kind: Rest, routine: RoutineCharacterHan
             loading = false;
         }
     }
-    function confirm(label: string, buttonLabel: string, commit: () => Promise<boolean>): HTMLElement {
+    function offerHitDiceSetup(state: NativeShortRestAvailability | undefined): boolean {
+        if (state?.status !== "hit-dice-setup" || !Number.isSafeInteger(state.revision) ||
+            !state.setupPools?.length || !routine.recordNativeHitDiceSetup) return false;
+        status.textContent = "No Hit Dice balances are saved. Enter the dice you have left now, before taking the rest.";
+        const fields = state.setupPools.map(pool => {
+            const input = createElement("input", "dd-sheet-screen__input") as HTMLInputElement;
+            input.type = "number";
+            input.min = "0"; input.max = String(pool.maximum); input.step = "1";
+            const className = pool.classId.replace(/^class\./, "").replaceAll("-", " ");
+            const label = createElement("label", undefined, className + " · d" + pool.faces + " (max " + pool.maximum + ")");
+            label.append(input);
+            body.append(label);
+            return { pool, input };
+        });
+        body.append(confirm("These are my current Hit Dice balances.", "Save Hit Dice", async () => {
+            const balances = fields.map(({pool, input}) => ({
+                occurrenceId: pool.occurrenceId, remaining: input.valueAsNumber
+            }));
+            if (balances.some((balance, index) => !Number.isInteger(balance.remaining) ||
+                balance.remaining < 0 || balance.remaining > fields[index].pool.maximum)) {
+                status.textContent = "Enter a valid result for every Hit Die pool, including zero if all dice are spent.";
+                return false;
+            }
+            return await routine.recordNativeHitDiceSetup!({ eventId: crypto.randomUUID(),
+                expectedRevision: state.revision!, balances });
+        }, "Hit Dice saved. Reopen the rest to record recovery."));
+        return true;
+    }
+    function confirm(label: string, buttonLabel: string, commit: () => Promise<boolean>,
+        success = "Recovery recorded."): HTMLElement {
         const form = createElement("div", "dd-native-rest__confirm");
         const declaration = createElement("input") as HTMLInputElement;
         declaration.type = "checkbox";
@@ -100,7 +143,7 @@ export function renderNativeRestControl(kind: Rest, routine: RoutineCharacterHan
             void commit().then(ok => {
                 if (ok) {
                     body.replaceChildren();
-                    status.textContent = "Recovery recorded.";
+                    status.textContent = success;
                 } else if (status.textContent?.startsWith("Enter a valid result")) {
                     button.disabled = !declaration.checked;
                 } else {

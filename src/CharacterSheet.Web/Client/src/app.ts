@@ -17,7 +17,7 @@ import {
     RichSheetInitializationError,
     type CharacterSheetBootstrapResponse
 } from "./character-api.js";
-import { inspectNativeShortRest, recordNativeShortRest, setCharacterAdvancementProgress, loadVerifiedMagicAccess, acquireVerifiedSpell, recordTableSpellPayment, recordTableOrdinaryRest, submitVerifiedCast, resolveMagicRollContribution, loadVoluntaryMagicEnds, endVoluntaryMagic, type NativeCastingResponse } from "./character-state-api.js";
+import { recordNativeHitDiceSetup, inspectNativeLongRest, recordNativeLongRest, inspectNativeShortRest, recordNativeShortRest, setCharacterAdvancementProgress, loadVerifiedMagicAccess, acquireVerifiedSpell, recordTableSpellPayment, recordTableOrdinaryRest, submitVerifiedCast, resolveMagicRollContribution, loadVoluntaryMagicEnds, endVoluntaryMagic, type NativeCastingResponse } from "./character-state-api.js";
 import { resolveHostEnvironment } from "./host-environment.js";
 import { createApplication, type EquipmentRenderHint } from "./render-lifecycle.js";
 import { commitEquipmentRegions, equipmentFocusSelector, markEquipmentSaving } from "./features/inventory/equipment-render.js";
@@ -618,6 +618,23 @@ function renderWorkspace(
                     void healthWorkflow.setCurrentHitPoints(character.characterId, currentHitPoints),
                 setDeathSaves: (successes, failures) =>
                     void healthWorkflow.setDeathSaves(character.characterId, successes, failures),
+                recordNativeHitDiceSetup: async declaration => {
+                    const ok = await routineStateWorkflow.mutate("native-resource-action",
+                        () => recordNativeHitDiceSetup(environment, character.characterId, declaration),
+                        declaration.eventId, { reloadOnConflict: true, resolveReferences: false });
+                    if (ok && routineStateWorkflow.current().state?.characterId === character.characterId)
+                        await presentationWorkflow.load(character.characterId);
+                    return ok;
+                },
+                inspectNativeLongRest: () => inspectNativeLongRest(environment, character.characterId),
+                recordNativeLongRest: async declaration => {
+                    const ok = await routineStateWorkflow.mutate("native-resource-action",
+                        () => recordNativeLongRest(environment, character.characterId, declaration),
+                        declaration.eventId, { reloadOnConflict: true, resolveReferences: false });
+                    if (ok && routineStateWorkflow.current().state?.characterId === character.characterId)
+                        await presentationWorkflow.load(character.characterId);
+                    return ok;
+                },
                 inspectNativeShortRest: () => inspectNativeShortRest(environment, character.characterId),
                 recordNativeShortRest: async declaration => {
                     const ok = await routineStateWorkflow.mutate("native-resource-action",

@@ -255,7 +255,7 @@ export interface CharacterStateResponse {
 export function buildCharacterStateBackendUrl(
     environment: HostEnvironment,
     characterId: string,
-    resource?: "progression" | "currency" | "profile" | "health" | "death-saves" | "inventory" | "notes" | "conditions" | "rest/short" | "magic/access" | "magic/acquisition" | "magic/table-payment" | "magic/ordinary-rest" | "magic/cast" | "magic/roll" | "magic/voluntary-end",
+    resource?: "progression" | "currency" | "profile" | "health" | "death-saves" | "inventory" | "notes" | "conditions" | "rest/short" | "rest/long" | "rest/hit-dice-setup" | "magic/access" | "magic/acquisition" | "magic/table-payment" | "magic/ordinary-rest" | "magic/cast" | "magic/roll" | "magic/voluntary-end",
     entryId?: string
 ): string {
     let path = `/api/characters/${encodeURIComponent(characterId)}/state`;
@@ -738,6 +738,16 @@ export interface NativeShortRestAvailability {
     reason?: string;
     revision?: number;
     pools?: readonly { occurrenceId: string; faces: number; remaining: number }[];
+    setupPools?: readonly { occurrenceId: string; classId: string; faces: number; maximum: number }[];
+}
+export interface NativeHitDiceSetupDeclaration {
+    eventId: string;
+    expectedRevision: number;
+    balances: readonly { occurrenceId: string; remaining: number }[];
+}
+export async function recordNativeHitDiceSetup(environment: HostEnvironment, characterId: string,
+    intent: NativeHitDiceSetupDeclaration, fetcher: FetchLike = window.fetch.bind(window)): Promise<CharacterStateResponse> {
+    return recordRestState(environment, characterId, "rest/hit-dice-setup", intent, "Hit Dice setup", fetcher);
 }
 export interface NativeShortRestDeclaration {
     eventId: string;
@@ -756,14 +766,35 @@ export async function inspectNativeShortRest(environment: HostEnvironment, chara
 }
 export async function recordNativeShortRest(environment: HostEnvironment, characterId: string,
     intent: NativeShortRestDeclaration, fetcher: FetchLike = window.fetch.bind(window)): Promise<CharacterStateResponse> {
-    const response = await fetcher(buildCharacterStateBackendUrl(environment, characterId, "rest/short"), {
+    return recordRestState(environment, characterId, "rest/short", intent, "Short Rest", fetcher);
+}
+export interface NativeLongRestDeclaration {
+    eventId: string;
+    expectedRevision: number;
+    completedQualifyingRest: boolean;
+    noAdditionalRecoveryEffects: boolean;
+}
+export async function inspectNativeLongRest(environment: HostEnvironment, characterId: string,
+    fetcher: FetchLike = window.fetch.bind(window)): Promise<NativeShortRestAvailability> {
+    const response = await fetcher(buildCharacterStateBackendUrl(environment, characterId, "rest/long"),
+        { credentials: "include", cache: "no-store" });
+    if (!response.ok) throw new Error("Unable to verify Long Rest availability.");
+    return await response.json() as NativeShortRestAvailability;
+}
+export async function recordNativeLongRest(environment: HostEnvironment, characterId: string,
+    intent: NativeLongRestDeclaration, fetcher: FetchLike = window.fetch.bind(window)): Promise<CharacterStateResponse> {
+    return recordRestState(environment, characterId, "rest/long", intent, "Long Rest", fetcher);
+}
+async function recordRestState(environment: HostEnvironment, characterId: string, path: "rest/short" | "rest/long" | "rest/hit-dice-setup",
+    intent: unknown, label: string, fetcher: FetchLike): Promise<CharacterStateResponse> {
+    const response = await fetcher(buildCharacterStateBackendUrl(environment, characterId, path), {
         method: "POST", credentials: "include",
         headers: { Accept: "application/json", "Content-Type": "application/json" }, body: JSON.stringify(intent)
     });
-    if (!response.ok) throw new CharacterSheetApiError(await readApiError(response, "Short Rest was not recorded."), response.status);
+    if (!response.ok) throw new CharacterSheetApiError(await readApiError(response, label + " was not recorded."), response.status);
     const payload = await response.json() as { status: string; state?: CharacterStateResponse };
     if (payload.status !== "committed" || !payload.state || payload.state.characterId !== characterId)
-        throw new Error("Short Rest did not return a saved character state.");
+        throw new Error(label + " did not return a saved character state.");
     return payload.state;
 }
 export interface NativeTableOrdinaryRestRequest {
