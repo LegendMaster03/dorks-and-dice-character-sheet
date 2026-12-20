@@ -614,6 +614,7 @@ function renderWorkspace(
                     void characterArtWorkflow.remove(character.characterId, assetId),
                 artContentUrl: assetId =>
                     buildCharacterArtContentUrl(environment, character.characterId, assetId),
+                adjustNativeHealth: input => healthWorkflow.adjustNative(character.characterId, input),
                 setCurrentHitPoints: currentHitPoints =>
                     void healthWorkflow.setCurrentHitPoints(character.characterId, currentHitPoints),
                 setDeathSaves: (successes, failures) =>

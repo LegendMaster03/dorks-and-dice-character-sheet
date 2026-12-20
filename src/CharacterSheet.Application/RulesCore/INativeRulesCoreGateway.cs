@@ -160,6 +160,9 @@ public interface INativeRulesCoreGateway
         Task.FromException<JsonNode>(new RulesCoreGatewayException(
             "Native condition roll resolution is not supported by this gateway."));
     // Independently authorized rest plan, not a generic health mutation.
+    Task<JsonNode> PlanNativeManualHealthAsync(JsonElement request, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Native manual health is unavailable.");
+
     Task<JsonNode> PlanVerifiedNativeRestAsync(JsonElement request, CancellationToken cancellationToken) =>
         Task.FromException<JsonNode>(new RulesCoreGatewayException("Native verified rest authority is unavailable."));
     Task<JsonNode> GetReviewedLocalMagicDefinitionsAsync(string fingerprint, CancellationToken cancellationToken) =>

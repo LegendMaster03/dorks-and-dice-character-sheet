@@ -255,7 +255,7 @@ export interface CharacterStateResponse {
 export function buildCharacterStateBackendUrl(
     environment: HostEnvironment,
     characterId: string,
-    resource?: "progression" | "currency" | "profile" | "health" | "death-saves" | "inventory" | "notes" | "conditions" | "rest/short" | "rest/long" | "rest/hit-dice-setup" | "magic/access" | "magic/acquisition" | "magic/table-payment" | "magic/ordinary-rest" | "magic/cast" | "magic/roll" | "magic/voluntary-end",
+    resource?: "progression" | "currency" | "profile" | "health" | "health/adjust" | "death-saves" | "inventory" | "notes" | "conditions" | "rest/short" | "rest/long" | "rest/hit-dice-setup" | "magic/access" | "magic/acquisition" | "magic/table-payment" | "magic/ordinary-rest" | "magic/cast" | "magic/roll" | "magic/voluntary-end",
     entryId?: string
 ): string {
     let path = `/api/characters/${encodeURIComponent(characterId)}/state`;
@@ -351,6 +351,23 @@ export async function setCharacterCurrentHitPoints(
         "PUT",
         { currentHitPoints },
         "Unable to update Character hit points.");
+}
+
+export interface NativeManualHealthInput {
+    expectedCurrentHitPoints: number;
+    operation: "damage" | "heal";
+    amount: number;
+    critical: boolean;
+}
+
+export async function adjustNativeCharacterHealth(
+    environment: HostEnvironment, characterId: string,
+    request: NativeManualHealthInput & { eventId: string },
+    fetcher: FetchLike = window.fetch.bind(window)
+): Promise<CharacterStateResponse> {
+    return await requestState(fetcher,
+        buildCharacterStateBackendUrl(environment, characterId, "health/adjust"),
+        "POST", request, "Unable to adjust native health.");
 }
 
 export async function setCharacterDeathSaves(

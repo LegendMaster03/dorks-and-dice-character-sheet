@@ -976,3 +976,30 @@ test("the Sheet stages each Tracker damage type but only applies the reviewed am
         else globalThis.window = prior;
     }
 });
+
+test("native health buttons send adjudicated amounts instead of writing raw HP", async () => {
+    const { renderHealthQuickCard } = await import("../.test-dist/features/health/health.js");
+    const direct = [], settlements = [];
+    const controls = {
+        onSetCurrentHitPoints: value => direct.push(value),
+        onAdjustNativeHealth: async input => { settlements.push(input); return true; }
+    };
+    const card = renderHealthQuickCard(null, { ...controls, currentHitPoints: 4 });
+    byAttribute(card, "aria-label", "Hit point adjustment amount")[0].value = "7";
+    byAttribute(card, "data-health-action", "damage")[0].dispatchEvent({type:"click"});
+    assert.deepEqual(direct, []);
+    assert.deepEqual(settlements, [{expectedCurrentHitPoints:4,operation:"damage",amount:7,critical:false}]);
+
+    const dying = renderHealthQuickCard(null, { ...controls, currentHitPoints: 0 });
+    byTag(dying, "input").find(input => input.type === "checkbox").checked = true;
+    byAttribute(dying, "aria-label", "Hit point adjustment amount")[0].value = "1";
+    byAttribute(dying, "data-health-action", "damage")[0].dispatchEvent({type:"click"});
+    assert.deepEqual(settlements[1], {expectedCurrentHitPoints:0,operation:"damage",amount:1,critical:true});
+
+    const negative = renderHealthQuickCard(null, { ...controls, currentHitPoints: -3 });
+    byAttribute(negative, "aria-label", "Hit point adjustment amount")[0].value = "3";
+    byAttribute(negative, "data-health-action", "heal")[0].dispatchEvent({type:"click"});
+    assert.match(visibleText(negative), /correct negative Current HP/);
+    assert.equal(settlements.length, 2);
+    assert.deepEqual(direct, []);
+});

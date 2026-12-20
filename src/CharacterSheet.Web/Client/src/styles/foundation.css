@@ -2773,3 +2773,11 @@ button.dd-inspiration__indicator[aria-pressed="true"] {
 .dd-health-quick__import { justify-self: start; padding: .12rem .35rem; font-size: .72rem; }
 .dd-health-quick__import-status { margin: 0; font-size: .75rem; overflow-wrap: anywhere; }
 .dd-health-quick__import-status:empty { display: none; }
+
+.dd-health-quick__critical {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: .35rem;
+    font-size: .75rem;
+}
