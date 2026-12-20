@@ -68,7 +68,8 @@ public sealed record CharacterOriginParentNativeReviewResult(
     [property: JsonIgnore] JsonElement? EvaluatedPassiveEntitlements = null,
     [property: JsonIgnore] JsonElement? EvaluatedHitPointContribution = null,
     [property: JsonIgnore] JsonElement? EvaluatedTraitPresentation = null,
-    [property: JsonIgnore] JsonElement? EvaluatedTremorsense = null);
+    [property: JsonIgnore] JsonElement? EvaluatedTremorsense = null,
+    [property: JsonIgnore] JsonElement? EvaluatedDarkvision = null);
 
 public sealed class CharacterOriginParentNativeReviewService(
     CharacterOriginParentSnapshotService snapshots,
@@ -227,6 +228,8 @@ public sealed class CharacterOriginParentNativeReviewService(
                 traitView.ValueKind == JsonValueKind.Object ? traitView.Clone() : (JsonElement?)null;
             var tremorsense = response.RootElement.TryGetProperty("tremorsense", out var senseView) &&
                 senseView.ValueKind == JsonValueKind.Object ? senseView.Clone() : (JsonElement?)null;
+            var darkvision = response.RootElement.TryGetProperty("darkvision", out var darkView) &&
+                darkView.ValueKind == JsonValueKind.Object ? darkView.Clone() : (JsonElement?)null;
             var evidence = new CharacterOriginParentInitialEvidence(
                 saved.Fingerprint, saved.UpdatedAt, revision, draft.ProposalJson,
                 draft.Fingerprint, draft.UpdatedAt,
@@ -234,7 +237,7 @@ public sealed class CharacterOriginParentNativeReviewService(
             return new(CharacterOriginParentNativeReviewStatus.Ready,
                 new(parentCharacterId, saved.RulesetId, saved.Revision,
                     latestFingerprint!, proposalId!), intrinsics, vision,
-                verifiedProfile, evidence, coverage, innateSpells, skillProficiencies, passiveEntitlements, hitPointContribution, traitPresentation, tremorsense);
+                verifiedProfile, evidence, coverage, innateSpells, skillProficiencies, passiveEntitlements, hitPointContribution, traitPresentation, tremorsense, darkvision);
         }
         catch (JsonException)
         {

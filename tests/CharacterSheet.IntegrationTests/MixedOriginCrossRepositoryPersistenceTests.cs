@@ -112,6 +112,7 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
     [InlineData("species.orc", null, null)]
     [InlineData("species.dwarf", null, "stone")]
     [InlineData("species.gnome", "ancestry.gnome.rock", "earth,stone")]
+    [InlineData("species.elf", "ancestry.elf.drow", null)]
     public async Task DirectOriginReviewReplaysRealNativeProfileAndSensesWithoutGrantingInheritance(
         string speciesId, string? ancestryId, string? expectedContact)
     {
@@ -143,7 +144,8 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
             {
                 var choice = Assert.Single(candidate.RequiredChoices!);
                 var option = candidate.Identity.IntrinsicSlotId == "spellcastingAbility"
-                    ? "intelligence" : "silent-image";
+                    ? ancestryId == "ancestry.elf.drow" ? "charisma" : "intelligence"
+                    : "silent-image";
                 choices.Add(new("selection:" + candidate.Id, candidate.Id,
                     Choices: [new(choice.Id, [option])]));
             }
@@ -228,6 +230,20 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
             MakeParentReader(true), native);
         var presentation = await sheet.GetAsync(parentId);
         Assert.Equal(CharacterPresentationAccessStatus.Ready, presentation.Status);
+        var darkvisionCard = presentation.View?.Mechanics?.Senses?
+            .SingleOrDefault(x => x.Key == "sense.darkvision");
+        if (speciesId == "species.dwarf")
+        {
+            Assert.Equal("60 ft", Assert.IsType<string>(darkvisionCard!.EffectiveValue));
+            Assert.Contains("species.dwarf", Assert.Single(darkvisionCard.SourceAttributions!).Detail);
+        }
+        else if (ancestryId == "ancestry.elf.drow")
+        {
+            Assert.Equal("120 ft; Sunlight Sensitivity in direct, unprotected sunlight",
+                Assert.IsType<string>(darkvisionCard!.EffectiveValue));
+            Assert.Contains("ancestry.elf.drow", Assert.Single(darkvisionCard.SourceAttributions!).Detail);
+        }
+        else Assert.Null(darkvisionCard);
         var card = presentation.View?.Mechanics?.Senses?
             .Where(x => x.Key.StartsWith("sense.tremorsense:", StringComparison.Ordinal)).ToArray() ?? [];
         if (expectedContact is null)
