@@ -108,8 +108,12 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
 
 #endif
 
-    [Fact]
-    public async Task IndividualParentInitialProfileComesFromRealNativeCoreButIsNotInheritable()
+    [Theory]
+    [InlineData("species.orc", null, null)]
+    [InlineData("species.dwarf", null, "stone")]
+    [InlineData("species.gnome", "ancestry.gnome.rock", "earth,stone")]
+    public async Task DirectOriginReviewReplaysRealNativeProfileAndSensesWithoutGrantingInheritance(
+        string speciesId, string? ancestryId, string? expectedContact)
     {
         await using var core = await RealCore.StartAsync();
         await using var database = await PostgresTestDatabase.CreateAsync();
@@ -118,14 +122,34 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
         var parentId = Guid.NewGuid();
         var fingerprint = core.App.Services.GetRequiredService<NativeCatalogStore>()
             .Snapshot!.Fingerprint;
-        const string directOrc = """
+        const string proposalId = "real-direct-parent";
+        var proposal = new NativeOriginProposal(proposalId, NativeOriginIntent.Direct,
+            new("rule.creature-origination", "biological"), [], [], [],
+            SelectedSpeciesId: speciesId, SelectedAncestryId: ancestryId);
+        Task<JsonNode> Evaluate(NativeOriginProposal draft) => native.PreviewNativeOriginAsync(
+            JsonSerializer.SerializeToElement(new
             {
-              "id":"real-parent-orc","intent":0,
-              "method":{"ruleId":"rule.creature-origination","methodId":"biological"},
-              "contributors":[],"candidates":[],"manifestations":[],
-              "selectedSpeciesId":"species.orc","selectedAncestryId":null
+                rulesetId = "first-party-001", fingerprint, proposal = draft
+            }, Wire), CancellationToken.None);
+        var preview = await Evaluate(proposal);
+        if (ancestryId is not null)
+        {
+            var candidates = preview["result"]!["evaluatedProposal"]!["candidates"]!
+                .Deserialize<NativeOriginCandidate[]>(Wire)!;
+            var choices = new List<NativeOriginManifestation>();
+            foreach (var candidate in candidates.Where(c =>
+                c.Identity.IntrinsicSlotId == "spellcastingAbility" ||
+                c.Identity.MechanicalDefinitionId == "trait.natural-trickster"))
+            {
+                var choice = Assert.Single(candidate.RequiredChoices!);
+                var option = candidate.Identity.IntrinsicSlotId == "spellcastingAbility"
+                    ? "intelligence" : "silent-image";
+                choices.Add(new("selection:" + candidate.Id, candidate.Id,
+                    Choices: [new(choice.Id, [option])]));
             }
-            """;
+            proposal = proposal with { Manifestations = choices };
+            preview = await Evaluate(proposal);
+        }
 
         await using var db = new CharacterSheetDbContext(database.CreateOptions());
         await db.Database.MigrateAsync();
@@ -133,18 +157,11 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
         await roots.GetOrCreateAsync(childId);
         await roots.GetOrCreateAsync(parentId);
         var savedDraft = await new PostgresCharacterOriginDraftStore(db).SaveAsync(
-            parentId, "first-party-001", fingerprint, directOrc, 0,
+            parentId, "first-party-001", fingerprint, JsonSerializer.Serialize(proposal, Wire), 0,
             DateTimeOffset.UtcNow);
         Assert.NotNull(savedDraft);
-        using var proposal = JsonDocument.Parse(directOrc);
-        var preview = await native.PreviewNativeOriginAsync(
-            JsonSerializer.SerializeToElement(new
-            {
-                rulesetId = "first-party-001",
-                fingerprint,
-                proposal = proposal.RootElement
-            }, Wire), CancellationToken.None);
-        Assert.Equal(4, preview["result"]?["status"]?.GetValue<int>());
+        Assert.True(preview["result"]?["status"]?.GetValue<int>() == 4,
+            preview["result"]?["issues"]?.ToJsonString());
         Assert.Empty(preview["result"]?["issues"]?.AsArray() ??
             throw new InvalidOperationException("No real Core issues array."));
         var profileJson = preview["result"]?["profile"]?.ToJsonString() ??
@@ -152,7 +169,7 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
         var origins = new PostgresCharacterAuthorizedOriginStore(db);
         var stored = await origins.CommitVerifiedAsync(new(
             parentId, "first-party-001", fingerprint, profileJson,
-            0, savedDraft.Revision, "construction:real-parent-orc",
+            0, savedDraft.Revision, "construction:" + proposalId,
             "rule.creature-origination", "biological",
             "first-party", "native-catalog:" + fingerprint,
             DateTimeOffset.UtcNow));
@@ -183,10 +200,45 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
             verified.VerifiedInitialProfile!.Value));
         var underlying = verified.VerifiedInitialProfile.Value
             .GetProperty("underlying");
-        Assert.Equal("species.orc", underlying.GetProperty("speciesId").GetString());
+        Assert.Equal(speciesId, underlying.GetProperty("speciesId").GetString());
         Assert.True(underlying.GetProperty("inherentGrants").GetArrayLength() > 0);
         Assert.True(JsonElement.DeepEquals(underlying,
             verified.VerifiedInitialProfile.Value.GetProperty("current")));
+
+        var tremorsense = VerifiedOriginTremorsenseReader.Read(
+            verified.EvaluatedTremorsense, profileJson);
+        if (expectedContact is null)
+            Assert.Null(tremorsense);
+        else
+        {
+            var sense = Assert.Single(tremorsense!);
+            Assert.Equal(60, sense.RangeFeet);
+            Assert.Equal(10, sense.DurationMinutes);
+            Assert.Equal("bonus-action", sense.Activation);
+            Assert.Equal(expectedContact.Split(','), sense.ContactMaterials);
+            Assert.Equal(ancestryId ?? speciesId, sense.SourceId);
+        }
+
+        var ownSite = new OwnerScopedParentAccess(childId, parentId, allowParent: true);
+        var buildStore = new PostgresCharacterBuildStore(db);
+        var sheet = new CharacterPresentationService(
+            new CharacterBuildService(ownSite, buildStore, TimeProvider.System),
+            new CharacterStateService(ownSite, new PostgresCharacterStateStore(db), TimeProvider.System),
+            new CharacterOriginStateService(ownSite, buildStore, origins),
+            MakeParentReader(true), native);
+        var presentation = await sheet.GetAsync(parentId);
+        Assert.Equal(CharacterPresentationAccessStatus.Ready, presentation.Status);
+        var card = presentation.View?.Mechanics?.Senses?
+            .Where(x => x.Key.StartsWith("sense.tremorsense:", StringComparison.Ordinal)).ToArray() ?? [];
+        if (expectedContact is null)
+            Assert.Empty(card);
+        else
+        {
+            var senseItem = Assert.Single(card);
+            Assert.Contains("60 ft for 10 min", Assert.IsType<string>(senseItem.EffectiveValue));
+            Assert.Contains(expectedContact.Replace(",", " or ", StringComparison.Ordinal),
+                Assert.IsType<string>(senseItem.EffectiveValue));
+        }
 
         // This verified request-local material is never a public parent
         // profile download, mixed contributor, or inheritance ruling.
@@ -194,7 +246,8 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
         Assert.DoesNotContain("VerifiedInitialProfile", serialized);
         Assert.DoesNotContain("underlying", serialized);
         Assert.DoesNotContain("inherentGrants", serialized);
-        Assert.DoesNotContain("species.orc", serialized);
+        Assert.DoesNotContain(speciesId, serialized);
+        Assert.DoesNotContain("EvaluatedTremorsense", serialized);
     }
 
     [Fact]
