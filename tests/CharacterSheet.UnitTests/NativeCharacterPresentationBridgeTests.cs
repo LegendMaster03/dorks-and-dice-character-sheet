@@ -8,7 +8,7 @@ namespace CharacterSheet.UnitTests;
 public sealed class NativeCharacterPresentationBridgeTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-10-30T00:00:00Z");
-    private static readonly string Fingerprint = new('a', 64);
+    private const string Fingerprint = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
     [Fact]
     public async Task EmptyBuildIsUnconfiguredWithoutAnyCoreRequest()
@@ -308,6 +308,32 @@ public sealed class NativeCharacterPresentationBridgeTests
         Assert.Null(result.Mechanics.Senses);
         Assert.Equal(2, Assert.Single(result.Mechanics.Training!).EffectiveValue);
         Assert.Contains("revision", result.Message!, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(1, Fingerprint, true)]
+    [InlineData(2, Fingerprint, false)]
+    [InlineData(1, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", false)]
+    public async Task OriginTremorsenseKeepsItsOwnActivationAndSurface(int revision, string fingerprint, bool visible)
+    {
+        var result = await NativeCharacterPresentationBridge.ProjectAsync(
+            new FixtureGateway(), Build(new CharacterAdvancementEntryView(
+                Guid.NewGuid(), 0, "class", "class.warlock", null, Now, Now, 1)),
+            null, CancellationToken.None,
+            hasCommittedOrigin: true,
+            originProjection: new VerifiedOriginProjectionContext(
+                "first-party-001", fingerprint, new("humanoid", "medium", 25),
+                CommittedRevision: 1,
+                Tremorsense: [new("grant:tremor", "species.dwarf", "/traits/0",
+                    60, "bonus-action", ["stone"], 10)]),
+            committedOriginRevision: revision);
+
+        if (!visible) { Assert.Null(result.Mechanics!.Senses); return; }
+        var sense = Assert.Single(result.Mechanics!.Senses!);
+        Assert.Equal("Tremorsense", sense.Label);
+        Assert.Contains("60 ft for 10 min", Assert.IsType<string>(sense.EffectiveValue));
+        Assert.Contains("Bonus Action while touching stone", Assert.IsType<string>(sense.EffectiveValue));
+        Assert.Equal("species.dwarf/traits/0", Assert.Single(sense.SourceAttributions!).Detail);
     }
 
     [Theory]

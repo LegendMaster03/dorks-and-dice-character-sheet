@@ -54,6 +54,60 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
         }
         """;
 
+#if FUNCTIONAL_B_ESTABLISHMENT
+    [Fact]
+    public async Task FunctionalB_CommittedBiologicalPresentationReplaysExactNativeTremorsense()
+    {
+        await using var core = await RealCore.StartAsync();
+        var native = new HttpNativeGateway(core.Client);
+        var characterId = Guid.NewGuid();
+        var catalog = core.App.Services.GetRequiredService<NativeCatalogStore>().Snapshot!;
+        var draft = new NativeOriginProposal("sheet-native-tremorsense", NativeOriginIntent.Mixed,
+            new("rule.creature-origination", "biological"),
+            [new("dwarf", new(NativeOriginInputKind.BiologicalParent),
+                new(NativeOriginSourceKind.Native, "species.dwarf")),
+             new("human", new(NativeOriginInputKind.BiologicalParent),
+                new(NativeOriginSourceKind.Native, "species.human"))], [], []);
+        Task<JsonNode> Evaluate(NativeOriginProposal proposal) =>
+            native.PreviewVerifiedBiologicalOriginAsync(JsonSerializer.SerializeToElement(new
+            {
+                characterId, rulesetId = catalog.RulesetId, fingerprint = catalog.Fingerprint, proposal
+            }, Wire), CancellationToken.None);
+        var discovery = await Evaluate(draft);
+        var candidates = discovery["result"]!["evaluatedProposal"]!["candidates"]!
+            .Deserialize<NativeOriginCandidate[]>(Wire)!;
+        var foundation = candidates.Where(x => x.ContributorId == "dwarf" &&
+            x.Identity.IntrinsicSlotId is "creatureType" or "size" or "walkingSpeedFeet").ToArray();
+        Assert.Equal(3, foundation.Length);
+        var tremor = Assert.Single(candidates, x => x.ContributorId == "dwarf" &&
+            x.Identity.MechanicalDefinitionId == "trait.stonebound-tremorsense");
+        var selected = draft with
+        {
+            Manifestations = [..foundation.Select((x, i) =>
+                new NativeOriginManifestation("foundation-" + i, x.Id, SelectedValue: x.OfferedValue)),
+                new("stonebound-sense", tremor.Id)],
+            BiologicalTransmission = new(foundation.Append(tremor).Select(x => x.Id).ToArray())
+        };
+        var verified = await Evaluate(selected);
+        Assert.Equal((int)NativeOriginConstructionStatus.Authorized, verified["result"]!["status"]!.GetValue<int>());
+        var stored = verified["result"]!["profile"]!.ToJsonString();
+        var proposal = JsonSerializer.SerializeToElement(selected, Wire);
+
+        var replay = await CharacterPresentationService.ReevaluateCommittedBiologicalAsync(native,
+            characterId, catalog.RulesetId, 1, stored, proposal, CancellationToken.None);
+        var sense = Assert.Single(replay!.Tremorsense!);
+        Assert.Equal(60, sense.RangeFeet);
+        Assert.Equal("stone", Assert.Single(sense.ContactMaterials));
+        Assert.Equal("bonus-action", sense.Activation);
+
+        var altered = JsonNode.Parse(stored)!;
+        altered["current"]!["inherentGrants"] = new JsonArray();
+        Assert.Null(await CharacterPresentationService.ReevaluateCommittedBiologicalAsync(native,
+            characterId, catalog.RulesetId, 1, altered.ToJsonString(), proposal, CancellationToken.None));
+    }
+
+#endif
+
     [Fact]
     public async Task IndividualParentInitialProfileComesFromRealNativeCoreButIsNotInheritable()
     {

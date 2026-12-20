@@ -31,7 +31,8 @@ public sealed record VerifiedOriginProjectionContext(
     VerifiedOriginNumericCoverage? NumericCoverage = null,
     IReadOnlyList<VerifiedOriginSkillProficiency>? SkillProficiencies = null,
     IReadOnlyList<VerifiedOriginSkillModifier>? SkillModifiers = null,
-    VerifiedOriginHitPointContribution? HitPointContribution = null)
+    VerifiedOriginHitPointContribution? HitPointContribution = null,
+    IReadOnlyList<VerifiedOriginTremorsense>? Tremorsense = null)
 {
     // Invoked only after the existing establishment verifier has matched the
     // complete authorized profile against its exact saved draft. Revision 1
@@ -53,7 +54,8 @@ public sealed record VerifiedOriginProjectionContext(
             VerifiedOriginHitPointContribution.CheckCoverage(
                 VerifiedOriginNumericCoverage.Read(Field("primaryProjectionCoverage")), hp, contribution),
             VerifiedOriginSkillProficiency.Read(Field("skillProficiencies")),
-            VerifiedOriginSkillModifier.Read(Field("passiveEntitlements")), contribution);
+            VerifiedOriginSkillModifier.Read(Field("passiveEntitlements")), contribution,
+            construct ? null : VerifiedOriginTremorsenseReader.Read(Field("tremorsense"), profile));
     }
 }
 
