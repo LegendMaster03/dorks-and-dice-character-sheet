@@ -427,6 +427,9 @@ public static class CharacterOriginDraftEndpoints
                 Error(409, "origin_already_committed"),
             CharacterOriginDraftStatus.InvalidRequest =>
                 Error(400, "invalid_origin_draft"),
+            CharacterOriginDraftStatus.SavedParentUnavailable =>
+                Results.Json(new { error = "saved_parent_unavailable", message =
+                    "Choose a different saved character. The selected parent’s initial direct Biological Origin could not be verified." }, statusCode: 422),
             _ => Error(503, "origin_preview_unavailable")
         };
 

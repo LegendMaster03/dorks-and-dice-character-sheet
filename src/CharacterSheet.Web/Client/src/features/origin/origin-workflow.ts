@@ -143,6 +143,12 @@ export function createOriginWorkflow(
                             throw new Error("The saved Construct draft requires review against updated native rules.");
                         constructPreview = await evaluateConstructDraft(environment, catalog, construct);
                     } else {
+                        const savedParents = draft.draft.proposal.contributors.some(c => c !== null &&
+                            typeof c === "object" && "source" in c && c.source !== null &&
+                            typeof c.source === "object" && "kind" in c.source &&
+                            (c.source.kind === 1 || c.source.kind === "ManifestedProfile"));
+                        if (savedParents)
+                            throw new Error("The saved parent could not be reverified. Remove that parent or reload after checking its Origin.");
                         preview = await previewOriginProposal(environment,
                             draft.draft.rulesetId, draft.draft.fingerprint,
                             draft.draft.proposal);

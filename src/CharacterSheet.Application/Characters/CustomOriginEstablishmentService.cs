@@ -15,7 +15,7 @@ namespace CharacterSheet.Application.Characters;
 public sealed class CustomOriginEstablishmentService(
     ISiteCharacterAccessGateway site, ICharacterBuildStore builds,
     ICharacterOriginDraftStore drafts, ICharacterAuthorizedOriginStore origins,
-    INativeRulesCoreGateway core, TimeProvider clock)
+    INativeRulesCoreGateway core, TimeProvider clock, SameOwnerBiologicalDonorService? donors = null)
 {
     public sealed record Result(CharacterEstablishmentStatus Status,
         long? OriginRevision = null, IReadOnlyList<string>? Issues = null);
@@ -136,6 +136,7 @@ public sealed class CustomOriginEstablishmentService(
             Text(method, "ruleId") != "rule.creature-origination")
             return Block("unsupported-custom-origin");
         JsonNode response;
+        SameOwnerBiologicalPlan? donorPlan = null;
         var construct = methodId == "construct-assembly";
         try
         {
@@ -163,8 +164,14 @@ public sealed class CustomOriginEstablishmentService(
                     return Block("invalid-biological-proposal");
                 if (contributors.EnumerateArray().Any(c =>
                     !EnumIs(Property(Property(c, "source"), "kind"), "Native", 0)))
-                    return Block("verified-parent-authority-required");
-                response = await core.PreviewVerifiedBiologicalOriginAsync(JsonSerializer.SerializeToElement(new
+                {
+                    if (donors is null || !SameOwnerBiologicalDonorService.UsesSavedParents(proposal) ||
+                        (donorPlan = await donors.ResolveAsync(id, request.RulesetId,
+                            request.Fingerprint, proposal, ct)) is null)
+                        return Block("verified-parent-authority-required");
+                }
+                response = await core.PreviewVerifiedBiologicalOriginAsync(donorPlan?.Request(
+                    id, request.RulesetId, request.Fingerprint) ?? JsonSerializer.SerializeToElement(new
                 {
                     characterId = id, rulesetId = draft.RulesetId, fingerprint = draft.Fingerprint,
                     proposal
@@ -218,7 +225,7 @@ public sealed class CustomOriginEstablishmentService(
             var allowed = Number(allocation, "allowance");
             if (!Guid.TryParse(Text(envelope, "characterId"), out var target) || target != id ||
                 Property(envelope, "committed").ValueKind != JsonValueKind.False ||
-                !Empty(Property(envelope, "parentRevisions")) ||
+                !SameOwnerBiologicalDonorService.MatchesParentRevisions(envelope, donorPlan?.NativeProposal ?? proposal) ||
                 Text(allocation, "status") != "within-allowance" ||
                 load is null or < 0 || allowed is null || load > allowed)
                 return Block("biological-allocation-or-authority-unresolved");
@@ -254,6 +261,9 @@ public sealed class CustomOriginEstablishmentService(
         {
             version = 1, methodId, sourceDraftRevision = draft.Revision,
             request, proposal, nativeResult = result,
+            replayProposal = donorPlan?.NativeProposal,
+            directDonorRecipes = donorPlan?.Recipes,
+            donorSources = donorPlan?.Witnesses.Select(w => new { w.ParentId, w.OriginRevision }).ToArray(),
             // These are calculated by Core at establishment, not supplied by the player.
             intrinsics = OptionalProperty(envelope, "intrinsics"),
             vision = OptionalProperty(envelope, "vision"),
@@ -273,12 +283,15 @@ public sealed class CustomOriginEstablishmentService(
         if (fresh.Status != SiteCharacterAccessStatus.Authorized ||
             fresh.Character?.CharacterId != id || !fresh.Character.AllowsOrdinaryEditingByLifecycle)
             return new(CharacterEstablishmentStatus.Conflict);
+        if (donorPlan is not null && !await donors!.ParentsStillOwnedAsync(donorPlan, ct))
+            return new(CharacterEstablishmentStatus.Conflict);
         return new(CharacterEstablishmentStatus.Applied, new VerifiedOriginPersistenceCommand(
             id, request.RulesetId, request.Fingerprint, profile.GetRawText(), 0, draft.Revision,
             "construction:" + proposalId, "rule.creature-origination", methodId!,
             "first-party", "native-creation:" + request.RequestId.ToString("D") + ":" + request.Fingerprint,
             clock.GetUtcNow(), ExpectedCharacterRevision: request.ExpectedCharacterRevision,
-            ConstructionEvidenceJson: constructionEvidence, RequireCreationCandidate: true),
+            ConstructionEvidenceJson: constructionEvidence, RequireCreationCandidate: true,
+            ParentWitnesses: donorPlan?.Witnesses, ExpectedDraftProposalJson: donorPlan is null ? null : draft.ProposalJson),
             PlannedProjection: VerifiedOriginProjectionContext.ReadPlanned(envelope, request.RulesetId,
                 request.Fingerprint, profile.GetRawText(), construct));
     }

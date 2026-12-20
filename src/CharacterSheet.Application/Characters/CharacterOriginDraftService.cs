@@ -11,7 +11,7 @@ public enum CharacterOriginDraftStatus
 {
     Ready, NotFoundOrNotOwned, Unauthenticated, ProjectionUnavailable,
     SheetNotInitialized, ArchivedReadOnly, InvalidRequest, RevisionConflict,
-    OriginAlreadyCommitted, RulesCoreUnavailable
+    OriginAlreadyCommitted, RulesCoreUnavailable, SavedParentUnavailable
 }
 
 public sealed record CharacterOriginDraftView(
@@ -34,7 +34,7 @@ public sealed class CharacterOriginDraftService(
     ICharacterOriginDraftStore draftStore,
     ICharacterAuthorizedOriginStore authorizedOrigins,
     INativeRulesCoreGateway rulesCore,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider, SameOwnerBiologicalDonorService? sameOwnerDonors = null)
 {
     public async Task<CharacterOriginDraftResult> GetAsync(Guid characterId,
         CancellationToken cancellationToken = default)
@@ -48,8 +48,24 @@ public sealed class CharacterOriginDraftService(
         if (await buildStore.GetAsync(characterId, cancellationToken) is null)
             return new(CharacterOriginDraftStatus.SheetNotInitialized);
         var draft = await draftStore.GetAsync(characterId, cancellationToken);
+        JsonNode? preview = null;
+        if (draft?.Fingerprint is { } fingerprint && sameOwnerDonors is not null &&
+            await authorizedOrigins.GetAsync(characterId, cancellationToken) is null)
+        {
+            using var input = JsonDocument.Parse(draft.ProposalJson);
+            if (SameOwnerBiologicalDonorService.UsesSavedParents(input.RootElement))
+                try
+                {
+                    var plan = await sameOwnerDonors.ResolveAsync(characterId, draft.RulesetId,
+                        fingerprint, input.RootElement, cancellationToken);
+                    if (plan is not null)
+                        preview = await rulesCore.PreviewVerifiedBiologicalOriginAsync(
+                            plan.Request(characterId, draft.RulesetId, fingerprint), cancellationToken);
+                }
+                catch (RulesCoreGatewayException) { /* Preserve an editable saved draft. */ }
+        }
         return new(CharacterOriginDraftStatus.Ready,
-            draft is null ? null : ToView(draft));
+            draft is null ? null : ToView(draft), preview);
     }
 
     public async Task<CharacterOriginDraftResult> SaveAsync(
@@ -133,6 +149,15 @@ public sealed class CharacterOriginDraftService(
                         rulesetId = validRuleset, fingerprint = validFingerprint,
                         proposal = nativeProposal, assembly
                     }), cancellationToken);
+            }
+            else if (SameOwnerBiologicalDonorService.UsesSavedParents(proposal))
+            {
+                if (validFingerprint is null || sameOwnerDonors is null ||
+                    await sameOwnerDonors.ResolveAsync(characterId, validRuleset, validFingerprint,
+                        proposal, cancellationToken) is not { } plan)
+                    return new(CharacterOriginDraftStatus.SavedParentUnavailable);
+                preview = await rulesCore.PreviewVerifiedBiologicalOriginAsync(
+                    plan.Request(characterId, validRuleset, validFingerprint), cancellationToken);
             }
             else
             {

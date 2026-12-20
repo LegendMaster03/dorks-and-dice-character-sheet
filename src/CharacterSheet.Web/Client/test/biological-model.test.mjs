@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { newBiologicalProposal, addNativeContributor, evaluateBiological,
+import { newBiologicalProposal, addNativeContributor, addSavedContributor, evaluateBiological,
     setInherited, setExpression, setFiniteChoice, removeContributor, allocationView,
     composableOffers, setComposition, clearComposition, supportsBiologicalDraft,
     setInheritedInteraction, removeInheritedInteraction, groupAllocationCharges }
@@ -173,4 +173,23 @@ test("recombined source instances display one native shared charge rather than o
     assert.deepEqual(groupAllocationCharges(e, group), [{load:3, shared:true}]);
     assert.equal(e.allocation.used, "3");
     assert.deepEqual(groupAllocationCharges({...e,current:false},group), []);
+});
+
+test("saved parent is a revisioned reference, not grants, and stale choices can be reset", () => {
+    const id = "50a85001-abe7-4777-8811-bbbbbbee1111";
+    const draft = addSavedContributor(newBiologicalProposal("child"), "saved", id);
+    assert.deepEqual(draft.contributors[0], {
+        id: "saved", role: { kind: 0 }, source: { kind: 1, id, version: "1" }
+    });
+    assert.ok(supportsBiologicalDraft(draft));
+    assert.throws(() => addSavedContributor(draft, "another", id));
+    assert.ok(!supportsBiologicalDraft({ ...draft, contributors: [{
+        ...draft.contributors[0], manifestedProfile: { inherentGrants: [] }
+    }] }));
+    const stale = { ...draft, biologicalTransmission: { candidateIds: ["old"] },
+        manifestations: [{ id: "selected", candidateId: "old" }] };
+    const removed = removeContributor(stale, evaluateBiological(stale, null, false), "saved");
+    assert.equal(removed.proposal.contributors.length, 0);
+    assert.equal(removed.proposal.manifestations.length, 0);
+    assert.deepEqual(removed.change.reconsider, ["All inheritance and expression selections must be chosen again."]);
 });

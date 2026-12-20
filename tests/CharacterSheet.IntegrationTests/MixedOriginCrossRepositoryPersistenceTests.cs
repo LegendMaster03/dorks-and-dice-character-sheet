@@ -1492,6 +1492,120 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
     }
 
     [Fact]
+    public async Task SameOwnerSavedParentOffersCommitAndReplayWithoutLiveParent()
+    {
+        await using var core = await RealCore.StartAsync();
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var catalog = core.App.Services.GetRequiredService<NativeCatalogStore>().Snapshot!;
+        var native = new HttpNativeGateway(core.Client);
+        var childId = Guid.NewGuid();
+        var parentId = Guid.NewGuid();
+        await using var db = new CharacterSheetDbContext(database.CreateOptions());
+        await db.Database.MigrateAsync();
+        var roots = new PostgresCharacterSheetStore(db);
+        await roots.GetOrCreateAsync(childId);
+        await roots.GetOrCreateAsync(parentId);
+        var drafts = new PostgresCharacterOriginDraftStore(db);
+        var builds = new PostgresCharacterBuildStore(db);
+        var origins = new PostgresCharacterAuthorizedOriginStore(db);
+        var now = DateTimeOffset.UtcNow;
+        var parent = new NativeOriginProposal("same-owner-dwarf", NativeOriginIntent.Direct,
+            new("rule.creature-origination", "biological"), [], [], [],
+            SelectedSpeciesId: "species.dwarf", SelectedAncestryId: "ancestry.dwarf.hill");
+        var recipe = JsonSerializer.SerializeToElement(parent, Wire);
+        await drafts.SaveAsync(parentId, catalog.RulesetId, catalog.Fingerprint, recipe.GetRawText(), 0, now);
+        var evaluated = await native.PreviewNativeOriginAsync(JsonSerializer.SerializeToElement(new
+        {
+            rulesetId = catalog.RulesetId, fingerprint = catalog.Fingerprint, proposal = recipe
+        }, Wire), default);
+        var parentProfile = evaluated["result"]!["profile"]!.ToJsonString();
+        Assert.Equal(AuthorizedOriginStoreStatus.Applied, (await origins.CommitVerifiedAsync(new(
+            parentId, catalog.RulesetId, catalog.Fingerprint, parentProfile, 0, 1,
+            "construction:same-owner-dwarf", "rule.creature-origination", "biological",
+            "first-party", "native-catalog:" + catalog.Fingerprint, now))).Status);
+
+        SameOwnerBiologicalDonorService Donors(ISiteCharacterAccessGateway access) =>
+            new(new CharacterOriginParentNativeReviewService(
+                new CharacterOriginParentSnapshotService(access, builds, origins), origins, drafts, native), access);
+        CharacterOriginDraftService DraftService(ISiteCharacterAccessGateway access) =>
+            new(access, builds, drafts, origins, native, TimeProvider.System, Donors(access));
+        var own = new OwnerScopedParentAccess(childId, parentId, true);
+        var unowned = new OwnerScopedParentAccess(childId, parentId, false);
+        var proposal = new NativeOriginProposal("same-owner-descendant", NativeOriginIntent.Mixed,
+            new("rule.creature-origination", "biological"),
+            [new("saved-dwarf", new(NativeOriginInputKind.BiologicalParent),
+                new(NativeOriginSourceKind.ManifestedProfile, parentId.ToString("D"), "1")),
+             new("catalog-human", new(NativeOriginInputKind.BiologicalParent),
+                new(NativeOriginSourceKind.Native, "species.human"))], [], [],
+            BiologicalTransmission: new([]));
+        JsonElement Input(NativeOriginProposal input) => JsonSerializer.SerializeToElement(input, Wire);
+        Task<CharacterOriginDraftResult> Save(ISiteCharacterAccessGateway access, NativeOriginProposal input, long rev) =>
+            DraftService(access).SaveAsync(childId, catalog.RulesetId, catalog.Fingerprint, Input(input), rev);
+        Assert.NotEqual(CharacterOriginDraftStatus.Ready, (await Save(unowned, proposal, 0)).Status);
+        Assert.Null(await drafts.GetAsync(childId));
+        var saved = await Save(own, proposal, 0);
+        Assert.Equal(CharacterOriginDraftStatus.Ready, saved.Status);
+        var projected = saved.Preview!["result"]!.Deserialize<NativeOriginConstructionResult>(Wire)!;
+        Assert.NotNull(projected.BiologicalCombination);
+        Assert.Null(projected.EvaluatedProposal.Contributors[0].ManifestedProfile);
+        var parentCandidate = Assert.Single(projected.EvaluatedProposal.Candidates,
+            c => c.ContributorId == "saved-dwarf" && c.Identity.MechanicalDefinitionId == "trait.stonebound-tremorsense");
+        Assert.Equal(NativeOriginEligibility.Eligible, parentCandidate.SelectionBasis.Eligibility);
+
+        var foundation = projected.EvaluatedProposal.Candidates.Where(c => c.ContributorId == "saved-dwarf" &&
+            c.Identity.IntrinsicSlotId is "creatureType" or "size" or "walkingSpeedFeet").ToArray();
+        Assert.Equal(3, foundation.Length);
+        var selected = foundation.Append(parentCandidate).ToArray();
+        proposal = proposal with
+        {
+            BiologicalTransmission = new(selected.Select(c => c.Id).ToArray()),
+            Manifestations = selected.Select((c, i) => new NativeOriginManifestation("selected-" + i, c.Id,
+                SelectedValue: c.Identity.Kind == NativeOriginCharacteristicKind.Intrinsic ? c.OfferedValue : null)).ToArray()
+        };
+        saved = await Save(own, proposal, 1);
+        Assert.Equal(CharacterOriginDraftStatus.Ready, saved.Status);
+        await using var sheet = await MixedOriginEndpointHost.StartAsync(database.ConnectionString, native, own);
+        var draftRoute = $"/api/characters/{childId}/origin/draft";
+        var reviewed = await sheet.Client.GetFromJsonAsync<JsonObject>(draftRoute);
+        Assert.True(reviewed!["preview"]!["result"]!["status"]!.GetValue<int>() == 4,
+            reviewed["preview"]!["result"]!["issues"]!.ToJsonString());
+        var request = new CharacterEstablishmentRequest(Guid.NewGuid(), (await builds.GetAsync(childId))!.MutationRevision,
+            0, 2, catalog.RulesetId, catalog.Fingerprint);
+        var establishment = new CustomOriginEstablishmentService(own, builds, drafts, origins, native,
+            TimeProvider.System, Donors(own));
+        var checkedPlan = await establishment.VerifyAsync(childId, request);
+        Assert.True(checkedPlan.Command is not null, string.Join("; ", checkedPlan.Issues ?? []));
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""UPDATE character_authorized_origins SET "UpdatedAt" = "UpdatedAt" + interval '1 day' WHERE "CharacterId" = {parentId}""");
+        Assert.Equal(AuthorizedOriginStoreStatus.ParentOriginChanged,
+            (await origins.CommitVerifiedAsync(checkedPlan.Command!)).Status);
+        Assert.Null(await origins.GetAsync(childId));
+        Assert.Empty(await origins.GetEventsAsync(childId));
+
+        using var result = await sheet.Client.PostAsJsonAsync(
+            $"/api/characters/{childId}/origin/establish-custom-draft", new
+            {
+                request.RequestId, request.ExpectedDraftRevision, request.RulesetId, request.Fingerprint
+            });
+        var applied = await result.Content.ReadFromJsonAsync<JsonObject>();
+        Assert.True(result.IsSuccessStatusCode, applied?.ToJsonString());
+        Assert.Equal("Applied", applied!["status"]!.GetValue<string>());
+        // Changing the private parent after the successful transaction must
+        // not modify the child's verified projection after a fresh load.
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""UPDATE character_authorized_origins SET "Revision" = 2 WHERE "CharacterId" = {parentId}""");
+        await using var reopened = new CharacterSheetDbContext(database.CreateOptions());
+        var child = (await new PostgresCharacterAuthorizedOriginStore(reopened).GetAsync(childId))!;
+        using var evidence = JsonDocument.Parse(child.ConstructionEvidenceJson!);
+        var stored = evidence.RootElement;
+        var replay = await CharacterPresentationService.ReevaluateCommittedBiologicalAsync(
+            native, childId, child.RulesetId, child.Revision, child.ProfileJson,
+            Input(proposal), default, stored.GetProperty("replayProposal"), stored.GetProperty("directDonorRecipes"));
+        Assert.NotNull(replay);
+        Assert.NotNull(replay.Tremorsense);
+    }
+
+    [Fact]
     public async Task FunctionalB_RealRedBronzeRecombinationCommitsExactProfileAndAllocation()
     {
         await using var core = await RealCore.StartAsync();
@@ -2034,7 +2148,7 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
         public RecordingOriginLogger Logger { get; } = logger;
 
         public static async Task<MixedOriginEndpointHost> StartAsync(
-            string connectionString, INativeRulesCoreGateway native)
+            string connectionString, INativeRulesCoreGateway native, ISiteCharacterAccessGateway? owner = null)
         {
             var builder = WebApplication.CreateBuilder();
             builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -2065,8 +2179,19 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
             builder.Services.AddScoped<CharacterOriginParentNativeReviewService>();
             builder.Services.AddScoped<CharacterOriginParentSourceAlignmentService>();
             builder.Services.AddScoped<CharacterOriginMixedActivationService>();
+            if (owner is not null)
+            {
+                builder.Services.AddSingleton(owner);
+                builder.Services.AddScoped<SameOwnerBiologicalDonorService>();
+                builder.Services.AddScoped<CustomOriginEstablishmentService>();
+            }
             var app = builder.Build();
-            app.MapDeferredMixedOriginPrototypeEndpoints();
+            if (owner is null) app.MapDeferredMixedOriginPrototypeEndpoints();
+            else
+            {
+                app.MapCharacterOriginDraftEndpoints();
+                app.MapCustomOriginEstablishmentEndpoints();
+            }
             await app.StartAsync();
             var server = app.Services.GetRequiredService<IServer>();
             var url = server.Features.Get<IServerAddressesFeature>()!.Addresses.Single();

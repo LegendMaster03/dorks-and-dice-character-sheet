@@ -5,8 +5,8 @@ import { createButton, createElement, createSectionCard } from "../../../ui/comp
 import { renderChoice, renderDecisionNavigation, renderDependencyReview,
     renderDraftStatus, renderFacts, renderValidation, renderWorkspace } from "../../guided/components.js";
 import { isCurrentEvaluation, type EditorContext, type MethodEditor, type NativePreset } from "../../guided/contracts.js";
-import type { NativeOriginDraftProposal } from "../origin-api.js";
-import { addNativeContributor, biologicalReference, evaluateBiological, nativeContributorAllowed,
+import type { NativeOriginDraftProposal, OwnerOriginParentOption } from "../origin-api.js";
+import { addNativeContributor, addSavedContributor, biologicalReference, evaluateBiological, nativeContributorAllowed,
     newBiologicalProposal, record, removeContributor, setExpression, setFiniteChoice, setInherited,
     composableOffers, setComposition, clearComposition, setInheritedInteraction, removeInheritedInteraction, groupAllocationCharges,
     supportsBiologicalDraft, type BiologicalEvaluation, type BiologicalProposal, type Offer, type CharacteristicGroup } from "./model.js";
@@ -15,6 +15,9 @@ export interface BiologicalEditorContext extends EditorContext<NativeOriginDraft
     /** The preview result must contain the complete native preview envelope,
      * including top-level allocation, rather than only its construction result. */
     readonly presets: readonly NativePreset[];
+    readonly savedParentOptions?: readonly OwnerOriginParentOption[];
+    readonly savedParentStatus?: string;
+    readonly loadSavedParents?: () => void;
     readonly sourceLabel?: (id: string) => string | undefined;
     readonly characteristicLabel?: (id: string) => string | undefined;
     readonly characteristicDescription?: (id: string) => string | undefined;
@@ -51,7 +54,10 @@ function contributorLabel(context: BiologicalEditorContext, proposal: Biological
     const index = proposal.contributors.indexOf(contributor);
     const id = record(contributor) && record(contributor.source) && typeof contributor.source.id === "string" ?
         contributor.source.id : offer.sourceId;
-    return "Contributor " + (index + 1) + " — " + sourceName(context, id);
+    const fromSaved = record(contributor) && record(contributor.source) &&
+        (contributor.source.kind === 1 || contributor.source.kind === "ManifestedProfile");
+    return "Contributor " + (index + 1) + " — " +
+        (fromSaved ? context.sourceLabel?.(id) ?? "Saved character" : sourceName(context, id));
 }
 function renderContributors(context: BiologicalEditorContext, proposal: BiologicalProposal,
     evaluation: BiologicalEvaluation, locked: boolean, save: (p: BiologicalProposal) => void): HTMLElement {
@@ -106,10 +112,12 @@ function renderContributors(context: BiologicalEditorContext, proposal: Biologic
             typeof contributor.source.id !== "string") continue;
         const id = contributor.id;
         const native = contributor.source.kind === 0 || contributor.source.kind === "Native";
+        const sourceId = contributor.source.id;
         const card = createElement("article", "dd-build-choice");
         card.append(createElement("h3", undefined, "Contributor " + (index + 1)),
-            createElement("p", undefined, native ? sourceName(context, contributor.source.id) : "Existing character reference"),
-            createElement("p", undefined, native ? "Native catalog exemplar" : "Host verification required"));
+            createElement("p", undefined, native ? sourceName(context, sourceId) :
+                (context.savedParentOptions?.find(p => p.id === sourceId)?.name ?? "Saved character")),
+            createElement("p", undefined, native ? "Native catalog exemplar" : "Verified from the saved initial Origin when reviewed"));
         const offers = evaluation.groups.flatMap(g => g.offers).filter(o => o.contributorId === id);
         if (evaluation.current) card.append(createElement("p", undefined, offers.length + " eligible hereditary offers"));
         function change(replacement: NativePreset | undefined): void {
@@ -118,7 +126,7 @@ function renderContributors(context: BiologicalEditorContext, proposal: Biologic
             review.replaceChildren(renderDependencyReview(result.change,
                 () => save(next), () => review.replaceChildren(), locked));
         }
-        card.append(createButton("Remove contributor", buttonClass, () => change(undefined), locked || (!evaluation.current && (proposal.biologicalTransmission.candidateIds.length > 0 || proposal.manifestations.length > 0)) || !native),
+        card.append(createButton("Remove contributor", buttonClass, () => change(undefined), locked || (native && !evaluation.current && (proposal.biologicalTransmission.candidateIds.length > 0 || proposal.manifestations.length > 0))),
             createButton("Replace with selected source below", buttonClass, () => {
                 const replacement = selectedPreset();
                 if (replacement) change(replacement);
@@ -129,7 +137,35 @@ function renderContributors(context: BiologicalEditorContext, proposal: Biologic
         const selected = selectedPreset();
         if (selected) save(addNativeContributor(proposal, "source-" + crypto.randomUUID(), selected));
     }, locked), review);
-    section.append(createElement("p", undefined, "Verified existing-character contributors require the host relationship and profile verification provider. Ownership inspection alone does not authorize inheritance."));
+    if (context.loadSavedParents) {
+        const owned = createElement("div", "dd-build-choice");
+        owned.append(createElement("h3", undefined, "Use a saved character"),
+            createElement("p", undefined, "Choose another character you own with a saved direct Biological Origin. Only its original inherited traits are available. Later edits to that character will not change this Origin once applied."),
+            createButton("Load my characters", buttonClass, context.loadSavedParents, locked));
+        if (context.savedParentStatus) owned.append(createElement("p", undefined, context.savedParentStatus));
+        if (context.savedParentOptions) {
+            const select = createElement("select");
+            select.setAttribute("aria-label", "Saved character contributor");
+            const blank = createElement("option", undefined, "Choose a character");
+            blank.value = "";
+            select.append(blank);
+            for (const parent of context.savedParentOptions) {
+                if (parent.id === context.characterId || proposal.contributors.some(c =>
+                    record(c) && record(c.source) && c.source.id === parent.id)) continue;
+                const item = createElement("option", undefined, parent.name + (parent.archived ? " (Archived)" : ""));
+                item.value = parent.id;
+                select.append(item);
+            }
+            select.disabled = locked;
+            const add = createButton("Add saved character", buttonClass, () => {
+                if (select.value)
+                    save(addSavedContributor(proposal, "source-" + crypto.randomUUID(), select.value));
+            }, true);
+            select.addEventListener("change", () => { add.disabled = locked || !select.value; });
+            owned.append(select, add);
+        }
+        section.append(owned);
+    }
     return section;
 }
 function renderOffer(context: BiologicalEditorContext, proposal: BiologicalProposal,
