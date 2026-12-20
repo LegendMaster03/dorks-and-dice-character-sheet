@@ -136,10 +136,23 @@ export function supportsBiologicalDraft(proposal: NativeOriginDraftProposal): pr
             .some(key => proposal[key] != null && !(Array.isArray(proposal[key]) && (proposal[key] as unknown[]).length === 0)) &&
         proposal.contributors.every(c => record(c) && record(c.source) && record(c.role) &&
             typeof c.id === "string" && typeof c.source.id === "string" &&
-            (c.source.kind === 0 || c.source.kind === "Native") &&
+            ((c.source.kind === 0 || c.source.kind === "Native") && c.source.version == null ||
+             (c.source.kind === 1 || c.source.kind === "ManifestedProfile") &&
+                characterIdPattern.test(c.source.id) && c.source.version === "1") &&
             (c.role.kind === 0 || c.role.kind === "BiologicalParent") &&
-            c.manifestedProfile == null && c.historicalSourceIds == null && c.source.version == null);
+            c.manifestedProfile == null && c.historicalSourceIds == null);
 }
+const characterIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+export function addSavedContributor(proposal: BiologicalProposal, id: string, characterId: string): BiologicalProposal {
+    if (!id || !characterIdPattern.test(characterId) ||
+        proposal.contributors.some(c => record(c) && (c.id === id ||
+            record(c.source) && c.source.id === characterId)))
+        throw new Error("Select a different saved character.");
+    return { ...proposal, contributors: [...proposal.contributors, {
+        id, role: { kind: 0 }, source: { kind: 1, id: characterId, version: "1" }
+    }] };
+}
+
 export function nativeContributorAllowed(preset: NativePreset): boolean {
     return preset.selectable && (preset.kind.toLowerCase() === "species" ||
         preset.kind.toLowerCase() === "ancestry") &&
@@ -440,8 +453,18 @@ export function setFiniteChoice(proposal: BiologicalProposal, evaluation: Biolog
  * remains inert in the draft and is flagged for review. */
 export function removeContributor(proposal: BiologicalProposal, evaluation: BiologicalEvaluation,
     contributorId: string): { proposal: BiologicalProposal; change: DependencyChange } {
-    if (!evaluation.current && (proposal.biologicalTransmission.candidateIds.length || proposal.manifestations.length))
-        throw new Error("Refresh native evidence before removing a contributor with saved selections.");
+    if (!evaluation.current && (proposal.biologicalTransmission.candidateIds.length || proposal.manifestations.length)) {
+        const removed = proposal.contributors.find(c => record(c) && c.id === contributorId);
+        if (!record(removed) || !record(removed.source) ||
+            (removed.source.kind !== 1 && removed.source.kind !== "ManifestedProfile"))
+            throw new Error("Refresh native evidence before removing a contributor with saved selections.");
+        // Without the old offer list, no retained expression can be proven to
+        // belong to a remaining donor. Explain the reset before the user saves it.
+        return { proposal: { ...proposal, contributors: proposal.contributors.filter(c => c !== removed),
+            manifestations: [], relationships: [], resolutions: [],
+            biologicalTransmission: { candidateIds: [], latentConfigurations: [], combinations: [] } },
+            change: { retained: [], reconsider: ["All inheritance and expression selections must be chosen again."], available: [] } };
+    }
     const affected = new Set(evaluation.groups.flatMap(g => g.offers).filter(o => o.contributorId === contributorId).map(o => o.id));
     const plan = proposal.biologicalTransmission;
     const removed = plan.candidateIds.filter(id => affected.has(id));

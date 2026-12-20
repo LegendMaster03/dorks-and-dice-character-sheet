@@ -63,6 +63,50 @@ public sealed class PostgresCharacterAuthorizedOriginStore(CharacterSheetDbConte
             command.ApprovalActorUserId, command.ApprovalCampaignId,
             command.ApprovedDecisionsJson);
 
+        // Lock the child and all verified donors in one deterministic order.
+        // An Origin write locks its character root before touching the profile,
+        // source draft, or receipt. The captured evidence must still match.
+        if (command.ParentWitnesses is { Count: > 0 } parents)
+        {
+            var ids = parents.Select(p => p.ParentId).Append(command.CharacterId).Distinct().Order().ToArray();
+            if (ids.Length != parents.Count + 1) return new(AuthorizedOriginStoreStatus.ParentOriginChanged);
+            foreach (var id in ids)
+                if (await db.CharacterSheets.FromSqlInterpolated(
+                        $"""SELECT * FROM character_sheet_roots WHERE "CharacterId" = {id} FOR UPDATE""")
+                    .AsNoTracking().SingleOrDefaultAsync(cancellationToken) is null)
+                    return new(AuthorizedOriginStoreStatus.ParentOriginChanged);
+
+            foreach (var expected in parents)
+            {
+                var profile = await GetAsync(expected.ParentId, cancellationToken);
+                var events = await GetEventsAsync(expected.ParentId, cancellationToken);
+                var recipe = await db.CharacterOriginDrafts.AsNoTracking().SingleOrDefaultAsync(
+                    x => x.CharacterId == expected.ParentId, cancellationToken);
+                var evidence = expected.InitialEvidence;
+                if (profile is null || profile.Revision != expected.OriginRevision ||
+                    profile.SourceDraftRevision != evidence.SourceDraftRevision ||
+                    profile.Fingerprint != evidence.OriginFingerprint ||
+                    profile.UpdatedAt != evidence.OriginUpdatedAt ||
+                    profile.RulesetId != command.RulesetId ||
+                    !SameJson(profile.ProfileJson, expected.ProfileJson) ||
+                    recipe is null || recipe.Revision != evidence.SourceDraftRevision ||
+                    recipe.Fingerprint != evidence.DraftFingerprint ||
+                    recipe.RulesetId != command.RulesetId ||
+                    recipe.UpdatedAt != evidence.DraftUpdatedAt ||
+                    !SameJson(recipe.ProposalJson, evidence.DraftProposalJson) ||
+                    events.Count != 1 || events[0].EventId != evidence.ReceiptEventId ||
+                    events[0].CreatedAt != evidence.ReceiptCreatedAt ||
+                    events[0].CommittedRevision != expected.OriginRevision ||
+                    events[0].MethodRuleId != "rule.creature-origination" ||
+                    events[0].MethodId != "biological" ||
+                    events[0].AuthorizationKind != "first-party" ||
+                    events[0].AuthorizationEvidenceId != "native-catalog:" + evidence.OriginFingerprint ||
+                    events[0].ApprovalActorUserId is not null || events[0].ApprovalCampaignId is not null ||
+                    events[0].ApprovedDecisionsJson is not null)
+                    return new(AuthorizedOriginStoreStatus.ParentOriginChanged);
+            }
+        }
+
         // Acquire the canonical character lock before any draft, snapshot, or
         // event locks. Species/Subspecies legacy writes take this same lock.
         // This also prevents a new initial Origin from being installed during
@@ -103,7 +147,9 @@ public sealed class PostgresCharacterAuthorizedOriginStore(CharacterSheetDbConte
                     """)
                 .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
             if (draft is null || draft.Revision != draftRevision ||
-                draft.RulesetId != command.RulesetId)
+                draft.RulesetId != command.RulesetId ||
+                command.ExpectedDraftProposalJson is { } proposal &&
+                    (draft.Fingerprint != command.Fingerprint || !SameJson(draft.ProposalJson, proposal)))
                 return new(AuthorizedOriginStoreStatus.DraftRevisionConflict);
         }
 
@@ -176,5 +222,11 @@ public sealed class PostgresCharacterAuthorizedOriginStore(CharacterSheetDbConte
             db.ChangeTracker.Clear();
             return new(AuthorizedOriginStoreStatus.OriginRevisionConflict);
         }
+    }
+    private static bool SameJson(string a, string b)
+    {
+        using var left = System.Text.Json.JsonDocument.Parse(a);
+        using var right = System.Text.Json.JsonDocument.Parse(b);
+        return System.Text.Json.JsonElement.DeepEquals(left.RootElement, right.RootElement);
     }
 }

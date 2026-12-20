@@ -6,7 +6,7 @@ import { buildCharacterSheetApiUrl } from "../../character-api.js";
 import { createButton, createElement, createInlineState } from "../../ui/components.js";
 import type { DraftSaveStatus, DraftView, EvaluationView, MethodEditor, NativeMethod, NativePreset,
     NativePreviewEnvelope } from "../guided/contracts.js";
-import type { NativeOriginDraftProposal } from "./origin-api.js";
+import { loadOwnerOriginParentOptions, type NativeOriginDraftProposal, type OwnerOriginParentOption } from "./origin-api.js";
 import type { OriginUiState, OriginWorkflow } from "./origin-workflow.js";
 import { createInitialOriginProposal } from "./origin-builder-model.js";
 import { editableConventional } from "./conventional/model.js";
@@ -44,6 +44,18 @@ export function createCustomOriginHost(environment: HostEnvironment, characterId
     onEstablished?: () => Promise<void>) {
     let biologicalDecision = "contributors", constructDecision = "assembly";
     const characteristicBrowser = { query: "", expanded: new Map<string, boolean>() };
+    let savedParentOptions: readonly OwnerOriginParentOption[] | undefined;
+    let savedParentStatus: string | undefined, loadingParents = false;
+    async function loadSavedParents(): Promise<void> {
+        if (loadingParents) return;
+        loadingParents = true; savedParentStatus = "Loading saved characters…"; notify();
+        try {
+            savedParentOptions = await loadOwnerOriginParentOptions(environment);
+            savedParentStatus = savedParentOptions.some(p => p.id !== characterId)
+                ? undefined : "There are no other saved characters to choose.";
+        } catch (e) { savedParentStatus = errorText(e); }
+        finally { loadingParents = false; notify(); }
+    }
     let query = "", selectedInstanceId: string | null = null;
     // Disclosure state belongs to this character workspace, not the persisted assembly.
     const constructExpanded = new Map<string, boolean>();
@@ -275,7 +287,9 @@ export function createCustomOriginHost(environment: HostEnvironment, characterId
                     previewOnly: true, result: p, issues: [] } : null;
             return { kind: "biological", editor: { characterId, draft, preview, decisionId: biologicalDecision,
                 readOnly, navigate: id => { biologicalDecision = id; notify(); },
-                save: proposal => save(proposal, revision, fingerprint), retry, presets, characteristicBrowser } };
+                save: proposal => save(proposal, revision, fingerprint), retry, presets, characteristicBrowser,
+                savedParentOptions, savedParentStatus, loadSavedParents: () => void loadSavedParents(),
+                sourceLabel: id => savedParentOptions?.find(p => p.id === id)?.name } };
         }
         syncDiscovery();
         const draft = commonDraft(stored ? unpackConstructDraft(stored) : null);

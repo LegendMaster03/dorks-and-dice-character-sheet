@@ -27,7 +27,9 @@ public sealed record VerifiedOriginPersistenceCommand(
     string? EvaluatedProjectionJson = null,
     long? ExpectedCharacterRevision = null,
     string? ConstructionEvidenceJson = null,
-    bool RequireCreationCandidate = false);
+    bool RequireCreationCandidate = false,
+    IReadOnlyList<CharacterSheet.Application.Characters.OriginDonorWitness>? ParentWitnesses = null,
+    string? ExpectedDraftProposalJson = null);
 
 public enum AuthorizedOriginStoreStatus
 {
@@ -38,7 +40,8 @@ public enum AuthorizedOriginStoreStatus
     DuplicateEvent,
     SheetNotInitialized,
     CharacterRevisionConflict,
-    CreationEligibilityConflict
+    CreationEligibilityConflict,
+    ParentOriginChanged
 }
 
 public sealed record AuthorizedOriginStoreResult(

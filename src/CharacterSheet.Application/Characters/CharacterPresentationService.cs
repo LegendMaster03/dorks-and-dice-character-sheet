@@ -106,7 +106,9 @@ public sealed class CharacterPresentationService(
                             if (methodId == "biological")
                                 verifiedOrigin = await ReevaluateCommittedBiologicalAsync(
                                     nativeRulesCoreGateway, characterId, saved.RulesetId, saved.Revision,
-                                    saved.ProfileJson, proposal, cancellationToken);
+                                    saved.ProfileJson, proposal, cancellationToken,
+                                    root.TryGetProperty("replayProposal", out var frozen) ? frozen : null,
+                                    root.TryGetProperty("directDonorRecipes", out var recipes) ? recipes : null);
                             else if (methodId == "construct-assembly")
                             {
                                 verifiedOrigin = await ReevaluateCommittedConstructAsync(
@@ -381,14 +383,21 @@ public sealed class CharacterPresentationService(
     // profile must match the established profile, including configured grants.
     public static async Task<VerifiedOriginProjectionContext?> ReevaluateCommittedBiologicalAsync(
         INativeRulesCoreGateway gateway, Guid characterId, string rulesetId,
-        long revision, string profileJson, JsonElement proposal, CancellationToken cancellationToken)
+        long revision, string profileJson, JsonElement proposal, CancellationToken cancellationToken,
+        JsonElement? replayProposal = null, JsonElement? directDonorRecipes = null)
     {
+        var hasSavedParents = SameOwnerBiologicalDonorService.UsesSavedParents(proposal);
+        if (hasSavedParents && (replayProposal is not { ValueKind: JsonValueKind.Object } ||
+            directDonorRecipes is not { ValueKind: JsonValueKind.Array }))
+            return null;
+        var evaluationProposal = hasSavedParents ? replayProposal!.Value : proposal;
         var active = await gateway.GetNativeRulesetAsync(cancellationToken);
         if (active?["rulesetId"]?.GetValue<string>() != rulesetId ||
             active?["fingerprint"]?.GetValue<string>() is not { Length: > 0 } fingerprint)
             return null;
         var response = await gateway.PreviewVerifiedBiologicalOriginAsync(
-            JsonSerializer.SerializeToElement(new { characterId, rulesetId, fingerprint, proposal }),
+            JsonSerializer.SerializeToElement(new { characterId, rulesetId, fingerprint,
+                proposal = evaluationProposal, directDonorRecipes = hasSavedParents ? directDonorRecipes : null }),
             cancellationToken);
         using var document = JsonDocument.Parse(response.ToJsonString());
         using var stored = JsonDocument.Parse(profileJson);
@@ -400,7 +409,7 @@ public sealed class CharacterPresentationService(
             !root.TryGetProperty("characterId", out var owner) || !owner.TryGetGuid(out var id) || id != characterId ||
             !root.TryGetProperty("previewOnly", out var preview) || preview.ValueKind != JsonValueKind.True ||
             !root.TryGetProperty("committed", out var committed) || committed.ValueKind != JsonValueKind.False ||
-            !root.TryGetProperty("parentRevisions", out var parents) || parents.ValueKind != JsonValueKind.Array || parents.GetArrayLength() != 0 ||
+            !SameOwnerBiologicalDonorService.MatchesParentRevisions(root, evaluationProposal) ||
             !root.TryGetProperty("result", out var result) || result.ValueKind != JsonValueKind.Object ||
             !result.TryGetProperty("profile", out var profile) || !JsonElement.DeepEquals(profile, stored.RootElement) ||
             !root.TryGetProperty("intrinsics", out var intrinsics) ||

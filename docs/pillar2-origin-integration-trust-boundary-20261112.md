@@ -679,3 +679,25 @@ Tests now cover same-revision in-place receipt and source-draft rewrites
 during the native request, revocation of a source owner's visibility after
 prior parents were reviewed, and real Core HTTP/PostgreSQL multi-source
 revalidation. All returned private evidence retains `JsonIgnore`.
+
+### Same-owner saved Biological donors
+
+In Guided Setup > Character Origins > Biological, **Use a saved character**
+can use another character belonging to the same Site owner. This is separate
+from the older read-only comparison widget. The draft stores a character ID and
+initial Origin revision, not profile contents. The beta path accepts
+reverifiable initial direct first-party Biological Origins; it does not accept
+Construct Origins, reconstructed parents, or multi-generation inheritance from
+another custom Origin.
+
+Character Sheet checks both owner projections and reconstructs each saved
+parent from its original committed draft. Rules Core evaluates the proven
+direct native selections from its catalog; no caller-provided grants or account
+claims become inputs. Character Sheet rechecks owner access immediately before
+establishment and compares the draft, parent Origin, source draft, and receipts
+under the same database transaction that writes the child and its receipt. Parent
+recipes and the child's authorized profile are pinned in the stored construction evidence. Reload
+replays the child's stored construction, not current parent state. Changed native
+rules can withhold a projection if exact replay no longer agrees, but do not
+rewrite the saved child. No new signing secret or separate service account is
+required.
