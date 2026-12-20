@@ -21,6 +21,7 @@ export interface RoutineMutationOptions {
     resolveReferences?: boolean;
     reloadOnConflict?: boolean;
     preserveInventoryView?: boolean;
+    refreshPresentation?: () => Promise<void>;
 }
 
 export interface RoutineStateWorkflow {
@@ -162,9 +163,12 @@ export function createRoutineStateWorkflow(
                     state: next,
                     preserveInventoryView: options.preserveInventoryView
                 }, { render: options.render });
-                if (options.resolveReferences !== false) {
-                    await resolveReferences(next);
-                }
+                // Refresh calculations immediately after committing a mechanical edit,
+                // without waiting on the unrelated reference metadata requests.
+                await Promise.all([
+                    options.refreshPresentation?.(),
+                    options.resolveReferences !== false ? resolveReferences(next) : undefined
+                ]);
                 return true;
             } catch (error) {
                 if (options.preserveInventoryView &&

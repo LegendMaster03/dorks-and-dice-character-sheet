@@ -11,6 +11,7 @@ import {
 import type { HostEnvironment } from "../../host-environment.js";
 import type { CharacterSheetApplication } from "../../render-lifecycle.js";
 import { loadNativeRuleset, searchNativeOptions } from "../../rules-core-native-api.js";
+import type { PresentationWorkflow } from "../../core/application/presentation-workflow.js";
 import type { RoutineStateWorkflow } from "../../core/application/routine-state-workflow.js";
 import { requestErrorMessage } from "../../core/application/request-error.js";
 
@@ -27,8 +28,12 @@ export interface ConditionsWorkflow {
 export function createConditionsWorkflow(
     application: CharacterSheetApplication,
     routine: RoutineStateWorkflow,
-    environment: HostEnvironment
+    environment: HostEnvironment,
+    presentation: PresentationWorkflow
 ): ConditionsWorkflow {
+    const refresh = (characterId: string) => ({
+        refreshPresentation: () => presentation.load(characterId)
+    });
     async function search(query: string): Promise<void> {
         const normalizedQuery = query.trim();
         application.dispatch({ type: "condition-chooser-load-started", query: normalizedQuery });
@@ -73,7 +78,7 @@ export function createConditionsWorkflow(
                     ...input,
                     conceptKey,
                     customName: null
-                }));
+                }), undefined, refresh(characterId));
         },
 
         async addCustom(characterId, customName, input): Promise<void> {
@@ -85,21 +90,21 @@ export function createConditionsWorkflow(
                     ...input,
                     conceptKey: null,
                     customName: normalizedName
-                }));
+                }), undefined, refresh(characterId));
         },
 
         async update(characterId, conditionId, input): Promise<void> {
             await routine.mutate(
                 "condition-update",
                 () => updateCharacterCondition(environment, characterId, conditionId, input),
-                conditionId);
+                conditionId, refresh(characterId));
         },
 
         async remove(characterId, conditionId): Promise<void> {
             await routine.mutate(
                 "condition-delete",
                 () => removeCharacterCondition(environment, characterId, conditionId),
-                conditionId);
+                conditionId, refresh(characterId));
         }
     };
 }

@@ -47,7 +47,7 @@ test("condition chooser searches native ordinary and leveled conditions without 
     const h = harness();
     globalThis.fetch = h.fetcher;
     try {
-        const workflow = createConditionsWorkflow(h.app, h.routine, environment);
+        const workflow = createConditionsWorkflow(h.app, h.routine, environment, { load: async () => {} });
         await workflow.search(" Wet ");
         assert.deepEqual(h.requests.map(url => url.pathname.split("/").at(-1)),
             ["ruleset", "options", "options"]);
@@ -69,7 +69,7 @@ test("native condition version conflict is surfaced, not treated as an empty lis
     const h = harness(true);
     globalThis.fetch = h.fetcher;
     try {
-        const workflow = createConditionsWorkflow(h.app, h.routine, environment);
+        const workflow = createConditionsWorkflow(h.app, h.routine, environment, { load: async () => {} });
         await workflow.search("wet");
         const error = h.events.findLast(event => event.type === "condition-chooser-load-failed");
         assert.ok(error);
@@ -78,4 +78,32 @@ test("native condition version conflict is surfaced, not treated as an empty lis
     } finally {
         globalThis.fetch = original;
     }
+});
+
+test("condition state changes request authoritative presentation refresh on commit", async () => {
+    const calls = [];
+    let succeeds = true;
+    const routine = {
+        async mutate(kind, operation, entryId, options) {
+            calls.push([kind, entryId]);
+            if (!succeeds) return false;
+            await options.refreshPresentation();
+            return true;
+        }
+    };
+    const workflow = createConditionsWorkflow({ dispatch() {} }, routine, environment, {
+        async load(id) { calls.push(["refresh", id]); }
+    });
+    const input = { level: null, note: null };
+    await workflow.addRule("char", "condition.fatigued", input);
+    await workflow.update("char", "occurrence", input);
+    await workflow.remove("char", "occurrence");
+    succeeds = false;
+    await workflow.remove("char", "failed");
+    assert.deepEqual(calls, [
+        ["condition-add", undefined], ["refresh", "char"],
+        ["condition-update", "occurrence"], ["refresh", "char"],
+        ["condition-delete", "occurrence"], ["refresh", "char"],
+        ["condition-delete", "failed"]
+    ]);
 });
