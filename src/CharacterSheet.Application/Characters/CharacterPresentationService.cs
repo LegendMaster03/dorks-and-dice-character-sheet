@@ -188,7 +188,8 @@ public sealed class CharacterPresentationService(
                             saved.Revision, numericCoverage,
                             VerifiedOriginSkillProficiency.Read(reviewed.EvaluatedSkillProficiencies),
                             VerifiedOriginSkillModifier.Read(reviewed.EvaluatedPassiveEntitlements), hpContribution,
-                            VerifiedOriginTremorsenseReader.Read(reviewed.EvaluatedTremorsense, saved.ProfileJson));
+                            VerifiedOriginTremorsenseReader.Read(reviewed.EvaluatedTremorsense, saved.ProfileJson),
+                            VerifiedOriginDarkvisionReader.Read(reviewed.EvaluatedDarkvision, saved.ProfileJson));
                     }
                 }
                 if (verifiedOrigin is null)

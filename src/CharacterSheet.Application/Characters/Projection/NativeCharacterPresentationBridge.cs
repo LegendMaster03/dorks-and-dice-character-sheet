@@ -183,6 +183,8 @@ public static class NativeCharacterPresentationBridge
             ? originProjection?.LowLightVision : null;
         var tremorsense = hasCommittedOrigin && !originRevisionUnverified
             ? originProjection?.Tremorsense : null;
+        var darkvision = hasCommittedOrigin && !originRevisionUnverified
+            ? originProjection?.Darkvision : null;
 
         // Even with no Class or abilities, an authorized native Origin's
         // walking speed must go through the Core kernel: active conditions can
@@ -230,6 +232,7 @@ public static class NativeCharacterPresentationBridge
             originIntrinsics = null;
             lowLightVision = null;
             tremorsense = null;
+            darkvision = null;
         }
 
         // A Sheet deploy may precede Core's manual release. Only expose native
@@ -1386,6 +1389,13 @@ public static class NativeCharacterPresentationBridge
                 "Dim Light perceived as Bright Light; Darkness unchanged",
                 SourceAttributions: [SenseSource(lowLightVision.GrantId, lowLightVision.SourceId,
                     lowLightVision.OccurrencePath)]));
+        if (darkvision is not null)
+            senses.Add(new("sense.darkvision", "Darkvision",
+                darkvision.RequiresSunlightSensitivity
+                    ? $"{darkvision.RangeFeet} ft; Sunlight Sensitivity in direct, unprotected sunlight"
+                    : $"{darkvision.RangeFeet} ft",
+                SourceAttributions: [SenseSource(darkvision.GrantId, darkvision.SourceId,
+                    darkvision.OccurrencePath)]));
         foreach (var sense in tremorsense ?? [])
         {
             var materials = string.Join(" or ", sense.ContactMaterials);

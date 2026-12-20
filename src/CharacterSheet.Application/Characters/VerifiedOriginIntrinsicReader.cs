@@ -32,7 +32,8 @@ public sealed record VerifiedOriginProjectionContext(
     IReadOnlyList<VerifiedOriginSkillProficiency>? SkillProficiencies = null,
     IReadOnlyList<VerifiedOriginSkillModifier>? SkillModifiers = null,
     VerifiedOriginHitPointContribution? HitPointContribution = null,
-    IReadOnlyList<VerifiedOriginTremorsense>? Tremorsense = null)
+    IReadOnlyList<VerifiedOriginTremorsense>? Tremorsense = null,
+    VerifiedOriginDarkvision? Darkvision = null)
 {
     // Invoked only after the existing establishment verifier has matched the
     // complete authorized profile against its exact saved draft. Revision 1
