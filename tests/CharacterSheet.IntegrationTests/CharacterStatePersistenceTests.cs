@@ -477,6 +477,49 @@ public sealed class CharacterStatePersistenceTests
     }
 
     [Fact]
+    public async Task AdjudicatedStabilityAtZeroSurvivesReloadAndCanBeClearedByDamage()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = database.CreateOptions();
+        var id = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        CharacterIntegerStateMutation Set(CharacterIntegerStateMutationTarget target, int old, int value) =>
+            new(target, CharacterIntegerStateMutationOperation.Set, value, ExpectedValue: old);
+
+        await using (var db = new CharacterSheetDbContext(options))
+        {
+            await db.Database.MigrateAsync();
+            await new PostgresCharacterSheetStore(db).GetOrCreateAsync(id);
+            var store = new PostgresCharacterStateStore(db);
+            await store.SetCurrentHitPointsAsync(id, 0, now);
+            var state = (await store.GetAsync(id))!;
+            await store.CommitVerifiedIntegerBatchAsync(id, new(state.MutationRevision, ["first-aid"],
+                [Set(CharacterIntegerStateMutationTarget.CurrentHitPoints, 0, 0),
+                 Set(CharacterIntegerStateMutationTarget.DeathSaveSuccesses, 0, 3),
+                 Set(CharacterIntegerStateMutationTarget.DeathSaveFailures, 0, 0)]), now);
+        }
+
+        await using (var db = new CharacterSheetDbContext(options))
+        {
+            var store = new PostgresCharacterStateStore(db);
+            var stable = (await store.GetAsync(id))!;
+            Assert.Equal(0, stable.CurrentHitPoints);
+            Assert.Equal(3, stable.DeathSaveSuccesses);
+            Assert.Equal(0, stable.DeathSaveFailures);
+            await store.CommitVerifiedIntegerBatchAsync(id, new(stable.MutationRevision, ["ordinary-hit"],
+                [Set(CharacterIntegerStateMutationTarget.CurrentHitPoints, 0, 0),
+                 Set(CharacterIntegerStateMutationTarget.DeathSaveSuccesses, 3, 0),
+                 Set(CharacterIntegerStateMutationTarget.DeathSaveFailures, 0, 1)]), now.AddSeconds(1));
+        }
+
+        await using var reloaded = new CharacterSheetDbContext(options);
+        var after = (await new PostgresCharacterStateStore(reloaded).GetAsync(id))!;
+        Assert.Equal(0, after.CurrentHitPoints);
+        Assert.Equal(0, after.DeathSaveSuccesses);
+        Assert.Equal(1, after.DeathSaveFailures);
+    }
+
+    [Fact]
     public async Task VerifiedRecoveryBatchCommitsOnceAndRejectsChildReplayAcrossRootEvents()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();

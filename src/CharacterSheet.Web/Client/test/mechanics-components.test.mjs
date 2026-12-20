@@ -1003,3 +1003,31 @@ test("native health buttons send adjudicated amounts instead of writing raw HP",
     assert.equal(settlements.length, 2);
     assert.deepEqual(direct, []);
 });
+
+test("First Aid records stabilization separately from HP and death-save counter edits", async () => {
+    const { renderHealthQuickCard } = await import("../.test-dist/features/health/health.js");
+    const submitted = [];
+    const controls = {
+        onSetDeathSaves: () => assert.fail("First Aid should not edit raw counters"),
+        onAdjustNativeHealth: async input => { submitted.push(input); return true; }
+    };
+    const render = (hp, successes, failures, more = {}) => renderHealthQuickCard(null, {
+        ...controls, currentHitPoints: hp, deathSaves: {successes, failures}, ...more
+    });
+    const button = card => byAttribute(card, "data-health-action", "stabilize")[0];
+    const dying = render(0, 0, 0);
+    assert.equal(button(dying).disabled, false);
+    button(dying).dispatchEvent({type:"click"});
+    button(dying).dispatchEvent({type:"click"});
+    assert.deepEqual(submitted, [{expectedCurrentHitPoints:0, operation:"stabilize", amount:0, critical:false}]);
+
+    const reloadedStable = render(0, 3, 0);
+    assert.match(visibleText(reloadedStable), /Stable at 0 HP/);
+    assert.equal(button(reloadedStable), undefined);
+    const damagedAgain = render(0, 0, 1);
+    assert.match(visibleText(damagedAgain), /S 0 • F 1/);
+    assert.equal(button(damagedAgain).disabled, false);
+    assert.equal(button(render(1, 0, 0)), undefined);
+    assert.equal(button(render(0, 0, 3)), undefined);
+    assert.equal(button(render(0, 0, 0, {readOnly:true})), undefined);
+});
