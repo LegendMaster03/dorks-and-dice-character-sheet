@@ -258,37 +258,46 @@ public sealed class CharacterPresentationService(
                 "Native Rules Core is unavailable or returned an invalid response.");
         }
 
-        // The native total level, not the browser or a sum of saved class labels,
-        // determines Origin spell availability. Recheck the exact committed source
-        // and catalog at that level; do not grant slots or fabricate balances.
+        // Only the verified native total level unlocks level-gated Origin effects.
+        // Recheck the exact committed source and catalog at that level.
         if (projection.Mechanics is { } mechanics &&
             projection.VerifiedTotalLevel is > 0 and <= 1000 &&
             projection.NativeFingerprint is { } fingerprint &&
             origin.SavedState is { EvaluatedProjectionJson: null, ConstructionEvidenceJson: null } committed &&
             verifiedOrigin is not null)
         {
-            var reviewedSpells = await nativeOriginReviews.ReviewOwnPresentationAsync(
+            var reviewedAtLevel = await nativeOriginReviews.ReviewOwnPresentationAsync(
                 characterId, cancellationToken, projection.VerifiedTotalLevel);
-            if (reviewedSpells.Status == CharacterOriginParentNativeReviewStatus.Ready &&
-                reviewedSpells.Review is { } witness &&
+            if (reviewedAtLevel.Status == CharacterOriginParentNativeReviewStatus.Ready &&
+                reviewedAtLevel.Review is { } witness &&
                 witness.StoredRevision == committed.Revision &&
                 witness.RulesetId == committed.RulesetId &&
                 witness.LatestNativeFingerprint == fingerprint)
             {
                 var innate = NativeInnateSpellPresentation.Read(
-                    reviewedSpells.EvaluatedInnateSpells, projection.VerifiedTotalLevel.Value);
+                    reviewedAtLevel.EvaluatedInnateSpells, projection.VerifiedTotalLevel.Value);
                 if (innate.Count > 0)
                 {
                     innate = await NativeInnateSpellPresentation.ResolveReferencesAsync(
                         innate, witness.RulesetId, fingerprint,
                         (id, ct) => nativeRulesCoreGateway.SearchNativeOptionsAsync(
                             fingerprint, "spell", id, 100, 0, ct), cancellationToken);
-                    projection = projection with { Mechanics = mechanics with
+                    mechanics = mechanics with
                     {
                         SpellcastingProfiles = (mechanics.SpellcastingProfiles ?? [])
                             .Concat(innate).ToArray()
-                    }};
+                    };
                 }
+
+                var leveledDarkvision = VerifiedOriginDarkvisionReader.Read(
+                    reviewedAtLevel.EvaluatedDarkvision, committed.ProfileJson, projection.VerifiedTotalLevel);
+                if (leveledDarkvision is not null && leveledDarkvision != verifiedOrigin.Darkvision)
+                    mechanics = mechanics with
+                    {
+                        Senses = (mechanics.Senses ?? []).Where(sense => sense.Key != "sense.darkvision")
+                            .Append(leveledDarkvision.ToSense()).ToArray()
+                    };
+                projection = projection with { Mechanics = mechanics };
             }
             else diagnostics.Add("origin-innate-spells:source-unverified");
         }
