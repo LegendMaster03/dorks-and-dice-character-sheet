@@ -187,7 +187,8 @@ public sealed class CharacterPresentationService(
                             reviewed.Review.LatestNativeFingerprint, scalars, lowLight,
                             saved.Revision, numericCoverage,
                             VerifiedOriginSkillProficiency.Read(reviewed.EvaluatedSkillProficiencies),
-                            VerifiedOriginSkillModifier.Read(reviewed.EvaluatedPassiveEntitlements), hpContribution);
+                            VerifiedOriginSkillModifier.Read(reviewed.EvaluatedPassiveEntitlements), hpContribution,
+                            VerifiedOriginTremorsenseReader.Read(reviewed.EvaluatedTremorsense, saved.ProfileJson));
                     }
                 }
                 if (verifiedOrigin is null)
