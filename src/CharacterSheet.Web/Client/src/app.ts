@@ -928,7 +928,8 @@ const notesWorkflow = createNotesWorkflow(routineStateWorkflow, environment);
 const conditionsWorkflow = createConditionsWorkflow(
     application,
     routineStateWorkflow,
-    environment);
+    environment,
+    presentationWorkflow);
 
 application.render();
 void bootstrapCharacter();
