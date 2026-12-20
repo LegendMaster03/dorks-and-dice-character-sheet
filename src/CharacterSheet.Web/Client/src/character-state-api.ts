@@ -355,7 +355,7 @@ export async function setCharacterCurrentHitPoints(
 
 export interface NativeManualHealthInput {
     expectedCurrentHitPoints: number;
-    operation: "damage" | "heal";
+    operation: "damage" | "heal" | "stabilize";
     amount: number;
     critical: boolean;
 }

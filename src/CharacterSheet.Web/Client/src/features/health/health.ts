@@ -101,10 +101,15 @@ export function renderHealthQuickCard(
 
     const editableHitPoints = control.readOnly !== true
         && control.onSetCurrentHitPoints !== undefined;
-    const editableDeathSaves = control.readOnly !== true
+    const stableAtZero = currentValue === 0 && control.deathSaves?.successes === 3
+        && control.deathSaves.failures < 3;
+    const canRecordStabilization = control.readOnly !== true && currentValue === 0
+        && control.deathSaves !== undefined && control.deathSaves.failures < 3
+        && !stableAtZero && control.onAdjustNativeHealth !== undefined;
+    const editableDeathSaves = !stableAtZero && control.readOnly !== true
         && control.deathSaves !== undefined
         && control.onSetDeathSaves !== undefined;
-    if (editableHitPoints || editableDeathSaves || extraTracks.length > 0 || sources.length > 0) {
+    if (editableHitPoints || editableDeathSaves || canRecordStabilization || extraTracks.length > 0 || sources.length > 0) {
         const details = createElement("details", "dd-health-quick__details");
         const needsCurrentHitPoints = editableHitPoints && toFiniteInteger(currentValue) === null;
         details.append(createElement("summary", "dd-health-quick__details-toggle",
@@ -122,6 +127,21 @@ export function renderHealthQuickCard(
                 control.deathSaves!,
                 control.saving === true,
                 control.onSetDeathSaves!));
+        }
+        if (canRecordStabilization) {
+            const button = createElement("button", "dd-button dd-button--ghost", "Record Stabilization") as HTMLButtonElement;
+            button.type = "button";
+            button.disabled = control.saving === true;
+            button.setAttribute("data-health-action", "stabilize");
+            button.addEventListener("click", () => {
+                if (button.disabled) return;
+                button.disabled = true;
+                void control.onAdjustNativeHealth!({
+                    expectedCurrentHitPoints: 0, operation: "stabilize", amount: 0, critical: false
+                }).finally(() => { button.disabled = control.saving === true; });
+            });
+            popover.append(button, createElement("p", "dd-health-editor__label",
+                "Record a successful First Aid check or another source of stabilization. HP does not change."));
         }
         if (extraTracks.length > 0) {
             const extras = createElement("div", "dd-health-card__extras");
@@ -157,7 +177,7 @@ export function renderHealthQuickCard(
             hitDice === undefined ? "-" : formatHealthTrack(hitDice),
             "hit-dice",
             hitDice),
-        renderDeathSaveSummary(control.deathSaves));
+        renderDeathSaveSummary(control.deathSaves, stableAtZero));
 
     const quickAdjustment = editableHitPoints
         ? renderQuickHitPointAdjustment(
@@ -202,7 +222,8 @@ function renderHealthTextField(
     return field;
 }
 
-function renderDeathSaveSummary(state: DeathSaveState | undefined): HTMLElement {
+function renderDeathSaveSummary(state: DeathSaveState | undefined, stableAtZero: boolean): HTMLElement {
+    if (stableAtZero) return renderHealthTextField("Death Saves", "Stable at 0 HP", "death-saves");
     const successes = state?.successes;
     const failures = state?.failures;
     const value = successes === undefined || failures === undefined

@@ -11,7 +11,7 @@ public sealed record NativeManualHealthDeclaration(Guid EventId, int ExpectedCur
 public sealed record NativeManualHealthCommit(CharacterStateResult? Result = null, string? Error = null,
     bool Conflict = false);
 
-/// <summary>Only the owner-recorded final amount crosses the browser boundary.
+/// <summary>Only the owner's adjudicated health operation crosses the browser boundary.
 /// Core calculates the adjustment; the Sheet commits exact before-values and
 /// the event together through the existing verified batch.</summary>
 public sealed class NativeManualHealthService(CharacterStateService states,
@@ -23,10 +23,12 @@ public sealed class NativeManualHealthService(CharacterStateService states,
     public async Task<NativeManualHealthCommit> AdjustAsync(Guid id, NativeManualHealthDeclaration declaration,
         CancellationToken token)
     {
-        if (declaration.EventId == Guid.Empty || declaration.Amount is <= 0 or > 1_000_000 ||
-            declaration.Operation is not ("damage" or "heal") ||
+        var stabilize = declaration.Operation == "stabilize";
+        if (declaration.EventId == Guid.Empty ||
+            declaration.Operation is not ("damage" or "heal" or "stabilize") ||
+            (stabilize ? declaration.Amount != 0 : declaration.Amount is <= 0 or > 1_000_000) ||
             declaration.Critical && declaration.Operation != "damage")
-            return new(Error: "Enter a positive, adjudicated damage or healing amount.");
+            return new(Error: "Enter a valid adjudicated health adjustment.");
         var saved = await states.GetAsync(id, token);
         if (saved.Status != CharacterStateAccessStatus.Ready || saved.View is not { ReadOnly: false } state)
             return new(Result: saved);
@@ -62,6 +64,8 @@ public sealed class NativeManualHealthService(CharacterStateService states,
         var failures = state.DeathSaves.Failures;
         var stable = hp == 0 && successes == 3 && failures < 3;
         var dead = hp == 0 && failures == 3;
+        if (stabilize && (hp != 0 || dead || stable))
+            return new(Error: "Only a living, unstable character at 0 HP can be stabilized.");
         var before = new
         {
             ownerId = id.ToString("D"), revision, maximumHitPoints = maximum, currentHitPoints = hp,
@@ -108,6 +112,8 @@ public sealed class NativeManualHealthService(CharacterStateService states,
                     nextTemp.Remaining <= 0 || nextTemp.Remaining > temp) ||
                 declaration.Operation == "heal" && (newHp < hp || nextTemp != before.temporaryHitPoints) ||
                 declaration.Operation == "damage" && newHp > hp ||
+                stabilize && (!newStable || newDead || newHp != hp || nextTemp != before.temporaryHitPoints ||
+                    next["deathSaveSuccesses"]!.GetValue<int>() != 0 || next["deathSaveFailures"]!.GetValue<int>() != 0) ||
                 newStable && (newDead || newHp != 0) || newDead && newHp != 0)
                 return new(Error: "Rules Core returned an incompatible health adjustment.");
 
