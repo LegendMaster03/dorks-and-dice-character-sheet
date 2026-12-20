@@ -6,7 +6,7 @@ import { buildCharacterSheetApiUrl } from "../../character-api.js";
 import { createButton, createElement, createInlineState } from "../../ui/components.js";
 import type { DraftSaveStatus, DraftView, EvaluationView, MethodEditor, NativeMethod, NativePreset,
     NativePreviewEnvelope } from "../guided/contracts.js";
-import { loadOwnerOriginParentOptions, type NativeOriginDraftProposal, type OwnerOriginParentOption } from "./origin-api.js";
+import { loadEligibleBiologicalParents, type NativeOriginDraftProposal, type OwnerOriginParentOption } from "./origin-api.js";
 import type { OriginUiState, OriginWorkflow } from "./origin-workflow.js";
 import { createInitialOriginProposal } from "./origin-builder-model.js";
 import { editableConventional } from "./conventional/model.js";
@@ -45,15 +45,23 @@ export function createCustomOriginHost(environment: HostEnvironment, characterId
     let biologicalDecision = "contributors", constructDecision = "assembly";
     const characteristicBrowser = { query: "", expanded: new Map<string, boolean>() };
     let savedParentOptions: readonly OwnerOriginParentOption[] | undefined;
-    let savedParentStatus: string | undefined, loadingParents = false;
+    let savedParentNames: readonly OwnerOriginParentOption[] = [];
+    let savedParentStatus: string | undefined, loadingParents = false, savedParentKey: string | null = null;
     async function loadSavedParents(): Promise<void> {
-        if (loadingParents) return;
-        loadingParents = true; savedParentStatus = "Loading saved characters…"; notify();
+        const metadata = state().catalog, key = metadataKey();
+        if (loadingParents || !metadata || !key) return;
+        loadingParents = true; savedParentKey = key;
+        savedParentOptions = undefined; savedParentStatus = "Checking saved characters…"; notify();
         try {
-            savedParentOptions = await loadOwnerOriginParentOptions(environment);
-            savedParentStatus = savedParentOptions.some(p => p.id !== characterId)
-                ? undefined : "There are no other saved characters to choose.";
-        } catch (e) { savedParentStatus = errorText(e); }
+            const parents = await loadEligibleBiologicalParents(environment, characterId, metadata);
+            if (metadataKey() !== key) return;
+            savedParentNames = parents.owned;
+            savedParentOptions = parents.eligible.length ? parents.eligible : undefined;
+            savedParentStatus = parents.incomplete
+                ? "Some saved characters could not be verified. Load your characters again to retry."
+                : parents.eligible.length ? undefined
+                : "None of your other saved characters has a verified initial direct Biological Origin.";
+        } catch (e) { if (metadataKey() === key) savedParentStatus = errorText(e); }
         finally { loadingParents = false; notify(); }
     }
     let query = "", selectedInstanceId: string | null = null;
@@ -288,8 +296,10 @@ export function createCustomOriginHost(environment: HostEnvironment, characterId
             return { kind: "biological", editor: { characterId, draft, preview, decisionId: biologicalDecision,
                 readOnly, navigate: id => { biologicalDecision = id; notify(); },
                 save: proposal => save(proposal, revision, fingerprint), retry, presets, characteristicBrowser,
-                savedParentOptions, savedParentStatus, loadSavedParents: () => void loadSavedParents(),
-                sourceLabel: id => savedParentOptions?.find(p => p.id === id)?.name } };
+                savedParentOptions: savedParentKey === metadataKey() ? savedParentOptions : undefined,
+                savedParentStatus: savedParentKey === metadataKey() ? savedParentStatus : undefined,
+                loadSavedParents: () => void loadSavedParents(),
+                sourceLabel: id => savedParentNames.find(p => p.id === id)?.name } };
         }
         syncDiscovery();
         const draft = commonDraft(stored ? unpackConstructDraft(stored) : null);

@@ -205,6 +205,52 @@ export async function loadOwnerOriginParentOptions(
     }));
 }
 
+/**
+ * Narrow the owned-character roster using the same read-only native review
+ * as saved-parent resolution. Draft save and apply still recheck eligibility.
+ */
+export async function loadEligibleBiologicalParents(
+    environment: HostEnvironment,
+    characterId: string,
+    catalog: { rulesetId: string; fingerprint: string },
+    fetcher: FetchLike = window.fetch.bind(window)
+): Promise<{ owned: readonly OwnerOriginParentOption[]; eligible: readonly OwnerOriginParentOption[];
+    incomplete: boolean }> {
+    const owned = (await loadOwnerOriginParentOptions(environment, fetcher))
+        .filter(parent => parent.id.toLowerCase() !== characterId.toLowerCase());
+    const eligible: OwnerOriginParentOption[] = [];
+    let incomplete = false;
+    const ineligible = new Set([
+        "character_sheet_not_initialized", "parent_origin_not_committed",
+        "parent_origin_stored_profile_unverifiable", "parent_origin_history_requires_reconciliation",
+        "parent_origin_source_draft_unavailable", "parent_origin_native_profile_changed",
+        "parent_origin_native_rules_unresolved"
+    ]);
+    // Avoid launching a native review for the entire roster at once.
+    for (let start = 0; start < owned.length; start += 4) {
+        const reviewed = await Promise.all(owned.slice(start, start + 4).map(async parent => {
+            try {
+                const { review } = await reviewOwnerVisibleParentNativeOrigin(
+                    environment, characterId, parent.id, fetcher);
+                if (review.rulesetId !== catalog.rulesetId ||
+                    review.latestNativeFingerprint !== catalog.fingerprint) {
+                    incomplete = true;
+                    return null;
+                }
+                return review.storedRevision === 1 ? parent : null;
+            } catch (error) {
+                if (!(error instanceof CharacterSheetApiError) ||
+                    (error.status !== 404 &&
+                        !([409, 422].includes(error.status) && ineligible.has(error.message))))
+                    incomplete = true;
+                return null;
+            }
+        }));
+        for (const parent of reviewed) if (parent) eligible.push(parent);
+    }
+    return { owned, eligible, incomplete };
+}
+
 /** Proposed links only. These IDs never establish biological parentage. */
 export interface NativeOriginParentSourceBinding {
     contributorId: string;
