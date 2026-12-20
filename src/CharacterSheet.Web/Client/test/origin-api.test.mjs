@@ -5,6 +5,7 @@ import {
     loadOriginDraft,
     loadOriginState,
     loadOwnerOriginParentOptions,
+    loadEligibleBiologicalParents,
     inspectOwnerVisibleParentOrigin,
     reviewOwnerVisibleParentNativeOrigin,
     reviewOwnerVisibleParentSourceAlignment,
@@ -482,4 +483,52 @@ test("Site owner character options reject untrusted or unavailable responses", a
         environment, async () =>
             Response.json({ error: "unauthorized" }, { status: 401 })),
     error => error instanceof CharacterSheetApiError && error.status === 401);
+});
+
+test("biological picker shows only verified direct initial parents on the active ruleset", async () => {
+    const ids = Array.from({ length: 6 }, (_, i) => `10000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
+    const [direct, mixed, noOrigin, stale, changed, archive] = ids;
+    const roster = [id.toUpperCase(), ...ids].map((row, i) => ({
+        id: row, name: `Character ${i}`, status: row === archive ? "Archived" : "Active"
+    }));
+    const calls = [];
+    let active = 0, maxActive = 0;
+    const seenCatalog = { rulesetId: "native", fingerprint: "current" };
+    const fetcher = async (url, init) => {
+        assert.equal(init.method, "GET");
+        assert.equal(init.credentials, "same-origin");
+        assert.equal(init.body, undefined);
+        if (url.startsWith("/characters/api?")) return Response.json(roster);
+        const parentId = url.split("/").at(-1);
+        calls.push(parentId);
+        active++;
+        maxActive = Math.max(maxActive, active);
+        await Promise.resolve();
+        active--;
+        if (parentId === mixed) return Response.json({ error: "parent_origin_history_requires_reconciliation" }, { status: 422 });
+        if (parentId === noOrigin) return Response.json({ error: "parent_origin_not_committed" }, { status: 409 });
+        if (parentId === changed) return Response.json({ error: "parent_origin_changed_during_review" }, { status: 409 });
+        return Response.json({ status: "ready", inspectedOriginMatchesLatestNativeCatalog: true,
+            inspectionOnly: true, inheritanceAuthorized: false, effectiveMechanicsReady: false,
+            review: { parentCharacterId: parentId, verifiedProposalId: "proposal",
+                rulesetId: "native", storedRevision: 1,
+                latestNativeFingerprint: parentId === stale ? "old" : "current" } });
+    };
+    const result = await loadEligibleBiologicalParents(environment, id, seenCatalog, fetcher);
+    assert.deepEqual(calls, ids);
+    assert.ok(maxActive <= 4);
+    assert.deepEqual(result.owned.map(parent => parent.id), ids);
+    assert.deepEqual(result.eligible.map(parent => [parent.id, parent.archived]), [[direct, false], [archive, true]]);
+    assert.equal(result.incomplete, true);
+});
+
+test("a roster containing only unsupported histories produces no selectable parents", async () => {
+    const mixed = "10000000-0000-4000-8000-000000000001";
+    const fetcher = async url => url.startsWith("/characters/api?")
+        ? Response.json([{ id: mixed, name: "Mixed Origin", status: "Active" }])
+        : Response.json({ error: "parent_origin_history_requires_reconciliation" }, { status: 422 });
+    const result = await loadEligibleBiologicalParents(environment, id,
+        { rulesetId: "native", fingerprint: "current" }, fetcher);
+    assert.deepEqual(result.eligible, []);
+    assert.equal(result.incomplete, false);
 });
