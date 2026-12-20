@@ -180,6 +180,26 @@ public sealed class NativeCharacterPresentationBridgeTests
     }
 
     [Fact]
+    public async Task EffectiveWalkingSpeedCanPreserveFractionalFeetFromCore()
+    {
+        var gateway = new FixtureGateway { ConditionWalkingSpeed = 12.5m };
+        var result = await NativeCharacterPresentationBridge.ProjectAsync(
+            gateway, Build(), null, CancellationToken.None,
+            hasCommittedOrigin: true,
+            originProjection: new VerifiedOriginProjectionContext("first-party-001", Fingerprint,
+                new VerifiedOriginIntrinsics("humanoid", "medium", 25),
+                CommittedRevision: 1),
+            committedOriginRevision: 1);
+
+        Assert.Equal(25, gateway.LastBaseWalkSpeed);
+        var movement = Assert.Single(result.Mechanics!.Movement!);
+        Assert.Equal("ft", movement.Unit);
+        Assert.Equal(12.5m, Assert.IsType<decimal>(movement.EffectiveValue));
+        Assert.Contains(result.Mechanics.CharacterMetadata!, value =>
+            value.Key == "origin.base-walk-speed" && Equals(value.EffectiveValue, 25));
+    }
+
+    [Fact]
     public async Task NativeConditionsCanWithholdEffectiveWalkWithoutHidingVerifiedBaseOrigin()
     {
         var gateway = new FixtureGateway { ConditionMovementUnresolved = true };
@@ -1185,6 +1205,7 @@ public sealed class NativeCharacterPresentationBridgeTests
         public string[] LastConditionIds { get; private set; } = [];
         public int? LastBaseWalkSpeed { get; private set; }
         public bool ConditionMovementUnresolved { get; init; }
+        public decimal? ConditionWalkingSpeed { get; init; }
         public bool SentHitPointGains { get; private set; }
         public bool SentDefenses { get; private set; }
         public int? ProjectedBaseAc { get; set; }
@@ -1313,9 +1334,11 @@ public sealed class NativeCharacterPresentationBridgeTests
                         ? JsonSerializer.Serialize(new {
                             status = "unsupported", value = (int?)null
                         })
-                        : JsonSerializer.Serialize(new {
-                            status = "resolved", value = (int?)walk
-                        }));
+                        : ConditionWalkingSpeed is decimal fractional
+                            ? JsonSerializer.Serialize(new { status = "resolved", value = (int?)null, exactValue = fractional })
+                            : JsonSerializer.Serialize(new {
+                                status = "resolved", value = (int?)walk
+                            }));
             if (AbilityAllocationState is string allocation)
             {
                 // The identity is present for both allocated and unallocated

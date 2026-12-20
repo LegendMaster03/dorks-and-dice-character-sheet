@@ -1190,7 +1190,7 @@ public static class NativeCharacterPresentationBridge
         var resolvedWalkingSpeed = originIntrinsics?.BaseWalkingSpeedFeet is null || routineStateUnavailable ||
             unmodeledNativeConditions || encumbranceEnabled &&
                 ReadText(projection["encumbrance"], "status") is not ("unencumbered" or "encumbered" or "heavily-encumbered")
-            ? null : Numeric(values, "movement.walk");
+            ? null : ResolvedMovement(values, "movement.walk");
         var defenses = new List<DefensePresentationView>();
         if (defenseContributions is not null && !allocationWithholdsValues)
             foreach (var (key, label) in new[] { ("ac.normal", "Armor Class"), ("ac.touch", "Touch AC"),
@@ -1407,7 +1407,7 @@ public static class NativeCharacterPresentationBridge
                         Detail: lowLightVision.SourceId +
                             lowLightVision.OccurrencePath,
                         PresentationRequired: true)])],
-            Movement: resolvedWalkingSpeed is int walk
+            Movement: resolvedWalkingSpeed is { } walk
                 ? [new CalculatedMechanicalValuePresentationView(
                     "movement.walk", "Walking Speed", walk, Unit: "ft")]
                 : null,
@@ -1878,6 +1878,17 @@ public static class NativeCharacterPresentationBridge
     {
         try { return node?[key]?.GetValue<int>(); }
         catch (InvalidOperationException) { return null; }
+    }
+
+    private static object? ResolvedMovement(JsonObject values, string key)
+    {
+        if (Numeric(values, key) is int whole) return whole;
+        var entry = values[key];
+        if (ReadText(entry, "status") != "resolved" ||
+            entry?["exactValue"] is not JsonValue fractional ||
+            !fractional.TryGetValue<decimal>(out var feet) || feet < 0 || feet > int.MaxValue)
+            return null;
+        return feet;
     }
 
     private static int? Numeric(JsonObject values, string key, bool allowProvisional = false)
