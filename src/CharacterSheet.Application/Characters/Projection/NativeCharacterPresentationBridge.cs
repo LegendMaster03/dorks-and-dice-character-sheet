@@ -181,6 +181,8 @@ public static class NativeCharacterPresentationBridge
             ? originProjection?.Intrinsics : null;
         var lowLightVision = hasCommittedOrigin && !originRevisionUnverified
             ? originProjection?.LowLightVision : null;
+        var tremorsense = hasCommittedOrigin && !originRevisionUnverified
+            ? originProjection?.Tremorsense : null;
 
         // Even with no Class or abilities, an authorized native Origin's
         // walking speed must go through the Core kernel: active conditions can
@@ -227,6 +229,7 @@ public static class NativeCharacterPresentationBridge
         {
             originIntrinsics = null;
             lowLightVision = null;
+            tremorsense = null;
         }
 
         // A Sheet deploy may precede Core's manual release. Only expose native
@@ -1377,6 +1380,25 @@ public static class NativeCharacterPresentationBridge
             verifiedActions, ReadText(nativeArmor, "status") == "no-armor" ? 0 :
                 ReadText(nativeArmor, "status") == "resolved" ? ReadInt(nativeArmor, "attackRollAdjustment") : null,
             ordinaryAttackSupported, damageAbilities, knownAttackInputs);
+        var senses = new List<CalculatedMechanicalValuePresentationView>();
+        if (lowLightVision is not null)
+            senses.Add(new("sense.low-light-vision", "Low-Light Vision",
+                "Dim Light perceived as Bright Light; Darkness unchanged",
+                SourceAttributions: [SenseSource(lowLightVision.GrantId, lowLightVision.SourceId,
+                    lowLightVision.OccurrencePath)]));
+        foreach (var sense in tremorsense ?? [])
+        {
+            var materials = string.Join(" or ", sense.ContactMaterials);
+            var rule = sense.Activation == "passive"
+                ? $"{sense.RangeFeet} ft; requires shared contact with {materials}"
+                : $"{sense.RangeFeet} ft for {sense.DurationMinutes} min; Bonus Action while touching {materials}; proficiency bonus uses per Long Rest";
+            senses.Add(new("sense.tremorsense:" + sense.GrantId, "Tremorsense", rule,
+                SourceAttributions: [SenseSource(sense.GrantId, sense.SourceId, sense.OccurrencePath)]));
+        }
+        static SourceAttributionPresentationView SenseSource(string grant, string source, string path) =>
+            new("origin-grant:" + grant, "Native Species/Ancestry trait",
+                Detail: source + path, PresentationRequired: true);
+
         var mechanics = new CharacterMechanicsPresentationView(
             Actions: actions?.Actions,
             ActionProjectionStatus: actions?.Status,
@@ -1397,16 +1419,7 @@ public static class NativeCharacterPresentationBridge
             Competencies: calculatedTraining,
             Features: establishedFeatures,
             SpellcastingProfiles: spellcasting,
-            Senses: lowLightVision is null
-                ? null : [new CalculatedMechanicalValuePresentationView(
-                    "sense.low-light-vision", "Low-Light Vision",
-                    "Dim Light perceived as Bright Light; Darkness unchanged",
-                    SourceAttributions: [new SourceAttributionPresentationView(
-                        "origin-grant:" + lowLightVision.GrantId,
-                        "Native Species/Ancestry trait",
-                        Detail: lowLightVision.SourceId +
-                            lowLightVision.OccurrencePath,
-                        PresentationRequired: true)])],
+            Senses: senses.Count == 0 ? null : senses,
             Movement: resolvedWalkingSpeed is { } walk
                 ? [new CalculatedMechanicalValuePresentationView(
                     "movement.walk", "Walking Speed", walk, Unit: "ft")]

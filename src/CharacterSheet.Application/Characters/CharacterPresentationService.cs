@@ -416,7 +416,8 @@ public sealed class CharacterPresentationService(
                 root.TryGetProperty("skillProficiencies", out var skills) ? skills : null),
             VerifiedOriginSkillModifier.Read(
                 root.TryGetProperty("passiveEntitlements", out var passives) ? passives : null),
-            hitPointContribution);
+            hitPointContribution,
+            VerifiedOriginTremorsenseReader.Read(root.TryGetProperty("tremorsense", out var tremor) ? tremor : null, profileJson));
     }
 
     /// <summary>
