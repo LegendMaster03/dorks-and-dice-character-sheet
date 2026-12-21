@@ -1390,12 +1390,7 @@ public static class NativeCharacterPresentationBridge
                 SourceAttributions: [SenseSource(lowLightVision.GrantId, lowLightVision.SourceId,
                     lowLightVision.OccurrencePath)]));
         if (darkvision is not null)
-            senses.Add(new("sense.darkvision", "Darkvision",
-                darkvision.RequiresSunlightSensitivity
-                    ? $"{darkvision.RangeFeet} ft; Sunlight Sensitivity in direct, unprotected sunlight"
-                    : $"{darkvision.RangeFeet} ft",
-                SourceAttributions: [SenseSource(darkvision.GrantId, darkvision.SourceId,
-                    darkvision.OccurrencePath)]));
+            senses.Add(darkvision.ToSense());
         foreach (var sense in tremorsense ?? [])
         {
             var materials = string.Join(" or ", sense.ContactMaterials);

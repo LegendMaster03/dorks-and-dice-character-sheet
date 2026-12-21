@@ -113,6 +113,7 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
     [InlineData("species.dwarf", null, "stone")]
     [InlineData("species.gnome", "ancestry.gnome.rock", "earth,stone")]
     [InlineData("species.elf", "ancestry.elf.drow", null)]
+    [InlineData("species.goliath", "ancestry.goliath.stone", null)]
     public async Task DirectOriginReviewReplaysRealNativeProfileAndSensesWithoutGrantingInheritance(
         string speciesId, string? ancestryId, string? expectedContact)
     {
@@ -140,12 +141,15 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
             var choices = new List<NativeOriginManifestation>();
             foreach (var candidate in candidates.Where(c =>
                 c.Identity.IntrinsicSlotId == "spellcastingAbility" ||
-                c.Identity.MechanicalDefinitionId == "trait.natural-trickster"))
+                c.Identity.MechanicalDefinitionId is "trait.natural-trickster" or "trait.ancestral-aptitude"))
             {
                 var choice = Assert.Single(candidate.RequiredChoices!);
-                var option = candidate.Identity.IntrinsicSlotId == "spellcastingAbility"
-                    ? ancestryId == "ancestry.elf.drow" ? "charisma" : "intelligence"
-                    : "silent-image";
+                var option = candidate.Identity.MechanicalDefinitionId switch
+                {
+                    "trait.ancestral-aptitude" => "strength",
+                    "trait.natural-trickster" => "silent-image",
+                    _ => ancestryId == "ancestry.elf.drow" ? "charisma" : "intelligence"
+                };
                 choices.Add(new("selection:" + candidate.Id, candidate.Id,
                     Choices: [new(choice.Id, [option])]));
             }
@@ -244,6 +248,30 @@ public sealed class MixedOriginCrossRepositoryPersistenceTests
             Assert.Contains("ancestry.elf.drow", Assert.Single(darkvisionCard.SourceAttributions!).Detail);
         }
         else Assert.Null(darkvisionCard);
+
+        if (ancestryId == "ancestry.goliath.stone")
+        {
+            var build = Assert.IsType<CharacterSheetRoot>(await buildStore.SetStartingClassAsync(
+                parentId, "class.warlock", DateTimeOffset.UtcNow));
+            var classId = Assert.Single(build.AdvancementEntries, a => a.Kind == CharacterAdvancementKind.Class).Id;
+            async Task<CalculatedMechanicalValuePresentationView?> SenseAt(int level)
+            {
+                Assert.NotNull(await buildStore.SetAdvancementLevelAsync(
+                    parentId, classId, level, DateTimeOffset.UtcNow));
+                // Read the persisted build and Origin through the actual
+                // presentation service, which obtains verified level from Core.
+                var next = await sheet.GetAsync(parentId);
+                Assert.Equal(CharacterPresentationAccessStatus.Ready, next.Status);
+                Assert.NotNull(next.View?.Mechanics);
+                return next.View!.Mechanics!.Senses?.SingleOrDefault(s => s.Key == "sense.darkvision");
+            }
+
+            Assert.Null(await SenseAt(3));
+            var unlocked = Assert.IsType<CalculatedMechanicalValuePresentationView>(await SenseAt(4));
+            Assert.Equal("60 ft", unlocked.EffectiveValue);
+            Assert.Contains("ancestry.goliath.stone", Assert.Single(unlocked.SourceAttributions!).Detail);
+            Assert.Null(await SenseAt(3));
+        }
         var card = presentation.View?.Mechanics?.Senses?
             .Where(x => x.Key.StartsWith("sense.tremorsense:", StringComparison.Ordinal)).ToArray() ?? [];
         if (expectedContact is null)
